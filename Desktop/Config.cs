@@ -949,6 +949,11 @@ namespace MeowChan
         internal const int ReaderThumbnailWidthMinimum = ReaderDisplayPreferences.ReaderThumbnailWidthMinimum;
         internal const int ReaderThumbnailWidthMaximum = ReaderDisplayPreferences.ReaderThumbnailWidthMaximum;
 
+        public int ReaderOpeningMediaWidth { get; set; } = ReaderOpeningMediaWidthDefault;
+        internal const int ReaderOpeningMediaWidthDefault = ReaderDisplayPreferences.ReaderOpeningMediaWidthDefault;
+        internal const int ReaderOpeningMediaWidthMinimum = ReaderDisplayPreferences.ReaderOpeningMediaWidthMinimum;
+        internal const int ReaderOpeningMediaWidthMaximum = ReaderDisplayPreferences.ReaderOpeningMediaWidthMaximum;
+
         public int ArchiveThreadPreviewSize { get; set; } = ArchiveThreadPreviewSizeDefault;
         internal const int ArchiveThreadPreviewSizeDefault = 88;
         internal const int ArchiveThreadPreviewSizeMinimum = 64;
@@ -1570,6 +1575,7 @@ namespace MeowChan
                 Desktop.Theming.GtkCssColorExtractor.MaximumKiB);
             FolderSourceCatalogLimitMiB = Math.Clamp(FolderSourceCatalogLimitMiB, FolderSourceCatalogLimitMiBMinimum, FolderSourceCatalogLimitMiBMaximum);
             ReaderThumbnailWidth = Math.Clamp(ReaderThumbnailWidth, ReaderThumbnailWidthMinimum, ReaderThumbnailWidthMaximum);
+            ReaderOpeningMediaWidth = Math.Clamp(ReaderOpeningMediaWidth, ReaderOpeningMediaWidthMinimum, ReaderOpeningMediaWidthMaximum);
             ArchiveThreadPreviewSize = Math.Clamp(ArchiveThreadPreviewSize, ArchiveThreadPreviewSizeMinimum, ArchiveThreadPreviewSizeMaximum);
             ReaderFoldLines = Math.Clamp(ReaderFoldLines, ReaderFoldLinesMinimum, ReaderFoldLinesMaximum);
             ReaderPreviewLines = Math.Clamp(ReaderPreviewLines, ReaderPreviewLinesMinimum, ReaderPreviewLinesMaximum);
@@ -2877,6 +2883,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(ImageTileDiskCacheMiB), "ImageTileDiskCacheMiB is outside its supported range (" + ImageTileDiskCacheMiBMinimum + " to " + ImageTileDiskCacheMiBMaximum + ").");
             if (PixelBufferReleaseSeconds is < PixelBufferReleaseSecondsMinimum or > PixelBufferReleaseSecondsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(PixelBufferReleaseSeconds), "PixelBufferReleaseSeconds is outside its supported range (" + PixelBufferReleaseSecondsMinimum + " to " + PixelBufferReleaseSecondsMaximum + ").");
+            if (ReaderOpeningMediaWidth is < ReaderOpeningMediaWidthMinimum or > ReaderOpeningMediaWidthMaximum)
+                throw new ArgumentOutOfRangeException(nameof(ReaderOpeningMediaWidth), "ReaderOpeningMediaWidth is outside its supported range.");
             if (ReaderThumbnailWidth is < ReaderThumbnailWidthMinimum or > ReaderThumbnailWidthMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderThumbnailWidth), "ReaderThumbnailWidth is outside its supported range.");
             if (ArchiveThreadPreviewSize is < ArchiveThreadPreviewSizeMinimum or > ArchiveThreadPreviewSizeMaximum)
@@ -3438,6 +3446,7 @@ namespace MeowChan
                 FolderSourceGalleryHashWindow = FolderSourceGalleryHashWindow,
                 FolderSourceBackgroundHashing = FolderSourceBackgroundHashing,
                 ReaderThumbnailWidth = ReaderThumbnailWidth,
+                ReaderOpeningMediaWidth = ReaderOpeningMediaWidth,
                 ArchiveThreadPreviewSize = ArchiveThreadPreviewSize,
                 ReaderFoldLines = ReaderFoldLines,
                 ReaderPreviewLines = ReaderPreviewLines,
@@ -4002,6 +4011,7 @@ namespace MeowChan
             FolderSourceGalleryHashWindow = source.FolderSourceGalleryHashWindow;
             FolderSourceBackgroundHashing = source.FolderSourceBackgroundHashing;
             ReaderThumbnailWidth = source.ReaderThumbnailWidth;
+            ReaderOpeningMediaWidth = source.ReaderOpeningMediaWidth;
             ArchiveThreadPreviewSize = source.ArchiveThreadPreviewSize;
             ReaderFoldLines = source.ReaderFoldLines;
             ReaderPreviewLines = source.ReaderPreviewLines;
@@ -4518,6 +4528,7 @@ namespace MeowChan
             FolderSourceGalleryHashWindow = source.FolderSourceGalleryHashWindow;
             FolderSourceBackgroundHashing = source.FolderSourceBackgroundHashing;
             ReaderThumbnailWidth = source.ReaderThumbnailWidth;
+            ReaderOpeningMediaWidth = source.ReaderOpeningMediaWidth;
             ArchiveThreadPreviewSize = source.ArchiveThreadPreviewSize;
             ReaderFoldLines = source.ReaderFoldLines;
             ReaderPreviewLines = source.ReaderPreviewLines;

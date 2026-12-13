@@ -7,9 +7,19 @@ internal sealed class ReaderDisplayPreferences
 {
     // These are the product defaults and preference bounds. They deliberately live outside Config until P1 owns
     // persistence, but the reader uses the same clamping seam now so an invalid value can never reach layout/decoding.
-    internal const int ReaderThumbnailWidthDefault = 240;
-    internal const int ReaderThumbnailWidthMinimum = 120;
+    internal const int ReaderThumbnailWidthDefault = 96;
+    internal const int ReaderThumbnailWidthMinimum = 64;
     internal const int ReaderThumbnailWidthMaximum = 480;
+
+    internal const int ReaderOpeningMediaWidthDefault = 200;
+    internal const int ReaderOpeningMediaWidthMinimum = 120;
+    internal const int ReaderOpeningMediaWidthMaximum = 384;
+
+    internal static int ClampOpeningMediaWidth(int value) =>
+        Math.Clamp(value, ReaderOpeningMediaWidthMinimum, ReaderOpeningMediaWidthMaximum);
+
+    internal static int PostPreviewEdge(int preferred, double width, double textRoom) =>
+        width >= Math.Max(400, preferred + textRoom) ? preferred : WorkspaceMetrics.PostThumbnailEdge;
 
     // Reader media size (R6). "Textless" is a post with no text of its own: its image is shown larger. The focused card's media can
     // be enlarged by a percentage, and an image can open an enlarged preview while the pointer rests on it.
@@ -78,6 +88,7 @@ internal sealed class ReaderDisplayPreferences
 
     private ReaderMediaPreferences _media = ReaderMediaPreferences.Default;
     private int _readerThumbnailWidth = ReaderThumbnailWidthDefault;
+    internal int OpeningMediaWidth { get; set; } = ReaderOpeningMediaWidthDefault;
     private ReaderDateStyle _readerDateStyle;
 
     internal static int ClampThumbnailWidth(int value) =>

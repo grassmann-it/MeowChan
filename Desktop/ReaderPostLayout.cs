@@ -20,6 +20,11 @@ public sealed class ReaderPostLayout : Panel
     /// </summary>
     public static readonly StyledProperty<int> MediaWidthProperty =
         AvaloniaProperty.Register<ReaderPostLayout, int>(nameof(MediaWidth));
+    public static readonly StyledProperty<bool> IsOpeningPostProperty =
+        AvaloniaProperty.Register<ReaderPostLayout, bool>(nameof(IsOpeningPost));
+
+    public bool IsOpeningPost { get => GetValue(IsOpeningPostProperty); set => SetValue(IsOpeningPostProperty, value); }
+
     /// <summary>The percentage the focused card's media is enlarged to; set on the list (inherited), 100 while the option is off.</summary>
     public static readonly AttachedProperty<int> FocusScalePercentProperty =
         AvaloniaProperty.RegisterAttached<ReaderPostLayout, Control, int>("FocusScalePercent", 100, inherits: true);
@@ -35,7 +40,7 @@ public sealed class ReaderPostLayout : Panel
         AvaloniaProperty.RegisterAttached<ReaderPostLayout, Control, double>("VisibleHeight", double.NaN, inherits: true);
 
     static ReaderPostLayout() => AffectsMeasure<ReaderPostLayout>(LargeReaderProperty, ThumbnailWidthProperty, MediaWidthProperty,
-        FocusScalePercentProperty, FocusedProperty);
+        FocusScalePercentProperty, FocusedProperty, IsOpeningPostProperty);
 
     public int MediaWidth { get => GetValue(MediaWidthProperty); set => SetValue(MediaWidthProperty, value); }
 
@@ -60,7 +65,9 @@ public sealed class ReaderPostLayout : Panel
 
     private bool IsLargeReader => GetValue(LargeReaderProperty);
     private double OrdinaryThumbnailWidth =>
-        MediaWidth > 0 ? MediaWidth : ReaderDisplayPreferences.EffectiveThumbnailWidth(GetValue(ThumbnailWidthProperty), IsLargeReader);
+        MediaWidth > 0 && !IsOpeningPost ? MediaWidth : ReaderDisplayPreferences.PostPreviewEdge(
+            MediaWidth > 0 ? MediaWidth : GetValue(ThumbnailWidthProperty), _width,
+            BodyRoom(IsLargeReader) + MediaPadding(IsLargeReader));
     private double ThumbnailWidth => OrdinaryThumbnailWidth
         * BoundedFocusFactor(FocusFactor(GetValue(FocusedProperty), GetValue(FocusScalePercentProperty)), OrdinaryThumbnailWidth, _width, IsLargeReader);
 

@@ -39,8 +39,10 @@ public partial class ArchivePage
     /// and one passive restore, including date-only applies and asynchronous conversation depth changes.
     /// </summary>
     internal void ApplyReaderDisplayPreferences(int thumbnailWidth, ReaderDateStyle dateStyle,
-        int? conversationDepth = null, ReaderMediaPreferences? media = null)
+        int? conversationDepth = null, ReaderMediaPreferences? media = null, int? openingMediaWidth = null)
     {
+        int opening = global::MeowChan.Desktop.ReaderDisplayPreferences.ClampOpeningMediaWidth(
+            openingMediaWidth ?? _readerDisplayPreferences.OpeningMediaWidth);
         int width = global::MeowChan.Desktop.ReaderDisplayPreferences.ClampThumbnailWidth(thumbnailWidth);
         ReaderDateStyle style = Enum.IsDefined(dateStyle) ? dateStyle : ReaderDateStyle.System;
         int depth = ReaderConversationTree.ClampDepth(conversationDepth ?? ReaderThreadingDepth);
@@ -48,7 +50,7 @@ public partial class ArchivePage
         // The focus and hover options act on the list at once; only a changed textless setting makes the posts build their images again.
         bool postImagesSame = nextMedia.SamePostImages(_readerDisplayPreferences.Media);
         bool liveOnly = width == ReaderThumbnailWidth && style == ReaderDateStyle
-            && depth == ReaderThreadingDepth && postImagesSame;
+            && depth == ReaderThreadingDepth && postImagesSame && opening == _readerDisplayPreferences.OpeningMediaWidth;
         int previousScale = ArchivePosts.GetValue(ReaderPostLayout.FocusScalePercentProperty);
         if (nextMedia != _readerDisplayPreferences.Media)
         {
@@ -73,6 +75,7 @@ public partial class ArchivePage
             _projectionAnchorFocus = false;
         }
         _readerDisplayPreferences.ReaderThumbnailWidth = width;
+        _readerDisplayPreferences.OpeningMediaWidth = opening;
         _readerDisplayPreferences.ReaderDateStyle = style;
         if (_conversationOrdering != null) _conversationOrdering.Depth = depth;
         ArchivePosts.SetValue(ReaderPostLayout.ThumbnailWidthProperty, width);

@@ -15,7 +15,9 @@ public partial class SettingsEditor
     // the numbers beside the controls. The same values are used by Config validation
     // and by the live reader/gallery stores.
     public int ReaderThumbnailWidthMinimum => Config.ReaderThumbnailWidthMinimum;
+    public int ReaderOpeningMediaWidthMinimum => Config.ReaderOpeningMediaWidthMinimum;
     public int ReaderThumbnailWidthMaximum => Config.ReaderThumbnailWidthMaximum;
+    public int ReaderOpeningMediaWidthMaximum => Config.ReaderOpeningMediaWidthMaximum;
     public int ReaderFoldLinesMinimum => Config.ReaderFoldLinesMinimum;
     public int ReaderFoldLinesMaximum => Config.ReaderFoldLinesMaximum;
     public int ReaderPreviewLinesMinimum => Config.ReaderPreviewLinesMinimum;
@@ -74,10 +76,15 @@ public partial class SettingsEditor
     public string ReaderDisplayTitle => Texts.T("settings.reader.display");
     public string ReaderLongPostsTitle => Texts.T("settings.reader.longPosts");
     private decimal? _readerThumbnailWidth;
+    private decimal? _readerOpeningMediaWidth;
     public decimal? ReaderThumbnailWidth { get => _readerThumbnailWidth; set => SetField(ref _readerThumbnailWidth, value, nameof(ReaderThumbnailWidth)); }
     public string ReaderThumbnailWidthLabel => Texts.T("settings.reader.thumbnailWidth");
     public string ReaderThumbnailWidthHint => Texts.T("settings.reader.thumbnailWidth.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderThumbnailWidth, Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum);
     public string ReaderThumbnailWidthHelp => FieldHelp(nameof(ReaderThumbnailWidthInput), ReaderThumbnailWidthHint);
+    public decimal? ReaderOpeningMediaWidth { get => _readerOpeningMediaWidth; set => SetField(ref _readerOpeningMediaWidth, value, nameof(ReaderOpeningMediaWidth)); }
+    public string ReaderOpeningMediaWidthLabel => Texts.T("settings.reader.openingMediaWidth");
+    public string ReaderOpeningMediaWidthHint => Texts.T("settings.reader.openingMediaWidth.hint") + " " + DefaultAndRange(ResetDefaults.Values.ReaderOpeningMediaWidth, Config.ReaderOpeningMediaWidthMinimum, Config.ReaderOpeningMediaWidthMaximum);
+    public string ReaderOpeningMediaWidthHelp => FieldHelp(nameof(ReaderOpeningMediaWidthInput), ReaderOpeningMediaWidthHint);
 
     private decimal? _archiveThreadPreviewSize;
     public decimal? ArchiveThreadPreviewSize { get => _archiveThreadPreviewSize; set => SetField(ref _archiveThreadPreviewSize, value, nameof(ArchiveThreadPreviewSize)); }
@@ -482,7 +489,9 @@ public partial class SettingsEditor
     private void LoadReaderDraft(Config config)
     {
         ReaderThumbnailWidth = config.ReaderThumbnailWidth;
+        ReaderOpeningMediaWidth = config.ReaderOpeningMediaWidth;
         ResetNumber(ReaderThumbnailWidthInput, ReaderThumbnailWidth.Value);
+        ResetNumber(ReaderOpeningMediaWidthInput, ReaderOpeningMediaWidth.Value);
         ArchiveThreadPreviewSize = config.ArchiveThreadPreviewSize;
         ResetNumber(ArchiveThreadPreviewSizeInput, ArchiveThreadPreviewSize.Value);
         ReaderFoldLines = config.ReaderFoldLines;
@@ -577,6 +586,7 @@ public partial class SettingsEditor
     private void ApplyReaderDraft(Config candidate)
     {
         candidate.ReaderThumbnailWidth = GetInteger(ReaderThumbnailWidth, ReaderThumbnailWidthLabel, Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum);
+        candidate.ReaderOpeningMediaWidth = GetInteger(ReaderOpeningMediaWidth, ReaderOpeningMediaWidthLabel, Config.ReaderOpeningMediaWidthMinimum, Config.ReaderOpeningMediaWidthMaximum);
         candidate.ArchiveThreadPreviewSize = GetInteger(ArchiveThreadPreviewSize, ArchiveThreadPreviewSizeLabel, Config.ArchiveThreadPreviewSizeMinimum, Config.ArchiveThreadPreviewSizeMaximum);
         candidate.ReaderFoldLines = GetInteger(ReaderFoldLines, ReaderFoldLinesLabel, Config.ReaderFoldLinesMinimum, Config.ReaderFoldLinesMaximum);
         candidate.ReaderPreviewLines = GetInteger(ReaderPreviewLines, ReaderPreviewLinesLabel, Config.ReaderPreviewLinesMinimum, Config.ReaderPreviewLinesMaximum);
@@ -676,6 +686,7 @@ public partial class SettingsEditor
         yield return (ReaderFontDipInput, ReaderFontDip, ReaderFontDipLabel, "DIP", ReaderFontDipMin, ReaderFontDipMax, true);
         yield return (ReaderLineHeightPercentInput, ReaderLineHeightPercent, ReaderLineHeightPercentLabel, "%", ReaderLineHeightPercentMin, ReaderLineHeightPercentMax, true);
         yield return (ReaderThumbnailWidthInput, ReaderThumbnailWidth, ReaderThumbnailWidthLabel, string.Empty, Config.ReaderThumbnailWidthMinimum, Config.ReaderThumbnailWidthMaximum, true);
+        yield return (ReaderOpeningMediaWidthInput, ReaderOpeningMediaWidth, ReaderOpeningMediaWidthLabel, string.Empty, Config.ReaderOpeningMediaWidthMinimum, Config.ReaderOpeningMediaWidthMaximum, true);
         yield return (ArchiveThreadPreviewSizeInput, ArchiveThreadPreviewSize, ArchiveThreadPreviewSizeLabel, string.Empty, Config.ArchiveThreadPreviewSizeMinimum, Config.ArchiveThreadPreviewSizeMaximum, true);
         yield return (ReaderFoldLinesInput, ReaderFoldLines, ReaderFoldLinesLabel, string.Empty, Config.ReaderFoldLinesMinimum, Config.ReaderFoldLinesMaximum, true);
         yield return (ReaderPreviewLinesInput, ReaderPreviewLines, ReaderPreviewLinesLabel, string.Empty, Config.ReaderPreviewLinesMinimum, Config.ReaderPreviewLinesMaximum, true);
@@ -767,6 +778,10 @@ public partial class SettingsEditor
                 case SettingsFieldId.ReaderThumbnailWidth:
                     ReaderThumbnailWidth = _config.ReaderThumbnailWidth;
                     ResetNumber(ReaderThumbnailWidthInput, _config.ReaderThumbnailWidth);
+                    break;
+                case SettingsFieldId.ReaderOpeningMediaWidth:
+                    ReaderOpeningMediaWidth = _config.ReaderOpeningMediaWidth;
+                    ResetNumber(ReaderOpeningMediaWidthInput, _config.ReaderOpeningMediaWidth);
                     break;
                 case SettingsFieldId.ReaderDateStyle:
                     SelectedReaderDateStyle = ReaderDateStyleChoices.FirstOrDefault(item => item.Value == _config.ReaderDateStyle) ?? SelectedReaderDateStyle;
@@ -906,6 +921,7 @@ public partial class SettingsEditor
         nameof(ReaderFontDipLabel), nameof(ReaderFontDipHint), nameof(ReaderFontDipHelp),
         nameof(ReaderLineHeightPercentLabel), nameof(ReaderLineHeightPercentHint), nameof(ReaderLineHeightPercentHelp),
         nameof(ReaderThumbnailWidthLabel), nameof(ReaderThumbnailWidthHint), nameof(ReaderThumbnailWidthHelp),
+        nameof(ReaderOpeningMediaWidthLabel), nameof(ReaderOpeningMediaWidthHint), nameof(ReaderOpeningMediaWidthHelp),
         nameof(ArchiveThreadPreviewSizeLabel), nameof(ArchiveThreadPreviewSizeHint), nameof(ArchiveThreadPreviewSizeHelp),
         nameof(ReaderFoldLinesLabel), nameof(ReaderFoldLinesHint), nameof(ReaderFoldLinesHelp),
         nameof(ReaderPreviewLinesLabel), nameof(ReaderPreviewLinesHint), nameof(ReaderPreviewLinesHelp),
@@ -972,7 +988,7 @@ public partial class SettingsEditor
     private void NotifyReaderHelpChanged() => Raise(new[]
     {
         nameof(ReaderFontDipHelp), nameof(ReaderLineHeightPercentHelp),
-        nameof(ReaderThumbnailWidthHelp),
+        nameof(ReaderThumbnailWidthHelp), nameof(ReaderOpeningMediaWidthHelp),
         nameof(ArchiveThreadPreviewSizeHelp),
         nameof(ReaderFoldLinesHelp),
         nameof(ReaderPreviewLinesHelp),

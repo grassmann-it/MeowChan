@@ -323,6 +323,7 @@ public partial class MainWindow
         InspectorRecentList.SetQuoteLines(_config.InspectorQuoteLines);
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         InspectorRecentList.SetMediaLimits(_config.InspectorMediaHeightPercent, _config.InspectorMediaStrip);
+        InspectorRecentList.SetPostThumbnailSizes(_config.ReaderThumbnailWidth, _config.ReaderOpeningMediaWidth);
         InspectorRecentPosts.IsVisible = opening != null || result?.Projection.Recent.Count > 0;
         InspectorRecentPostList.PostPlacement? restore = null;
         if (result is { } read && _inspectorPostPlacements.Remove(read.Stamp.Capture.Thread, out var saved))

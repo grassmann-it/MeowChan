@@ -160,6 +160,7 @@ public sealed class PostMediaView : Panel
 
     internal bool FillPane { get; set; }
     internal bool FitInlineWidth { get; set; }
+    internal double InlinePictureMaximum { get; set; } = double.PositiveInfinity;
     internal double InlineRowWidth { get; set; } = double.PositiveInfinity;
     internal ThumbnailDecodeGate? PreviewGate => _previewGate;
     internal PostMediaFilmstrip Filmstrip => _filmstrip;
@@ -662,7 +663,8 @@ public sealed class PostMediaView : Panel
             return InspectorPostMediaLayout.Arrange(aspects, available.Width, maxHeight, strip, IsVideo, _filmstrip.TileHeight);
         double width = InspectorPostMediaLayout.InlineAspect(large.Aspect, IsVideo(0)) > 1
             ? Math.Min(available.Width, InspectorPostMediaLayout.PostLandscapeWidth(InlineRowWidth)) : available.Width;
-        return InspectorPostMediaLayout.ArrangeInline(aspects, width, maxHeight, strip, IsVideo, _filmstrip.TileHeight);
+        return InspectorPostMediaLayout.ArrangeInline(aspects, Math.Min(width, InlinePictureMaximum),
+            Math.Min(maxHeight, InlinePictureMaximum), strip, IsVideo, _filmstrip.TileHeight);
     }
 
     protected override Size MeasureOverride(Size availableSize)

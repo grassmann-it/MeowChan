@@ -961,24 +961,25 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
                 .Select(quote => new ArchiveQuoteRow(quote) { IsDead = ArchiveQuoteRow.IsUnavailable(thread, quote) }).ToArray());
         if (text.Length > ReaderBodyFormatting.DisplayTextLimit) text = text[..ReaderBodyFormatting.DisplayTextLimit] + "\n\n" + Texts.T("archive.displayLimit");
         // A post without text of its own (after trimming) shows its images larger (R6); hidden media and stubs keep the ordinary width.
-        int textlessWidth = !stub && !context.HideMedia && post.Attachments is { Count: > 0 } && string.IsNullOrWhiteSpace(text)
+        bool opening = post.PostId == context.OpeningPost;
+        int textlessWidth = !opening && !stub && !context.HideMedia && post.Attachments is { Count: > 0 } && string.IsNullOrWhiteSpace(text)
             ? ReaderDisplayPreferences.EffectiveTextlessWidth(ReaderThumbnailWidth, _readerDisplayPreferences.Media, _largeReader)
             : 0;
         // R11: several images and little text make a two-column grid (the media column keeps its width; each tile is half of it).
         int shownImages = stub || context.HideMedia ? 0 : post.Attachments?.Count ?? 0;
-        int columnWidth = textlessWidth > 0 ? textlessWidth : ReaderDisplayPreferences.EffectiveThumbnailWidth(ReaderThumbnailWidth, _largeReader);
+        int columnWidth = opening ? _readerDisplayPreferences.OpeningMediaWidth : textlessWidth > 0 ? textlessWidth : ReaderThumbnailWidth;
         // Only when two tiles fit into the column (N7): below that the images keep their ordinary width, one per line.
-        bool grid = ReaderMediaMultiRules.UseGrid(_readerDisplayPreferences.Media, shownImages, text, columnWidth);
-        int tileWidth = grid ? ReaderMediaMultiRules.TileWidth(columnWidth) : textlessWidth;
+        bool grid = !opening && ReaderMediaMultiRules.UseGrid(_readerDisplayPreferences.Media, shownImages, text, columnWidth);
+        int tileWidth = grid ? ReaderMediaMultiRules.TileWidth(columnWidth) : columnWidth;
         IReadOnlyList<ArchiveAttachmentRow> attachments = stub ? Array.Empty<ArchiveAttachmentRow>()
-            : Array.AsReadOnly((post.Attachments ?? Array.Empty<CapturedAttachment>()).Select(attachment => CreateAttachmentRow(threadId, attachment, post, context.Media, tileWidth)).ToArray());
+            : Array.AsReadOnly((post.Attachments ?? Array.Empty<CapturedAttachment>()).Select(attachment => CreateAttachmentRow(threadId, attachment, post, context.Media, tileWidth, opening)).ToArray());
         ArchivePostRow row = new(post.PostId, stub ? string.Empty : post.Subject ?? string.Empty, text, attachments)
         {
             Author = post.Author ?? string.Empty,
             Posted = ReaderDateText.Posted(post.PostedAt, this.ReaderDateStyle, context.OpeningPostAt, context.RenderedAt),
             PostedFull = ReaderDateText.PostedFull(post.PostedAt),
             IsDeleted = post.IsDeleted,
-            IsOpeningPost = post.PostId == context.OpeningPost,
+            IsOpeningPost = opening,
             UnreadCount = post.PostId == context.UnreadCarrier ? context.UnreadCount : 0,
             Marks = marks,
             StartExpanded = _expandedPosts.Contains((threadId, post.PostId)),
@@ -992,7 +993,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             IsHighlighted = (verdict.Marks & ReaderPostMarks.Highlight) != 0,
             IsRevealed = (verdict.Marks & ReaderPostMarks.Revealed) != 0,
             MediaHidden = context.HideMedia && attachments.Count > 0,
-            MediaWidth = grid ? columnWidth : textlessWidth,
+            MediaWidth = grid || opening ? columnWidth : textlessWidth,
             MediaGrid = grid,
             SuppressReplyToggle = context.SuppressReplyToggle
         };
@@ -1256,7 +1257,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
     }
 
     private ArchiveAttachmentRow CreateAttachmentRow(ResourceId resource, CapturedAttachment attachment, CapturedPost post,
-        MediaRead read, int widthOverride = 0)
+        MediaRead read, int widthOverride = 0, bool opening = false)
     {
         string postId = post.PostId;
         bool large = _largeReader;
@@ -1336,7 +1337,7 @@ public partial class ArchivePage : UserControl, IStartupCapabilityObserver
             LargePreview = large,
             ThumbnailWidth = thumbnailWidth,
             // A textless post's frame keeps the reader's height-to-width proportion at its wider width.
-            ThumbnailMaxHeight = widthOverride > 0
+            ThumbnailMaxHeight = opening ? thumbnailWidth : widthOverride > 0
                 ? (int)Math.Round(thumbnailWidth * MediaFramePanel.MaximumHeight(large) / MediaFramePanel.MaximumWidth(large)) : 0,
             LoadThumbnail = cancellationToken => Load(bounds.MaximumWidth, bounds.MaximumHeight, keep: true, cancellationToken),
             RetryMediaRead = () => RetryMediaRead(read),

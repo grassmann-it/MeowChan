@@ -699,7 +699,7 @@
                                                                 <Button Classes="reader-quote reader-view-hide-again" Content="{Binding HideAgainLabel}" AutomationProperties.Name="{Binding HideAgainLabel}"
                                                                         Click="OnReaderHideAgainClick" VerticalAlignment="Center" />
                                                             </WrapPanel>
-                                                            <desktop:ReaderPostLayout IsVisible="{Binding !IsStub}" MediaWidth="{Binding MediaWidth}">
+                                                            <desktop:ReaderPostLayout IsVisible="{Binding !IsStub}" MediaWidth="{Binding MediaWidth}" IsOpeningPost="{Binding IsOpeningPost}">
                                                                 <ItemsControl ItemsSource="{Binding Attachments}" IsVisible="{Binding ShowsMedia}" HorizontalAlignment="Left">
                                                                     <!-- R11: one file per line, except in a post laid out as a grid (two columns); the panel reads that from the post. -->
                                                                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><desktop:ReaderMediaPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>

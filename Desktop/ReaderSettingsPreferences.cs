@@ -17,7 +17,7 @@ internal static class ReaderSettingsPreferences
     {
         // Capture the original reader place before any of the inherited layout preferences are updated.
         reader.ApplyReaderDisplayPreferences(config.ReaderThumbnailWidth, DateStyle(config),
-            config.ReaderThreadingDepth, ReaderMediaPreferences.From(config));
+            config.ReaderThreadingDepth, ReaderMediaPreferences.From(config), config.ReaderOpeningMediaWidth);
         Config.DialogPageLimitOptions pageLimits = config.GetDialogPageLimitOptions().Clamped();
         reader.FilenameSearchPageSize = pageLimits.FilenameSearchPageSize;
         reader.MediaHashSearchPageSize = pageLimits.MediaHashSearchPageSize;

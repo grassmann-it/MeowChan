@@ -327,6 +327,7 @@ public partial class Config
         [nameof(ReaderTextlessMediaWidth)] = new(ReaderTextlessMediaWidthMinimum, ReaderTextlessMediaWidthMaximum),
         [nameof(ReaderThreadingDepth)] = new(ReaderThreadingDepthMinimum, ReaderThreadingDepthMaximum),
         [nameof(ReaderThumbnailWidth)] = new(ReaderThumbnailWidthMinimum, ReaderThumbnailWidthMaximum),
+        [nameof(ReaderOpeningMediaWidth)] = new(ReaderOpeningMediaWidthMinimum, ReaderOpeningMediaWidthMaximum),
         [nameof(ReadingHistoryLimit)] = new(ReadingHistoryLimitMinimum, ReadingHistoryLimitMaximum),
         [nameof(ReadingHistoryMenuEntries)] = new(ReadingHistoryMenuEntriesMinimum, ReadingHistoryMenuEntriesMaximum),
         [nameof(RecheckTimer)] = new(AdaptiveRecheckSettings.MinimumSeconds, (uint.MaxValue - 1) / 1000),

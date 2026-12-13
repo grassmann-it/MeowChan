@@ -1027,6 +1027,18 @@
                     <Border Classes="settings-divider">
                         <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <TextBlock x:Name="ReaderOpeningMediaWidthFieldLabel" Text="{Binding ReaderOpeningMediaWidthLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ReaderOpeningMediaWidthHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                <desktop:SettingsNumberInput x:Name="ReaderOpeningMediaWidthInput" Value="{Binding ReaderOpeningMediaWidth, Mode=TwoWay}" Minimum="{Binding ReaderOpeningMediaWidthMinimum}" Maximum="{Binding ReaderOpeningMediaWidthMaximum}" Increment="10" AutomationProperties.LabeledBy="{Binding ElementName=ReaderOpeningMediaWidthFieldLabel}" AutomationProperties.Name="{Binding ReaderOpeningMediaWidthLabel}" AutomationProperties.HelpText="{Binding ReaderOpeningMediaWidthHelp}" />
+                                <TextBlock x:Name="ReaderOpeningMediaWidthInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Classes="settings-divider">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="ArchiveThreadPreviewSizeFieldLabel" Text="{Binding ArchiveThreadPreviewSizeLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding ArchiveThreadPreviewSizeHint}" Classes="workspace-help" TextWrapping="Wrap" />
                             </StackPanel>
