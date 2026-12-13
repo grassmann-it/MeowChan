@@ -907,7 +907,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Button menuButton = ById<Button>(sidebar, "BooruPanelPostActions:101");
         ContextGestures.Click(menuButton);
         ContextMenu menu = Assert.IsType<ContextMenu>(menuButton.ContextMenu);
-        Assert.False(Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item)
+        Assert.False(Assert.Single(MediaMenuBuilder.MenuItems(menu), item => AutomationProperties.GetAutomationId(item)
             == BooruWorkbenchView.MenuFindSimilar).IsEnabled);
         menu.Close();
         Assert.Contains("primary", load.Classes);
