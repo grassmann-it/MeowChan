@@ -37,7 +37,7 @@ public sealed class ThreadStatusPresenterTests
             foreach ((string language, string label) in new[] { ("en", english), ("de", german) })
             {
                 Texts.SetLanguage(language);
-                using ThreadRow? row = number <= 11 ? new(Entry(number)) : null;
+                using ThreadRow? row = CreateThreadRow(number);
                 ThreadSourceState source = number switch
                 {
                     13 => ThreadSourceState.Archived, 14 => ThreadSourceState.NotFound, _ => ThreadSourceState.Active
@@ -228,4 +228,5 @@ public sealed class ThreadStatusPresenterTests
             Work = work
         } };
     }
+    private static ThreadRow? CreateThreadRow(int number) => number <= 11 ? new ThreadRow(Entry(number)) : null;
 }

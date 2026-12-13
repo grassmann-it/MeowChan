@@ -64,8 +64,17 @@ public sealed class MascotPickLifetimeTests
         public bool CanOpen => true;
         public bool CanSave => false;
         public bool CanPickFolder => false;
-        public Task<IReadOnlyList<IStorageFile>> OpenFilePickerAsync(FilePickerOpenOptions options) =>
-            Task.FromResult<IReadOnlyList<IStorageFile>>([new PickedFile(metadataError, nameError, OnDispose)]);
+        public Task<IReadOnlyList<IStorageFile>> OpenFilePickerAsync(FilePickerOpenOptions options)
+        {
+            PickedFile? file = new(metadataError, nameError, OnDispose);
+            try
+            {
+                var result = Task.FromResult<IReadOnlyList<IStorageFile>>([file]);
+                file = null; // The caller owns the returned storage item.
+                return result;
+            }
+            finally { file?.Dispose(); }
+        }
         public Task<OpenFilePickerResult> OpenFilePickerWithResultAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
         public Task<IStorageFile?> SaveFilePickerAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
         public Task<SaveFilePickerResult> SaveFilePickerWithResultAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
