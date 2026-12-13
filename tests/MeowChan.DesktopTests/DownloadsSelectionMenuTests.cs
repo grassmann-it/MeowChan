@@ -33,6 +33,25 @@ public sealed class DownloadsSelectionMenuTests
     private static readonly string[] CheckCommands = ["watch.check", "watch.retry-media"];
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
+    [Fact]
+    public void DownloadRowMenuKeepsItsSectionsAndDirectCommands() => RunWithGrid(fixture =>
+    {
+        fixture.ShowThreads([Thread(1)], 1);
+        fixture.Select(1);
+        ContextMenu menu = OpenMenu(fixture, keyboard: true);
+        Assert.Equal(new[]
+        {
+            "thread.read", "gallery.open", "thread.details", "thread.show-in-media", "|",
+            "export.open-html-dialog", "selection.copy-links", "location.open-folder", "location.open-source", "|",
+            "watch.check", "watch.retry-media", "rules.edit-scope", "|", "watch.remove"
+        }, menu.Items.Where(row => row is not MenuItem { Tag: "storage.confirm" or "priority.menuHigh" or "priority.menuNormal" })
+            .Select(row => row is MenuItem item ? (string)item.Tag! : "|"));
+        Assert.All(menu.Items.OfType<MenuItem>(), row => Assert.Empty(row.Items));
+        Assert.Contains("danger", FindItem(menu, "watch.remove").Classes);
+        menu.Close();
+        return Task.CompletedTask;
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -118,16 +137,19 @@ public sealed class DownloadsSelectionMenuTests
     });
 
     [Fact]
-    public void TheOpenMenuRelocalizesTheFrozenCount() => RunWithGrid(fixture =>
+    public void DownloadMenuRefreshReachesCheckAndRetryAfterLanguageChange() => RunWithGrid(fixture =>
     {
         fixture.ShowThreads([Thread(1), Thread(2)], 1);
         fixture.Select(1, 2);
         ContextMenu menu = OpenMenu(fixture, keyboard: true);
         MenuItem check = FindItem(menu, "watch.check");
+        var retry = FindItem(menu, "watch.retry-media");
         Assert.Equal("Check now (1 of 2)", check.Header);
+        Assert.StartsWith(CommandCatalog.Label("watch.retry-media"), Assert.IsType<string>(retry.Header));
         Texts.SetLanguage("de");
         fixture.Layout();
         Assert.Equal("Jetzt prüfen (1 von 2)", check.Header);
+        Assert.StartsWith(CommandCatalog.Label("watch.retry-media"), Assert.IsType<string>(retry.Header));
         menu.Close();
         return Task.CompletedTask;
     });

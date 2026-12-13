@@ -42,7 +42,7 @@ public sealed class TaggingPageMenuTests : IDisposable
         var context = Context(queue, [0, 1], All with { StampHasTags = false });
         ContextMenuModel menu = TaggingQueueMenu.ComposeSelection(context, _ => () => { }).ToModel();
         Assert.Equal(new[] { TaggingCommands.ApplyStamp, TaggingCommands.MarkSkipped, TaggingCommands.MarkOpen }, menu.Sections[0].Select(entry => entry.Id));
-        Assert.Equal(new[] { TaggingCommands.ContinueHere, TaggingCommands.GroupMenu }, menu.Sections[1].Select(entry => entry.Id));
+        Assert.Equal(new[] { TaggingCommands.ContinueHere, TaggingCommands.GroupNew, TaggingCommands.GroupRemove }, menu.Sections[1].Select(entry => entry.Id));
         Assert.Equal(TaggingCommands.Remove, Assert.Single(menu.Sections[2]).Id);
         Assert.Equal(TaggingCommands.Remove, Assert.Single(menu.Entries.Where(entry => entry.Dangerous)).Id);
         Assert.Equal(Texts.T("tagging.menu.reason.stampEmpty"), menu.Sections[0][0].Reason);
@@ -50,7 +50,8 @@ public sealed class TaggingPageMenuTests : IDisposable
         Assert.True(menu.Sections[0][2].Available);
         Assert.True(menu.Sections[1][0].Available);
         Assert.True(menu.Sections[1][1].Available);
-        Assert.Equal(TaggingCommands.GroupNew, menu.Sections[1][1].Children![0][0].Id);
+        Assert.Equal(Texts.T("menu.inlineChoice", Texts.T("tagging.page.group.assign"), Texts.T("tagging.page.group.newMenu")), menu.Sections[1][1].Label);
+        Assert.False(menu.Sections[1][2].Available);
     }
 
     [Fact]
@@ -59,14 +60,14 @@ public sealed class TaggingPageMenuTests : IDisposable
         TagQueueSnapshot queue = Queue(Item(1), Item(2), Item(3));
         ContextMenuModel model = TaggingQueueMenu.Compose(Context(queue, [1]), id => () => { }).ToModel();
         Assert.Equal(["tagging.continue-here", "media.tags.edit", "tagging.tag-together", "tags.quick.stamp-apply", "tagging.mark-done", "tagging.mark-open",
-            "tagging.mark-skipped", "tagging.group.menu", "gallery.open", "media.similar.find", "gallery.show-in-thread", "tagging.show-in-media", "media.show-in-folder", "media.copy-path", "media.copy-file-name",
+            "tagging.mark-skipped", "tagging.group.new", "tagging.group.remove", "gallery.open", "media.similar.find", "gallery.show-in-thread", "tagging.show-in-media", "media.show-in-folder", "media.copy-path", "media.copy-file-name",
             "tagging.move-up", "tagging.move-down", "tagging.move-first", "tagging.move-last", "tagging.remove"], model.Entries.Select(entry => entry.Id));
         Assert.Equal(7, model.Sections.Count);
         Assert.Empty(model.OversizedSections);
-        // The group submenu follows state changes; the destructive entry still stands alone and last.
-        Assert.Equal(["tagging.group.menu"], model.Sections[2].Select(entry => entry.Id));
+        // The two group choices stay direct; the destructive entry still stands alone and last.
+        Assert.Equal(["tagging.group.new", "tagging.group.remove"], model.Sections[2].Select(entry => entry.Id));
         Assert.Equal(["tagging.remove"], model.Sections[^1].Select(entry => entry.Id));
-        Assert.All(model.Entries.Where(entry => entry.Kind != ContextMenuEntryKind.Submenu), entry => Assert.NotNull(entry.CommandId));
+        Assert.All(model.Entries.Where(entry => entry.Id is not (TaggingCommands.GroupNew or TaggingCommands.GroupRemove)), entry => Assert.NotNull(entry.CommandId));
         Assert.Equal(["Continue here", "Edit tags…", "Tag together…", "Apply stamp"], model.Sections[0].Select(entry => entry.Label));
     }
 

@@ -41,8 +41,8 @@ public sealed class MediaMenuHandlerGuardTests
         (ContextMenu menu, List<(MediaMenuSurface, MediaMenuAction)> noOps) = fixture.Menu(surface);
         MenuItem[] enabled = Common(menu).Where(item => item.IsEnabled).ToArray();
         // The fixture wires everything in this block except copying the original file.
-        Assert.Equal(new[] { "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original", "media.copy-path",
-            "media.copy-file-name", "media.show-in-folder", "media.open-external", "media.details", "gallery.show-in-thread" }, enabled.Select(item => (string)item.Tag!).ToArray());
+        Assert.Equal(new[] { "gallery.open", "favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original", "media.show-in-folder",
+            "media.open-external", "media.details", "gallery.show-in-thread", "media.copy-path", "media.copy-file-name" }, enabled.Select(item => (string)item.Tag!).ToArray());
         foreach (MenuItem item in enabled.Where(item => (string)item.Tag! != "gallery.show-in-thread")) // the jump needs the reader's list (smokes)
         {
             Assert.True(item.Command!.CanExecute(null), item.Tag + " looks enabled but refuses");
@@ -229,7 +229,7 @@ public sealed class MediaMenuHandlerGuardTests
     // ---- the fixture ---------------------------------------------------------------------------------------------------------------------------------
 
     private static IEnumerable<MenuItem> Common(ContextMenu menu) =>
-        menu.Items.OfType<MenuItem>().Where(item => item.Tag is string tag && MediaMenuComposition.Order.Any(action => tag == Id(action)));
+        MediaMenuBuilder.MenuItems(menu).Where(item => item.Tag is string tag && MediaMenuComposition.Order.Any(action => tag == Id(action)));
 
     private static string Id(MediaMenuAction action) => action switch
     {

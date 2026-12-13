@@ -63,7 +63,7 @@ public sealed class MediaContextMenuUiNe1Tests
     }
 
     [Fact]
-    public void MediaContextMenuUsesSelectionAndMatchesSubmenuAndFitsHeightBudgetAt800And920InLightAndDark() =>
+    public void MediaContextMenuKeepsCopyTogetherAndFitsTheHeightBudgetInLightAndDark() =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
         {
             ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
@@ -76,7 +76,7 @@ public sealed class MediaContextMenuUiNe1Tests
                     Application.Current.RequestedThemeVariant = theme;
                     await BooruTestSupport.WaitAsync(() => window.ActualThemeVariant == theme, "theme switch to " + theme);
 
-                    foreach (double windowHeight in new[] { 800d, 920d })
+                    foreach (double windowHeight in new[] { 700d, 800d, 920d })
                     {
                         await ResizeHeightAsync(window, windowHeight);
 
@@ -108,27 +108,22 @@ public sealed class MediaContextMenuUiNe1Tests
 
                                 MenuItem[] topItems = menu.Items.OfType<MenuItem>().ToArray();
                                 foreach (string movedId in BulkItemIds)
-                                    Assert.DoesNotContain(topItems, item => Equals(item.Tag, movedId));
+                                    Assert.DoesNotContain(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, movedId));
 
-                                submenu = Assert.Single(topItems, item => Equals(item.Tag, "media.menu.selectionAndMatches"));
-                                string expectedHeader = Texts.T("media.menu.selectionAndMatches");
+                                const string groupId = "media.menu.group.copy";
+                                submenu = Assert.Single(topItems, item => Equals(item.Tag, groupId));
+                                string expectedHeader = Texts.T(groupId);
                                 Assert.Equal(expectedHeader, submenu.Header);
-                                Assert.Equal("media.menu.selectionAndMatches", AutomationProperties.GetAutomationId(submenu));
+                                Assert.Equal(groupId, AutomationProperties.GetAutomationId(submenu));
                                 Assert.Equal(expectedHeader, AutomationProperties.GetName(submenu));
                                 Assert.NotNull(submenu.Icon);
                                 Assert.True(MenuLayout.GetIsSubmenuManaged(submenu));
 
                                 Assert.Contains(submenu.Items.OfType<Separator>(), _ => true);
-                                MenuItem[] childItems = submenu.Items.OfType<MenuItem>().ToArray();
-                                foreach (string expectedChild in BulkItemIds)
+                                MenuItem[] childItems = submenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+                                Assert.True(childItems.Count(MediaMenuLayout.IsCommand) >= 3);
+                                foreach (string expectedChild in new[] { "media.copy-file", "media.copy-path", "media.copy-file-name" })
                                     Assert.Single(childItems, item => Equals(item.Tag, expectedChild));
-
-                                Assert.Equal(Texts.T("selection.export"),
-                                    Assert.Single(childItems, item => Equals(item.Tag, "media.selection.export")).Header);
-                                Assert.Equal(Texts.T("media.exportAll"),
-                                    Assert.Single(childItems, item => Equals(item.Tag, "media.exportAll")).Header);
-                                Assert.Equal(Texts.T("media.queue.all"),
-                                    Assert.Single(childItems, item => Equals(item.Tag, "media.queue.all")).Header);
 
                                 Assert.True(submenu.Focus(NavigationMethod.Directional));
                                 submenu.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
@@ -138,7 +133,7 @@ public sealed class MediaContextMenuUiNe1Tests
                                     && childItems.All(child =>
                                         child.GetVisualDescendants().OfType<ContentPresenter>()
                                             .FirstOrDefault(part => part.Name == "PART_HeaderPresenter")?.Child is TextBlock { Bounds.Width: > 0 }),
-                                    $"selection & matches submenu layout in {language}/{theme} at {windowHeight}");
+                                    $"copy submenu layout in {language}/{theme} at {windowHeight}");
                                 ContextGestures.Settle(window);
 
                                 string scenario = $"Submenu {language}/{theme} at {windowHeight} DIP";
@@ -266,7 +261,7 @@ public sealed class MediaContextMenuUiNe1Tests
                                 ContextGestures.Settle(window);
                             }
 
-                            // Case 2: two selected tiles (adds selection note, unavailable summary, and Compare images… inside the submenu).
+                            // Two tiles use the selection menu, with Compare images… as a direct action.
                             page.Grid.Selection.Clear();
                             page.Grid.Selection.Select(looseRow.Index);
                             page.Grid.Selection.Select(boundRow.Index);
@@ -280,10 +275,11 @@ public sealed class MediaContextMenuUiNe1Tests
                                 MenuLayout.Settle(pairMenu);
                                 ContextGestures.Settle(window);
                                 Assert.Contains(pairMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.note"));
-                                Assert.Contains(pairMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.unavailable"));
-                                MenuItem selectionMenu = Assert.Single(pairMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.selectionAndMatches"));
-                                Assert.Single(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.selection.compare"));
-                                Assert.DoesNotContain(pairMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.selection.compare"));
+                                Assert.Single(pairMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.selection.compare"));
+                                Assert.DoesNotContain(MediaMenuBuilder.MenuItems(pairMenu), item => item.Tag is
+                                    "media.show-in-folder" or "media.open-external" or "media.details" or "gallery.show-in-thread"
+                                    or "media.copy-file" or "media.copy-path" or "media.menu.selectionAndMatches");
+                                Assert.Single(pairMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.export-original"));
                                 Assert.Equal(expectedCap, pairMenu.MaxHeight);
                                 Assert.True(pairMenu.Bounds.Height <= expectedCap + 1,
                                     $"Two-tile selection {theme} at {windowHeight}px: height {pairMenu.Bounds.Height:0.#} exceeds the window margin limit ({expectedCap:0.#}).");

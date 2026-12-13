@@ -128,20 +128,19 @@ public sealed class MediaTileTagChipTests : IDisposable
             ContextMenu menu = Assert.IsType<ContextMenu>(page.MediaMenu);
             Assert.True(menu.IsOpen);
             Assert.Equal(second.AssetId, page.MediaMenuSession!.Target!.AssetId);
-            MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.CopyId);
+            MenuItem copy = Assert.Single(MediaMenuBuilder.MenuItems(menu), item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.CopyId);
             Assert.True(copy.IsEnabled);
             copy.Command!.Execute(null);
             Assert.Equal("dog", BooruComponentDispatcher.Wait(window.Clipboard!.TryGetTextAsync()));
-            MenuItem tag = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
-                AutomationProperties.GetAutomationId(item) == "MediaTileTagMenu:" + dog.Id.Value);
-            Assert.Equal(dog.Name.Display, tag.Header);
-            Assert.True(tag.Focus(NavigationMethod.Directional));
-            Press(PhysicalKey.ArrowRight);
-            Assert.True(tag.IsSubMenuOpen);
+            Assert.DoesNotContain(MediaMenuBuilder.MenuItems(menu), item => item.Tag is string id && id.StartsWith("media.tile.tag:"));
+            menu.Close();
+            ContextMenuHost chipHost = Assert.IsType<ContextMenuHost>(WorkspaceChips.MenuHostOf(chip));
+            chipHost.Show(atPointer: false);
+            ContextMenu chipMenu = Assert.IsType<ContextMenu>(chipHost.OpenMenu);
 
             string command = include ? TagPickerMenu.Include : TagPickerMenu.Exclude;
-            MenuItem action = Assert.Single(tag.Items.OfType<MenuItem>(), item =>
-                AutomationProperties.GetAutomationId(item) == command + ":" + dog.Id.Value);
+            MenuItem action = Assert.Single(chipMenu.Items.OfType<MenuItem>(), item =>
+                Equals(item.Tag, command));
             Assert.True(action.Focus(NavigationMethod.Directional));
             Press(PhysicalKey.Enter);
             Assert.Equal(include ? second : first, Assert.Single(page.ShownEntries));

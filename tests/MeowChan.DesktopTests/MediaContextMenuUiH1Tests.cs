@@ -54,22 +54,20 @@ public sealed class MediaContextMenuUiH1Tests
     }
 
     [Fact]
-    public void MediaContextMenuFitsWidenedLabelsAndRenamesSecondExportInLightAndDark() =>
+    public void MediaContextMenuFitsDirectLabelsAndCopyCommandsInLightAndDark() =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
         {
             ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
             string originalLanguage = Texts.Language;
             try
             {
-                // Top-level items widened by MenuFlyoutMaxWidth = 480, including the Selection & matches submenu (UI-Ne1).
                 string[] expectedUntrimmed =
                 [
                     "gallery.open", "favorites.toggle", "media.rating.edit", "media.export-original",
-                    "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external",
-                    "media.details", "gallery.show-in-thread", "media.filter.onlyThread", "media.occurrences",
-                    PhotoSimilarityMenu.ActionId, "rules.edit-scope", "media.menu.selectionAndMatches", "media.menu.unavailable"
+                    "media.show-in-folder", "media.open-external", "media.details",
+                    "media.menu.group.copy", "media.menu.group.search"
                 ];
-                string[] expectedSelectionChildren = ["media.selection.export", "media.exportAll", "media.queue.all"];
+                string[] expectedCopy = ["media.copy-file", "media.copy-path", "media.copy-file-name"];
 
                 foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
                 {
@@ -101,15 +99,9 @@ public sealed class MediaContextMenuUiH1Tests
                             Assert.InRange(menu.Bounds.Width, MenuLayout.DefaultMinimumWidth - 1, WorkspaceMetrics.MenuFlyoutMaxWidth + 1);
 
                             MenuItem singleExport = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.export-original"));
-                            MenuItem selectionMenu = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.selectionAndMatches"));
-                            MenuItem selectionExport = Assert.Single(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.selection.export"));
-                            MenuItem exportAll = Assert.Single(selectionMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.exportAll"));
-
                             Assert.Equal(CommandCatalog.Label("media.export-original"), singleExport.Header);
-                            Assert.Equal(Texts.T("selection.export"), selectionExport.Header);
-                            Assert.Equal(Texts.T("media.exportAll"), exportAll.Header);
-                            Assert.NotEqual(singleExport.Header, selectionExport.Header);
-                            Assert.NotEqual(selectionExport.Header, exportAll.Header);
+                            Assert.DoesNotContain(MediaMenuBuilder.MenuItems(menu), item => item.Tag is
+                                "media.selection.export" or "media.exportAll" or "media.queue.all" or "media.menu.selectionAndMatches");
 
                             foreach (string id in expectedUntrimmed)
                             {
@@ -119,21 +111,21 @@ public sealed class MediaContextMenuUiH1Tests
                             foreach (MenuItem item in menu.Items.OfType<MenuItem>().Where(candidate => candidate.IsEffectivelyVisible))
                                 AssertMenuLabelFits(item, $"{language}/{theme} {item.Tag}");
 
-                            MenuItem selectionMenuItem = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.selectionAndMatches"));
-                            selectionMenuItem.IsSubMenuOpen = true;
+                            MenuItem copy = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.group.copy"));
+                            copy.IsSubMenuOpen = true;
                             await BooruTestSupport.WaitAsync(() =>
-                                selectionMenuItem.IsSubMenuOpen && selectionMenuItem.Items.OfType<MenuItem>().All(child =>
+                                copy.IsSubMenuOpen && copy.Items.OfType<MenuItem>().Where(child => child.IsVisible).All(child =>
                                     child.GetVisualDescendants().OfType<ContentPresenter>()
                                         .FirstOrDefault(part => part.Name == "PART_HeaderPresenter")?.Child is TextBlock { Bounds.Width: > 0 }),
-                                $"selection submenu layout in {language}/{theme}");
+                                $"copy submenu layout in {language}/{theme}");
                             ContextGestures.Settle(window);
-                            foreach (string id in expectedSelectionChildren)
+                            foreach (string id in expectedCopy)
                             {
-                                MenuItem child = Assert.Single(selectionMenuItem.Items.OfType<MenuItem>(), candidate => Equals(candidate.Tag, id));
+                                MenuItem child = Assert.Single(copy.Items.OfType<MenuItem>(), candidate => Equals(candidate.Tag, id));
                                 Assert.True(child.IsEffectivelyVisible, $"{language}/{theme} submenu {id} is not visible.");
                                 AssertMenuLabelFits(child, $"{language}/{theme} submenu {id}");
                             }
-                            selectionMenuItem.IsSubMenuOpen = false;
+                            copy.IsSubMenuOpen = false;
                         }
                         finally
                         {
