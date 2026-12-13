@@ -24,7 +24,7 @@ namespace MeowChan;
 internal sealed partial class BooruAccountsPanel : StackPanel, IDisposable
 {
     private readonly CancellationTokenSource _lifetime = new();
-    private readonly ComboBox _sources = new();
+    private readonly ComboBox _sources = new() { MaxWidth = 400, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _origin = Paragraph();
     private readonly TextBlock _status = Paragraph();
     private readonly TextBlock _result = Paragraph();

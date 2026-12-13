@@ -503,7 +503,7 @@
                     <Expander x:Name="SettingsInterfaceMoreGroup" wv:WorkViewElement.Id="settings.group.interface-more" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,4,0,0">
                         <StackPanel x:Name="SettingsInterfaceMoreBody" Spacing="0" Margin="0,8,0,0">
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarStatusFieldLabel" Text="{Binding TitleBarStatusLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding TitleBarStatusHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -764,7 +764,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarGraphFieldLabel" Text="{Binding TitleBarGraphLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock x:Name="TitleBarGraphFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.graph.hint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -775,7 +775,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarNetworkFieldLabel" Text="{Binding TitleBarNetworkLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock x:Name="TitleBarNetworkFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.network.hint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -786,7 +786,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarDiskFieldLabel" Text="{Binding TitleBarDiskLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock x:Name="TitleBarDiskFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.disk.hint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -797,7 +797,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarDownloadsFieldLabel" Text="{Binding TitleBarDownloadsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock x:Name="TitleBarDownloadsFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.downloads.hint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -808,7 +808,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="TitleBarProblemsFieldLabel" Text="{Binding TitleBarProblemsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock x:Name="TitleBarProblemsFieldHint" Text="{Binding LanguageChoices, Mode=OneWay, Converter={x:Static local:SettingsEditor.AppearanceHelp}, ConverterParameter=settings.titleBar.elements.problems.hint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1019,7 +1019,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="LocalMediaPreviewPrivacyEnabledFieldLabel" Text="{Binding LocalMediaPreviewPrivacyEnabledLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding LocalMediaPreviewPrivacyHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -1033,7 +1033,7 @@
                     <Expander x:Name="LocalMediaPreviewPrivacyAreas" Header="{Binding LocalMediaPreviewPrivacyAreasLabel}" IsExpanded="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
                         <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyDownloadsFieldLabel" Text="{Binding LocalMediaPreviewPrivacyDownloadsLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyDownloadsInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyDownloads, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyDownloadsLabel}"
@@ -1042,7 +1042,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyArchiveFieldLabel" Text="{Binding LocalMediaPreviewPrivacyArchiveLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyArchiveInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyArchive, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyArchiveLabel}"
@@ -1051,7 +1051,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyMediaFieldLabel" Text="{Binding LocalMediaPreviewPrivacyMediaLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyMediaInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyMedia, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyMediaLabel}"
@@ -1060,7 +1060,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyTaggingFieldLabel" Text="{Binding LocalMediaPreviewPrivacyTaggingLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyTaggingInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyTagging, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyTaggingLabel}"
@@ -1069,7 +1069,7 @@
                                 </Grid>
                             </Border>
                             <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                     <TextBlock x:Name="LocalMediaPreviewPrivacyFilmstripFieldLabel" Text="{Binding LocalMediaPreviewPrivacyFilmstripLabel}" Classes="settings-label workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="LocalMediaPreviewPrivacyFilmstripInput" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}"
                                                   IsChecked="{Binding LocalMediaPreviewPrivacyFilmstrip, Mode=TwoWay}" AutomationProperties.Name="{Binding LocalMediaPreviewPrivacyFilmstripLabel}"
@@ -2107,7 +2107,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="FullscreenHeaderHideDelayMsFieldLabel" Text="{Binding FullscreenHeaderHideDelayMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding FullscreenHeaderHideDelayMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3184,7 +3184,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruGalleryDockOpenFieldLabel" Classes="workspace-field-label" Text="{Binding BooruGalleryDockOpenLabel}" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BooruGalleryDockOpenHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3193,7 +3193,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruGalleryDockViewFieldLabel" Classes="workspace-field-label" Text="{Binding BooruGalleryDockViewLabel}" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BooruGalleryDockViewHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -3202,7 +3202,7 @@
                         </Grid>
                     </Border>
                     <Border Classes="settings-divider">
-                        <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                        <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                             <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                 <TextBlock x:Name="BooruGalleryDockHeightFieldLabel" Text="{Binding BooruGalleryDockHeightLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                 <TextBlock Text="{Binding BooruGalleryDockHeightHint}" Classes="workspace-help" TextWrapping="Wrap" />
@@ -4491,7 +4491,7 @@
                             </Grid>
                         </Border>
                         <Border Classes="settings-divider">
-                            <Grid Classes="settings-row" ColumnDefinitions="*,340" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,340" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
                                 <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
                                     <TextBlock x:Name="PerfRecordInBackgroundFieldLabel" Text="{Binding PerfRecordInBackgroundLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding PerfRecordInBackgroundHint}" Classes="workspace-help" TextWrapping="Wrap" />

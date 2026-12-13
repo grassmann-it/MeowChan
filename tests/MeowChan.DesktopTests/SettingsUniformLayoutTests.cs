@@ -125,6 +125,7 @@ public sealed class SettingsUniformLayoutTests
             string where = " (line " + ((System.Xml.IXmlLineInfo)row).LineNumber + ")";
             Assert.True(row.Parent is { } parent && parent.Name.LocalName == "Border" && HasClass(parent, "settings-divider"), "A row needs its divider border" + where);
             Assert.Equal("*,340", (string?)row.Attribute("ColumnDefinitions"));
+            Assert.Equal("Auto,Auto", (string?)row.Attribute("RowDefinitions"));
             XElement[] cells = row.Elements().ToArray();
             Assert.True(cells.Length == 2, "A row is a label cell and one control" + where);
             XElement label = cells[0];

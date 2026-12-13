@@ -185,6 +185,7 @@ public sealed class SettingsActionLayoutTests
 
     [Theory]
     [InlineData(800)]
+    [InlineData(960)]
     [InlineData(1380)]
     [InlineData(1920)]
     public void NumberFieldIsCompactAndStartsAtItsLabel(double width) => BooruComponentDispatcher.Run(() =>
@@ -204,7 +205,9 @@ public sealed class SettingsActionLayoutTests
             Button spinner = Assert.Single(number.GetVisualDescendants().OfType<Button>(),
                 button => button.Name == "PART_IncreaseButton");
             Assert.Equal(120d, number.Bounds.Width, precision: 1);
-            Assert.InRange(Left(number) - Left(label), -1, 1);
+            Grid row = number.GetLogicalAncestors().OfType<Grid>().First(grid => grid.Classes.Contains("settings-row"));
+            double expected = width < 1380 ? Left(label) : Right(row) - 340;
+            Assert.InRange(Left(number) - expected, -1, 1);
             Assert.InRange(Right(spinner), Left(number), Right(number) + 1);
 
             editor.SelectCategory("settings.downloads");

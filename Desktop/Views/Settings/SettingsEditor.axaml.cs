@@ -229,9 +229,7 @@ namespace MeowChan
         private System.Text.Json.Nodes.JsonObject? _importedFormBaseline;
         private bool _saveButtonPendingApplied;
         private readonly Dictionary<Control, IDisposable> _commitGateHandles = new();
-        private readonly HashSet<string> _compactCategories = new(StringComparer.Ordinal);
         private const double FormFieldWidth = 400;
-        private const double FormSwitchLabelWidth = 440;
         private double _lastContentWidth = double.NaN;
         private bool? _lastLayoutNarrow;
         private string? _statusMessage;
@@ -1530,66 +1528,29 @@ namespace MeowChan
         {
             const double formTextFieldMinWidth = 320;
             Control? page = CategoryPages().FirstOrDefault(item => item.Id == categoryId).Page;
-            if (_compactCategories.Add(categoryId) && page is not null)
-            {
-                List<TextBox> standaloneTextInputs = [];
-                foreach (Grid row in page.GetLogicalDescendants().OfType<Grid>()
-                    .Where(row => row.Classes.Contains("settings-row")))
-                {
-                    Control editor = row.Children[1];
-                    bool inline = editor is ToggleSwitch;
-                    row.ColumnDefinitions[0].MaxWidth = inline ? FormSwitchLabelWidth : double.PositiveInfinity;
-                    row.ColumnDefinitions[1].Width = inline ? GridLength.Auto : new GridLength(0);
-                    row.RowSpacing = inline ? 0 : WorkspaceTokens.Space(8);
-                    row.ColumnSpacing = inline ? WorkspaceTokens.Space(12) : 0;
-                    if (!inline && row.RowDefinitions.Count < 2)
-                        row.RowDefinitions = new RowDefinitions("Auto,Auto");
-                    Grid.SetColumn(editor, inline ? 1 : 0);
-                    Grid.SetRow(editor, inline ? 0 : 1);
-                    foreach (Control input in editor.GetSelfAndLogicalDescendants().OfType<Control>())
-                    {
-                        if (input is TextBox textBox)
-                        {
-                            if (IsCompositeTextRow(textBox, out Grid? compositeRow))
-                            {
-                                compositeRow!.ColumnDefinitions[0].MaxWidth = FormFieldWidth;
-                                textBox.MaxWidth = Math.Min(textBox.MaxWidth, FormFieldWidth);
-                                textBox.MinWidth = 0;
-                                textBox.HorizontalAlignment = HorizontalAlignment.Stretch;
-                            }
-                            else
-                            {
-                                textBox.MaxWidth = Math.Min(textBox.MaxWidth, FormFieldWidth);
-                                textBox.HorizontalAlignment = HorizontalAlignment.Left;
-                                standaloneTextInputs.Add(textBox);
-                            }
-                        }
-                        else if (input is ComboBox)
-                        {
-                            input.MaxWidth = Math.Min(input.MaxWidth, FormFieldWidth);
-                            input.HorizontalAlignment = HorizontalAlignment.Left;
-                        }
-                        else if (ReferenceEquals(input, editor) && input is Button)
-                            input.HorizontalAlignment = HorizontalAlignment.Left;
-                    }
-                }
-                _categoryTextInputs[categoryId] = [.. standaloneTextInputs];
-            }
+            if (page == null) return;
 
-            double columnAvailable = Math.Max(0, width);
-            double textMinWidth = Math.Min(formTextFieldMinWidth, columnAvailable);
-            if (_categoryTextInputs.TryGetValue(categoryId, out TextBox[]? textInputs))
+            double quietInset = Math.Clamp(width - formTextFieldMinWidth, 0, WorkspaceMetrics.Space24);
+            QuietHoursStartRow.Margin = QuietHoursEndRow.Margin = new Thickness(quietInset, 0, 0, 0);
+            foreach (Grid row in page.GetLogicalDescendants().OfType<Grid>()
+                .Where(row => row.Classes.Contains(SettingsRowFactory.RowClass)))
             {
-                foreach (TextBox textBox in textInputs)
-                    textBox.MinWidth = textMinWidth;
+                double inset = 0;
+                foreach (Border parent in row.GetLogicalAncestors().OfType<Border>().TakeWhile(parent => parent != page))
+                {
+                    if (!parent.Classes.Contains("settings-conditional")) continue;
+                    inset += parent.Margin.Left + parent.Margin.Right + parent.Padding.Left + parent.Padding.Right;
+                }
+                if (!_formRows.TryGetValue(row, out SettingsRowFactory.Layout? layout))
+                {
+                    layout = new SettingsRowFactory.Layout(row);
+                    _formRows.Add(row, layout);
+                }
+                layout.Apply(Math.Max(0, width - inset));
             }
 
             switch (categoryId)
             {
-                case "settings.notifications":
-                    double inset = Math.Clamp(columnAvailable - formTextFieldMinWidth, 0, WorkspaceMetrics.Space24);
-                    QuietHoursStartRow.Margin = QuietHoursEndRow.Margin = new Thickness(inset, 0, 0, 0);
-                    break;
                 case "settings.downloads":
                     ExportFilenameTemplateInput.MinWidth = Math.Min(formTextFieldMinWidth, Math.Max(0, width));
                     ExportFilenameTemplateInput.MaxWidth = FormFieldWidth;
@@ -1603,21 +1564,6 @@ namespace MeowChan
                     SettingsBooruAccountsPage.HorizontalAlignment = HorizontalAlignment.Left;
                     SettingsBooruAccountsPage.Width = Math.Max(0, width);
                     break;
-            }
-
-            static bool IsCompositeTextRow(TextBox textBox, out Grid? compositeRow)
-            {
-                if (textBox.Parent is Grid parent
-                    && !parent.Classes.Contains("settings-row")
-                    && parent.ColumnDefinitions.Count >= 2
-                    && Grid.GetColumn(textBox) == 0
-                    && parent.ColumnDefinitions[0].Width.IsStar)
-                {
-                    compositeRow = parent;
-                    return true;
-                }
-                compositeRow = null;
-                return false;
             }
 
             void ApplyFolderRowLayout(Grid row, TextBox input, Grid actions)
@@ -1636,7 +1582,7 @@ namespace MeowChan
             }
         }
 
-        private readonly Dictionary<string, TextBox[]> _categoryTextInputs = new(StringComparer.Ordinal);
+        private readonly Dictionary<Grid, SettingsRowFactory.Layout> _formRows = new();
 
         private void OnLanguageChanged(object? sender, EventArgs e)
         {

@@ -91,26 +91,47 @@ public sealed class SettingsUiH5Tests
         static Rect Box(Control control, Window window) => new(control.TranslatePoint(default, window)!.Value, control.Bounds.Size);
     });
 
-    private static void AssertCompactRow(Grid row)
+    private static void AssertCompactRow(Grid row, bool inline = false)
     {
         Assert.Equal(2, row.ColumnDefinitions.Count);
         Assert.True(row.ColumnDefinitions[0].Width.IsStar);
+        Assert.Equal(inline ? 340 : 0, row.ColumnDefinitions[1].Width.Value);
+        Assert.Equal(inline ? 24 : 0, row.ColumnSpacing);
+        Assert.Equal(2, row.RowDefinitions.Count);
+        Assert.All(row.RowDefinitions, definition => Assert.True(definition.Height.IsAuto));
         Control input = row.Children[1];
-        if (input is ToggleSwitch)
+        Assert.Equal(inline ? 1 : 0, Grid.GetColumn(input));
+        Assert.Equal(inline ? 0 : 1, Grid.GetRow(input));
+        Assert.Equal(inline ? 0 : 8, row.RowSpacing);
+        Assert.All(input.GetSelfAndLogicalDescendants().OfType<Control>().Where(control => control is ComboBox or TextBox),
+            control => Assert.InRange(control.MaxWidth, 0, inline ? 340 : 400));
+        if (row.IsEffectivelyVisible && row.Bounds.Width > 0)
         {
-            Assert.True(row.ColumnDefinitions[1].Width.IsAuto);
-            Assert.Equal(12, row.ColumnSpacing);
-            Assert.Equal(1, Grid.GetColumn(input));
+            Control label = row.Children[0];
+            Point labelStart = label.TranslatePoint(default, row)!.Value;
+            Point inputStart = input.TranslatePoint(default, row)!.Value;
+            if (inline)
+                Assert.InRange(inputStart.X - (labelStart.X + label.Bounds.Width), 23, 25);
+            else
+                Assert.InRange(inputStart.Y - (labelStart.Y + label.Bounds.Height), 7, 9);
         }
-        else
-        {
-            Assert.True(row.RowDefinitions.Count >= 2, $"Missing input row for {input.Name ?? row.Children[0].Name ?? input.GetType().Name}.");
-            Assert.Equal(0, Grid.GetColumn(input));
-            Assert.Equal(1, Grid.GetRow(input));
-            Assert.Equal(8, row.RowSpacing);
-            Assert.All(input.GetSelfAndLogicalDescendants().OfType<Control>().Where(control => control is ComboBox or TextBox),
-                control => Assert.InRange(control.MaxWidth, 0, 400));
-        }
+    }
+
+    [Theory]
+    [InlineData(759, false)]
+    [InlineData(760, true)]
+    [InlineData(761, true)]
+    public void RowsUseTheAvailableWidthAndKeepBothRealRows(double width, bool inline)
+    {
+        Border border = SettingsRowFactory.Create([new TextBlock { Text = "Label" }], new ToggleSwitch());
+        var row = Assert.IsType<Grid>(border.Child);
+        var layout = new SettingsRowFactory.Layout(row);
+        layout.Apply(width);
+        AssertCompactRow(row, inline);
+        layout.Apply(inline ? 759 : 760);
+        AssertCompactRow(row, !inline);
+        layout.Apply(width);
+        AssertCompactRow(row, inline);
     }
 
     [Fact]
