@@ -319,7 +319,7 @@ internal sealed class StorageRelocationService : IAsyncDisposable
             {
                 if (ReferenceEquals(_activeFollowUp, pause))
                 {
-                    _activeFollowUp.Dispose();
+                    pause.Dispose();
                     _activeFollowUp = null;
                 }
             }
