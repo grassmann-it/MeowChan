@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
@@ -94,7 +95,7 @@ internal sealed class InspectorPostFilterBar : Panel
             Text = shortLabel,
             TextWrapping = TextWrapping.NoWrap,
             MaxLines = 1,
-            TextTrimming = Avalonia.Media.TextTrimming.None
+            TextTrimming = TextTrimming.None
         };
         IconLabel content = new(CommandBindings.NamedIcon(iconKey, ActionIconSize), text)
         {
