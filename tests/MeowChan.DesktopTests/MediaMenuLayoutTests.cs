@@ -65,7 +65,7 @@ public sealed class MediaMenuLayoutTests
             "media.menu.reverseSearch.lens booru.menu.fold-tags").Split().Select(Row).ToArray();
         Layout(rows, MediaMenuSurface.Booru, MediaMenuVariant.Standard,
             ["gallery.open", "booru.menu.load", "booru.menu.show-in-media", "|", "booru.media.openPost", "booru.media.copyPost",
-             "media.copy-booru-tags", "|", "media.menu.group.search", "|", "booru.menu.fold-tags"]);
+             "|", "media.copy-booru-tags", "|", "media.menu.group.search", "|", "booru.menu.fold-tags"]);
         MenuItem[] saved = rows.Where(row => row.Tag is not "booru.menu.load").Select(row => Row((string)row.Tag!))
             .Concat("media.copy-file media.copy-path media.copy-file-name favorites.toggle media.rating.edit media.export-original"
                 .Split().Select(Row)).ToArray();

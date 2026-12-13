@@ -258,6 +258,8 @@ public sealed class BuiltMenuIconAuditTests
 
         ContextMenu OpenTaglineMenu()
         {
+            if (!subtitle.IsEffectivelyVisible) BooruReviewTestPlatform.Resize(window, 1920);
+            Assert.True(subtitle.IsEffectivelyVisible);
             subtitle.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Apps });
             var opened = Assert.IsType<ContextMenu>(subtitle.ContextMenu);
             Assert.True(opened.IsOpen);

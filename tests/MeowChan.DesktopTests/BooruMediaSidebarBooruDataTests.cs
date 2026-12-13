@@ -426,8 +426,9 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             }
 
             BooruPostView Post(string id, int count) => BooruPostView.From(BooruUiFixtures.Post(id).Post with { Tags = BuildTags(count) });
+            const int wideTagCount = MeowChan.Archive.BooruCatalogStore.MaximumTags;
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
-                BooruUiFixtures.Page(query, page, true, Post("101", 59), Post("102", 121), Post("103", 12_450))));
+                BooruUiFixtures.Page(query, page, true, Post("101", 59), Post("102", 121), Post("103", wideTagCount))));
             window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
             window.Activate();
             Texts.SetLanguage("en");
@@ -455,7 +456,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 AssertHeadingNotClipped(heading);
                 AssertTagsHeaderMetadata(sidebar, heading.Text!, open: true);
 
-                // 59 -> 121 -> 12,450: filter appears and heading re-measures for multi-digit counts.
+                // The filter appears above its threshold, then the heading grows again at the largest supported count.
                 ContextGestures.Click(sidebar.Navigation.Next);
                 Settle(window);
                 Assert.True(sidebar.TagFilter.IsVisible);
@@ -465,7 +466,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 ContextGestures.Click(sidebar.Navigation.Next);
                 Settle(window);
                 Assert.True(sidebar.TagFilter.IsVisible);
-                Assert.Equal(Texts.T("booru.tags.sourceCount", 12_450), heading.Text);
+                Assert.Equal(Texts.T("booru.tags.sourceCount", wideTagCount), heading.Text);
                 header.Width = 320;
                 Settle(window);
                 AssertValidHeaderLayout(sidebar, heading, expectedInline: null);
