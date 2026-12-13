@@ -307,11 +307,6 @@ public sealed class ConfigTests
     [InlineData("{")]
     [InlineData("null")]
     [InlineData("[]")]
-    [InlineData("{\"RecheckTimer\":0}")]
-    [InlineData("{\"RecheckTimer\":9}")]
-    [InlineData("{\"RecheckTimer\":4294968}")]
-    [InlineData("{\"BandwidthLimiter\":-1}")]
-    [InlineData("{\"MaxParallelDownloads\":0}")]
     [InlineData("{\"DownloadPath\":null}")]
     [InlineData("{\"DownloadPath\":\" \"}")]
     [InlineData("{\"SchemaVersion\":2}")]
@@ -327,6 +322,29 @@ public sealed class ConfigTests
         Assert.Equal(60, config.RecheckTimer);
         Assert.Equal(5, config.MaxParallelDownloads);
         Assert.Equal(invalidJson, File.ReadAllText(SettingsPath(directory)));
+        Assert.Single(Directory.GetFiles(directory.Path));
+        config.Validate();
+    }
+
+    [Theory]
+    [InlineData(nameof(Config.RecheckTimer), 0, 10)]
+    [InlineData(nameof(Config.RecheckTimer), 9, 10)]
+    [InlineData(nameof(Config.RecheckTimer), 4294968, 4294967)]
+    [InlineData(nameof(Config.BandwidthLimiter), -1, 0)]
+    [InlineData(nameof(Config.MaxParallelDownloads), 0, 1)]
+    public void OutOfRangeNumericSettingsAreRepairedInMemoryAndPreserveOriginal(string property, long value, long expected)
+    {
+        using TempDirectory directory = new();
+        string settings = SettingsPath(directory);
+        string original = JsonSerializer.Serialize(new Dictionary<string, long> { [property] = value });
+        File.WriteAllText(settings, original);
+
+        Config config = Config.LoadConfig(directory.Path);
+
+        Assert.Null(config.LoadWarning);
+        Assert.True(config.AllowsOrdinaryWrites);
+        Assert.Equal(expected, JsonSerializer.SerializeToElement(config).GetProperty(property).GetInt64());
+        Assert.Equal(original, File.ReadAllText(settings));
         Assert.Single(Directory.GetFiles(directory.Path));
         config.Validate();
     }
