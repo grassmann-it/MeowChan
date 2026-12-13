@@ -836,6 +836,7 @@ public static class SettingsTransfer
             ElevationAndFocusGlow = source.ElevationAndFocusGlow,
             DisableEffectsOnBatteryOrRdp = source.DisableEffectsOnBatteryOrRdp,
             UiTextPercent = source.UiTextPercent,
+            SettingsColumnsWidth = source.SettingsColumnsWidth,
             MotionDurationPercent = source.MotionDurationPercent,
             MotionEasing = source.MotionEasing,
             MotionCategories = source.MotionCategories,
