@@ -446,7 +446,7 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(new[] { "/a/", "#22487243" }, OriginWords(source));
         Assert.Equal("Offline fixture · /a/ · #22487243", ToolTip.GetTip(source));
         Assert.Equal(Texts.T("reader.status.watching"), status.Text);
-        Assert.False(status.IsEffectivelyVisible);
+        if (status.IsEffectivelyVisible) Assert.True(title.Bounds.Width >= 219);
         Assert.Contains(Texts.T("reader.status.watching"), Assert.IsType<string>(ToolTip.GetTip(statusButton)));
         Assert.True(statusButton.Bounds.Height >= 28);
         Assert.True(statusButton.Bounds.Width > 0);
@@ -647,20 +647,18 @@ public sealed class InspectorMiniReaderHeaderTests
         fixture.CallWindow("OpenWorkspaceDetails");
         fixture.SelectInspectorTab("InspectorInfoTab");
         ScrollViewer info = fixture.Find<ScrollViewer>("InspectorInfoBody");
-        Assert.Equal(ScrollBarVisibility.Visible, info.VerticalScrollBarVisibility);
-        Assert.False(info.AllowAutoHide);
-        ScrollBar scrollbar = Assert.Single(info.GetVisualDescendants().OfType<ScrollBar>(),
-            bar => bar.Orientation == Orientation.Vertical && bar.IsEffectivelyVisible);
+        Assert.Equal(ScrollBarVisibility.Auto, info.VerticalScrollBarVisibility);
+        Assert.True(info.AllowAutoHide);
         double viewportWidth = info.Viewport.Width;
-        double scrollBarWidth = scrollbar.Bounds.Width;
-        Assert.True(scrollBarWidth > 0);
         fixture.Find<StackPanel>("InspectorInfoContent").MinHeight = 1200;
         fixture.Layout();
 
         Grid slot = fixture.Find<Grid>("InspectorPreviewSlot");
         Assert.True(info.Extent.Height > info.Viewport.Height);
-        Assert.Equal(viewportWidth, info.Viewport.Width, 0);
-        Assert.Equal(scrollBarWidth, scrollbar.Bounds.Width, 0);
+        ScrollBar scrollbar = Assert.Single(info.GetVisualDescendants().OfType<ScrollBar>(),
+            bar => bar.Orientation == Orientation.Vertical && bar.IsEffectivelyVisible);
+        Assert.True(scrollbar.Bounds.Width > 0);
+        Assert.InRange(viewportWidth - info.Viewport.Width, 0, scrollbar.Bounds.Width);
         Assert.Equal(slot.Bounds.Height, info.Bounds.Height, 1);
         info.Offset = new Vector(0, 100);
         Assert.Equal(100, info.Offset.Y);

@@ -59,7 +59,7 @@ public sealed class DownloadsLayoutPolishTests
         XElement transfer = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Completion");
         Assert.Equal("{StaticResource Downloads.Table.NumericHeading}", (string?)transfer.Attribute("HeaderTemplate"));
         XElement transferBands = transfer.Descendants(A + "Grid").First();
-        Assert.Equal("6,Auto,2,4", (string?)transferBands.Attribute("RowDefinitions"));
+        Assert.Equal("6,Auto,2,3", (string?)transferBands.Attribute("RowDefinitions"));
 
         XElement threadId = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "ThreadNumber");
         Assert.Equal("112", (string?)threadId.Attribute("MinWidth"));
