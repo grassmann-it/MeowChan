@@ -171,6 +171,7 @@ public partial class ArchivePage
         _archiveHashRejected = false;
         UpdateUnifiedSearch();
         ApplyArchiveSearchScope(); // a scope other than Text shows its chip in every work view
+        if (_threadStripApplied) FitThreadStrip(CurrentStripPaneWidth(), CurrentStripPaneHeight());
         UpdateActions();
     }
 
@@ -203,8 +204,7 @@ public partial class ArchivePage
         if (_largeReader && !IsThreadListVisible) return;
         ShowThreadListForListCommand();
         ArchiveSearchScope.Scope = SearchScope.Text;
-        if (_threadStripApplied && _stripCompact) _stripSearchFlyout?.ShowAt(_stripSearch);
-        else ArchiveSearchText.Focus();
+        ArchiveSearchText.Focus();
     }
 
     private bool CanRunArchiveScope => ArchiveScope switch
@@ -240,7 +240,24 @@ public partial class ArchivePage
         ArchiveSearchText.IsVisible = archive == SearchScope.Text;
         ArchiveFilenameQuery.IsVisible = archive == SearchScope.FileName;
         ArchiveHashQuery.IsVisible = archive == SearchScope.Sha256;
-        ArchiveScopedBox.ScopeChip = ArchiveSearchScope; // the chip sits inside the shown field (S5)
+        if (_threadStripApplied)
+        {
+            ArchiveSearchText.ScopeChip = null;
+            ArchiveFilenameQuery.ScopeChip = null;
+            ArchiveHashQuery.ScopeChip = null;
+            ArchiveSearchText.ExternalScopeChip = ArchiveSearchScope;
+            ArchiveFilenameQuery.ExternalScopeChip = ArchiveSearchScope;
+            ArchiveHashQuery.ExternalScopeChip = ArchiveSearchScope;
+            ArchiveSearchScope.Owner = ArchiveScopedBox;
+            ArchiveSearchScope.ApplyOwnerHelp();
+        }
+        else
+        {
+            ArchiveSearchText.ExternalScopeChip = null;
+            ArchiveFilenameQuery.ExternalScopeChip = null;
+            ArchiveHashQuery.ExternalScopeChip = null;
+            ArchiveScopedBox.ScopeChip = ArchiveSearchScope; // the chip sits inside the shown field (S5)
+        }
         PlaceThreadStripSearchButton();
         string archiveHint = ScopeHint(archive, _archiveHashRejected);
         ArchiveSearchScope.FieldHelpNote = archiveHint;

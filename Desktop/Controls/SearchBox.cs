@@ -85,6 +85,9 @@ public class SearchBox : TextBox
     public bool ShowSearchIcon { get => _icon.IsVisible; set { _icon.IsVisible = value; ApplyLeadingContent(); } }
 
     private SearchScopeChip? _scopeChip;
+    /// <summary>An external scope button paired with this field when the chip sits outside the box (archive thread strip).</summary>
+    internal SearchScopeChip? ExternalScopeChip { get; set; }
+    private SearchScopeChip? ActiveScopeChip => _scopeChip ?? ExternalScopeChip;
     /// <summary>
     /// The scope chip shown inside the field in place of the magnifier (AP2/S5: one control, one height, one frame).
     /// A chip can sit in one field at a time: the owner moves it when it swaps fields. Alt+Down or F4 in the field
@@ -171,7 +174,7 @@ public class SearchBox : TextBox
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        if (!e.Handled && _scopeChip is { IsEffectivelyEnabled: true } chip && SearchScopeChip.IsMenuShortcut(e))
+        if (!e.Handled && ActiveScopeChip is { IsEffectivelyEnabled: true } chip && SearchScopeChip.IsMenuShortcut(e))
         {
             e.Handled = true;
             chip.ShowMenu(NavigationMethod.Tab);

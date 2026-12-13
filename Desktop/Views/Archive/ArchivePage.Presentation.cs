@@ -60,6 +60,7 @@ public partial class ArchivePage
             + " · " + lead.TitleOrId : null;
         ToolTip.SetTip(summary, detail);
         AutomationProperties.SetHelpText(summary, detail ?? string.Empty);
+        UpdateStripHeaderContext();
         UpdateArchiveResultsBar();
     }
 }

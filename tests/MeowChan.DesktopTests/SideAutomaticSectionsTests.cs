@@ -1,10 +1,17 @@
+using System.Globalization;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopTests;
 
@@ -196,16 +203,138 @@ public sealed class SideAutomaticSectionsTests
     }
 
     [Theory]
-    [InlineData(960, 3)]
-    [InlineData(1380, 4)]
-    [InlineData(1920, 6)]
-    [InlineData(2560, 8)]
-    public void ArchiveStripUsesCompleteCardsInsideTheTwelveDipInsets(int windowWidth, int count)
+    [InlineData(960, 2, 326.0, 208.0)]
+    [InlineData(1380, 4, 256.0, 240.0)]
+    [InlineData(1920, 6, 258.0, 240.0)]
+    [InlineData(2560, 8, 271.5, 240.0)]
+    public void ArchiveStripUsesCompleteCardsInsideTheTwelveDipInsets(int windowWidth, int count, double expectedCardWidth, double expectedToolsWidth)
     {
         double paneWidth = windowWidth - 24;
+        Assert.Equal(expectedToolsWidth, ArchivePage.ThreadStripToolsWidth(paneWidth));
         var metrics = ArchivePage.ThreadStripMetrics(paneWidth, Config.ArchiveThreadStripCardMinWidthDefault);
         Assert.Equal(count, metrics.Count);
-        Assert.InRange(metrics.CardWidth, Config.ArchiveThreadStripCardMinWidthDefault - 1, 280);
+        Assert.Equal(expectedCardWidth, metrics.CardWidth, 0.1);
+    }
+
+    [Fact]
+    public void ArchiveStripRoundTwoLocalizationTemplatesParseInEveryLanguage()
+    {
+        string previous = Texts.Language;
+        try
+        {
+            Assert.Empty(Texts.ValidateBundledPacks());
+            foreach (LanguageInfo language in Texts.Languages)
+            {
+                Texts.SetLanguage(language.Code);
+                string pageOf = Texts.T("archive.strip.pageOf");
+                Assert.Contains("{0}", pageOf, StringComparison.Ordinal);
+                Assert.Contains("{1}", pageOf, StringComparison.Ordinal);
+                var parsed = ArchivePage.ParsePageOfTemplate(pageOf);
+                Assert.False(string.IsNullOrEmpty(parsed.Middle), $"{language.Code} middle separator missing");
+                string formatted = Texts.T("archive.strip.pageOf", "3", "149");
+                Assert.DoesNotContain("{0}", formatted, StringComparison.Ordinal);
+                Assert.DoesNotContain("{1}", formatted, StringComparison.Ordinal);
+                Assert.NotEqual("archive.strip.filtered", Texts.T("archive.strip.filtered", "4chan"));
+                Assert.NotEqual("archive.strip.filteredReset", Texts.T("archive.strip.filteredReset"));
+                Assert.NotEqual("archive.strip.searchHint", Texts.T("archive.strip.searchHint"));
+            }
+        }
+        finally { Texts.SetLanguage(previous); }
+    }
+
+    [Fact]
+    public async Task ArchiveStripRendersSixCardsAt1920FourAt1380WideSearchAndInlinePageJump()
+    {
+        using ReaderArchiveTestFixture archive = new();
+        for (int i = 1; i <= 20; i++)
+        {
+            string number = (4000 + i).ToString(CultureInfo.InvariantCulture);
+            await archive.CaptureAsync(new ResourceId("4chan", "s", number), $"Strip thread {i:D2}",
+                [new CapturedPost(number, 0, PostFieldPresence.All, Html: "post " + i)]);
+        }
+
+        archive.Run(page =>
+        {
+            page.ArchiveThreadListEdgePreference = ThreadListEdge.Bottom;
+            Window window = new() { Content = page, Width = 1920, Height = 900 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                BooruComponentDispatcher.Wait(page.ActivateAsync());
+                ContextGestures.Settle(window);
+                ContextGestures.Settle(window);
+
+                SearchBox search = page.FindControl<SearchBox>("ArchiveSearchText")!;
+                SearchScopeChip scope = page.FindControl<SearchScopeChip>("ArchiveSearchScope")!;
+                Button prev = page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ArchiveStripPrevious");
+                Button next = page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ArchiveStripNext");
+                Button pageTrigger = page.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ArchiveStripPageTrigger");
+                StackPanel jumpPanel = page.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == "ArchiveStripPageJump");
+                TextBox pageInput = page.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "ArchiveStripPageInput");
+                ListBox threads = page.FindControl<ListBox>("ArchiveThreads")!;
+
+                // 1920: 240 DIP search field, standalone scope button, borderless arrows, 6 complete cards on page 1.
+                Assert.True(page.IsThreadListStrip);
+                Assert.Equal(240, search.Bounds.Width, 1.0);
+                Assert.Null(search.ScopeChip);
+                Assert.True(scope.Standalone);
+                Assert.Equal(new Thickness(0), prev.BorderThickness);
+                Assert.Equal(new Thickness(0), next.BorderThickness);
+                Assert.True(pageTrigger.IsVisible);
+                Assert.False(jumpPanel.IsVisible);
+                Assert.False(pageInput.IsEffectivelyVisible);
+                BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return !page.IsBusy && threads.ItemCount == 6; }, "6 cards at 1920");
+
+                // Alt+Down inside SearchBox still opens the standalone SearchScopeChip menu.
+                search.Focus();
+                search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down, KeyModifiers = KeyModifiers.Alt, Source = search });
+                ContextGestures.Settle(window);
+                Assert.True(scope.OpenMenu?.IsOpen == true);
+                scope.OpenMenu!.Close();
+                ContextGestures.Settle(window);
+
+                // Inline page jump via trigger click: Enter jumps to page 3, Escape cancels without navigating.
+                pageTrigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Settle(window);
+                Assert.True(jumpPanel.IsVisible);
+                Assert.True(pageInput.IsEffectivelyVisible);
+                Assert.False(pageTrigger.IsVisible);
+                pageInput.Text = "3";
+                pageInput.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = pageInput });
+                BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return !page.IsBusy && pageTrigger.IsVisible; }, "jump to page 3");
+                Assert.False(jumpPanel.IsVisible);
+                Assert.True(prev.IsEnabled);
+
+                // Escape cancels inline jump without changing page.
+                pageTrigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ContextGestures.Settle(window);
+                Assert.True(jumpPanel.IsVisible);
+                pageInput.Text = "1";
+                pageInput.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = pageInput });
+                ContextGestures.Settle(window);
+                Assert.False(jumpPanel.IsVisible);
+                Assert.True(pageTrigger.IsVisible);
+                Assert.True(prev.IsEnabled);
+
+                // Resize to 1380: 240 DIP search field stays intact, 4 complete cards per page.
+                window.PlatformImpl!.Resize(new Size(1380, 900), WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return !page.IsBusy && threads.ItemCount == 4; }, "4 cards at 1380");
+                Assert.Equal(240, search.Bounds.Width, 1.0);
+
+                // Resize to 960: 208 DIP search field stays directly visible (no flyout collapse), 2 complete cards per page.
+                window.PlatformImpl!.Resize(new Size(960, 900), WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                BooruComponentDispatcher.WaitUntil(() => { window.UpdateLayout(); return !page.IsBusy && threads.ItemCount == 2; }, "2 cards at 960");
+                Assert.Equal(208, search.Bounds.Width, 1.0);
+                Assert.True(search.IsEffectivelyVisible);
+            }
+            finally
+            {
+                window.Close();
+            }
+        }, hosted: true);
     }
 
     [Fact]

@@ -178,7 +178,7 @@ public partial class ArchivePage
     /// </summary>
     private void UpdateArchiveResultsBar()
     {
-        ArchiveResultsBar.IsVisible = _stripPager?.IsVisible == true || ShowsArchiveResultsBar(ArchiveResultsPagination.IsVisible, ArchiveSelectionSummary.IsVisible);
+        ArchiveResultsBar.IsVisible = !_threadStripApplied && ShowsArchiveResultsBar(ArchiveResultsPagination.IsVisible, ArchiveSelectionSummary.IsVisible);
         InvalidateFilterResultsReserve();
     }
 

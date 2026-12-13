@@ -103,7 +103,8 @@ public partial class ArchivePage
                 : new Thickness(_threadListRight ? 0 : inset.Left, offset, _threadListRight ? inset.Right : 0, inset.Bottom);
             if (ArchiveListPane.Margin != listMargin) ArchiveListPane.Margin = listMargin;
         }
-        if (ArchiveSplitter.Margin != below) ArchiveSplitter.Margin = below;
+        Thickness splitterMargin = new(0, offset, 0, _largeReader ? ArchiveRoot.Margin.Bottom : 0);
+        if (ArchiveSplitter.Margin != splitterMargin) ArchiveSplitter.Margin = splitterMargin;
         _topThreadListRoom = room;
         if (!top) return;
         ColumnDefinitions columns = host!.ColumnDefinitions;
@@ -212,13 +213,29 @@ public partial class ArchivePage
         host.ColumnSpacing = split ? ArchiveSplitGap : 0;
         Grid.SetIsSharedSizeScope(host, split);
         bool hasList = !_largeReader || ReferenceEquals(ArchiveListPane.Parent, host);
-        if (hasList) Grid.SetColumn(ArchiveListPane, beside ? ThreadListColumn : ThreadReaderColumn);
+        if (hasList)
+        {
+            Grid.SetRow(ArchiveListPane, 0);
+            Grid.SetColumn(ArchiveListPane, beside ? ThreadListColumn : ThreadReaderColumn);
+            Grid.SetColumnSpan(ArchiveListPane, 1);
+            Grid.SetRow(ArchiveSplitter, 0);
+            Grid.SetColumn(ArchiveSplitter, 1);
+            Grid.SetColumnSpan(ArchiveSplitter, 1);
+        }
         if (_largeReaderFrame is { } frame && _largeReader)
+        {
+            Grid.SetRow(frame, 0);
             Grid.SetColumn(frame, ThreadReaderColumn);
+            Grid.SetColumnSpan(frame, 1);
+        }
         else
         {
+            Grid.SetRow(ArchiveReaderPane, 0);
             Grid.SetColumn(ArchiveReaderPane, ThreadReaderColumn);
+            Grid.SetColumnSpan(ArchiveReaderPane, 1);
+            Grid.SetRow(ArchiveStatusOverlay, 0);
             Grid.SetColumn(ArchiveStatusOverlay, ThreadReaderColumn);
+            Grid.SetColumnSpan(ArchiveStatusOverlay, 1);
         }
         ArchiveSplitter.IsVisible = split;
         ArchiveListPane.IsVisible = _largeReader ? split : (beside || !_showReader) && !listOff;
@@ -266,6 +283,9 @@ public partial class ArchivePage
         _largeListPreviewRoot = _archiveLocalPreview?.AttachTo(ArchiveListPane);
         Reparent(ArchiveListPane, _largeReaderLayout!);
         Reparent(ArchiveSplitter, _largeReaderLayout!);
+        Grid.SetRow(ArchiveSplitter, 0);
+        Grid.SetColumn(ArchiveSplitter, 1);
+        Grid.SetColumnSpan(ArchiveSplitter, 1);
         ArchiveAttachmentView.SetLoadingSuspended(ArchiveListPane, _obscuredByGallery);
         return true;
     }
@@ -282,7 +302,13 @@ public partial class ArchivePage
             CloseFilterSurface(restoreFocus: false);
             Reparent(ArchiveListPane, ArchiveSplit, 0);
         }
-        if (ReferenceEquals(ArchiveSplitter.Parent, layout)) Reparent(ArchiveSplitter, ArchiveSplit, 1);
+        if (ReferenceEquals(ArchiveSplitter.Parent, layout))
+        {
+            Reparent(ArchiveSplitter, ArchiveSplit, 1);
+            Grid.SetRow(ArchiveSplitter, 0);
+            Grid.SetColumn(ArchiveSplitter, 1);
+            Grid.SetColumnSpan(ArchiveSplitter, 1);
+        }
         ReleaseLargeReaderListRoots();
     }
 }

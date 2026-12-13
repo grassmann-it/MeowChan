@@ -435,7 +435,7 @@ public partial class ArchivePage
         }
         ToolBar.SetOverflowMode(ArchiveThreadColumnsButton, OverflowMode.Never);
         ActionToolBar.SetOmitted(ArchiveThreadColumnsButton, false);
-        toolbar.IsVisible = toolbar.Items.OfType<Control>().Any(item => item.IsVisible && !ActionToolBar.IsOmitted(item));
+        toolbar.IsVisible = !_threadStripApplied && toolbar.Items.OfType<Control>().Any(item => item.IsVisible && !ActionToolBar.IsOmitted(item));
         AutomationProperties.SetName(toolbar, Texts.T("nav.archive"));
         toolbar.RefreshOverflowLabel();
         if (placementChanged) toolbar.InvalidateMeasure();

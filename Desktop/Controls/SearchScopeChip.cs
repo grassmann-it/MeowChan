@@ -49,12 +49,15 @@ public sealed class SearchScopeChip : Button
 
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
     private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(compact: true);
+    private readonly Border _divider;
+    private readonly StackPanel _content;
     private SearchScope _scope = SearchScope.Text;
+    private bool _standalone;
 
     public SearchScopeChip()
     {
         Classes.Add("search-scope");
-        Border divider = new()
+        _divider = new Border
         {
             Width = 1,
             Height = WorkspaceMetrics.Space16,
@@ -63,12 +66,13 @@ public sealed class SearchScopeChip : Button
             IsHitTestVisible = false,
             [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
         };
-        AutomationProperties.SetAccessibilityView(divider, AccessibilityView.Raw);
-        Content = new StackPanel
+        AutomationProperties.SetAccessibilityView(_divider, AccessibilityView.Raw);
+        _content = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Children = { _label, _chevron, divider },
+            Orientation = Orientation.Horizontal, Children = { _label, _chevron, _divider },
             [!StackPanel.SpacingProperty] = new DynamicResourceExtension(WorkspaceTokens.IconTextGapCompact)
         };
+        Content = _content;
         HorizontalContentAlignment = HorizontalAlignment.Left;
         VerticalAlignment = VerticalAlignment.Center;
         // Inside the SearchBox (InnerLeftContent): no own frame or Tab stop; the field opens the menu with Alt+Down / F4.
@@ -81,6 +85,43 @@ public sealed class SearchScopeChip : Button
         IsTabStop = false;
         Refresh();
         UpdateVisualState();
+    }
+
+    /// <summary>When true, renders as a standalone flat tool button outside the search field (archive thread strip).</summary>
+    internal bool Standalone
+    {
+        get => _standalone;
+        set
+        {
+            if (_standalone == value) return;
+            _standalone = value;
+            _divider.IsVisible = !value;
+            Classes.Set("strip-scope-button", value);
+            IsTabStop = value;
+            _label.FontWeight = value ? FontWeight.Normal : FontWeight.SemiBold;
+            if (value)
+            {
+                ClearValue(BackgroundProperty);
+                ClearValue(BorderThicknessProperty);
+                ClearValue(PaddingProperty);
+                ClearValue(HorizontalContentAlignmentProperty);
+                ClearValue(VerticalAlignmentProperty);
+                ClearValue(MinWidthProperty);
+                ClearValue(MinHeightProperty);
+            }
+            else
+            {
+                ClearValue(HeightProperty);
+                Background = Brushes.Transparent;
+                BorderThickness = new Thickness(0);
+                Padding = new Thickness(WorkspaceMetrics.Space4, WorkspaceMetrics.Space2, 0, WorkspaceMetrics.Space2);
+                HorizontalContentAlignment = HorizontalAlignment.Left;
+                VerticalAlignment = VerticalAlignment.Center;
+                MinHeight = 0;
+                MinWidth = 0;
+            }
+            UpdateVisualState();
+        }
     }
 
     /// <summary>The current scope. Setting it updates the label and raises <see cref="ScopeChanged"/> when it differs.</summary>
@@ -163,9 +204,13 @@ public sealed class SearchScopeChip : Button
     {
         bool enabled = IsEffectivelyEnabled;
         bool open = enabled && OpenMenu?.IsOpen == true;
-        string brush = open ? "Workspace.Accent" : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
-        _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(brush);
-        _chevron[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(brush);
+        string labelBrush = open ? "Workspace.Accent"
+            : _standalone ? (enabled ? "Workspace.Text" : "Workspace.Muted")
+            : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
+        string chevronBrush = open ? "Workspace.Accent"
+            : enabled && (IsPointerOver || IsPressed) ? "Workspace.Text" : "Workspace.Muted";
+        _label[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(labelBrush);
+        _chevron[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(chevronBrush);
         _chevron.Role = open ? WorkspaceIcons.ChevronUp : WorkspaceIcons.ChevronDown;
         Opacity = enabled ? 1 : 0.75;
     }

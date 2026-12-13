@@ -92,7 +92,7 @@ public partial class ArchivePage
     private void LocalizeSearch()
     {
         UpdateSuggestionHint();
-        ArchiveSearchText.PlaceholderText = Texts.T("archive.searchHint");
+        ArchiveSearchText.PlaceholderText = Texts.T(_threadStripApplied ? "archive.strip.searchHint" : "archive.searchHint");
         // Short placeholders; the visible label above each field names what it filters.
         ArchiveSourceFilter.PlaceholderText = Texts.T("media.filter.sourceKind.imageboard");
         ArchiveBoardFilter.PlaceholderText = Texts.T("archive.filter.all");
@@ -116,6 +116,7 @@ public partial class ArchivePage
         SetOptions("ArchiveSort", "archive.latest", "archive.oldest", "archive.titleSort", "archive.relevanceSort");
         LocalizeTextScope();
         LocalizeSearchEditors(); UpdateAppliedFilters(); UpdateSuggestionHint();
+        LocalizeThreadStripControls();
     }
     private void SetOptions(string name, params string[] keys)
     {

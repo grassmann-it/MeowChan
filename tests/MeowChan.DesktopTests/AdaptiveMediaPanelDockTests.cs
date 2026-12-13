@@ -2689,7 +2689,13 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 threads.ItemsSource = Enumerable.Range(1, 2000).Select(id =>
                     new ArchiveThreadRow(new(new("offline", "reader", id.ToString()), "", $"Thread {id}", "",
                         ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 1, 1))).ToArray();
-                Assert.Equal(96, Config.ArchiveThreadStripHeightDefault);
+                Assert.Equal(104, Config.ArchiveThreadStripHeightDefault);
+                Assert.Equal(84, Config.ArchiveThreadStripHeightMinimum);
+                Assert.Equal(220, Config.ArchiveThreadStripHeightMaximum);
+                SearchBox searchBox = page.FindControl<SearchBox>("ArchiveSearchText")!;
+                SearchScopeChip scopeChip = page.FindControl<SearchScopeChip>("ArchiveSearchScope")!;
+                Button searchButton = page.FindControl<Button>("SearchArchiveButton")!;
+                Border resultsBar = page.FindControl<Border>("ArchiveResultsBar")!;
                 foreach (ThreadListEdge edge in new[] { ThreadListEdge.Top, ThreadListEdge.Bottom })
                 {
                     page.ArchiveThreadListEdgePreference = edge;
@@ -2712,20 +2718,109 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     else Assert.True(posts.Bottom <= strip.Top + 1, $"{posts} above {strip}");
                     Assert.Equal(Avalonia.Layout.Orientation.Horizontal,
                         Assert.IsType<VirtualizingStackPanel>(threads.ItemsPanelRoot).Orientation);
+                    Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetHorizontalScrollBarVisibility(threads));
                     Assert.Equal(ScrollBarVisibility.Disabled, ScrollViewer.GetVerticalScrollBarVisibility(threads));
+                    Assert.Null(searchBox.ScopeChip);
+                    Assert.True(scopeChip.Standalone);
+                    Assert.False(searchButton.IsVisible);
+                    Assert.False(resultsBar.IsVisible);
+                    Assert.Equal(240, searchBox.Bounds.Width, 1.0);
                 }
+
+                GridSplitter splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
 
                 page.ArchiveThreadListEdgePreference = ThreadListEdge.Right;
                 Settle(window, 1380, 850);
                 Assert.False(page.IsThreadListStrip);
+                Assert.Same(scopeChip, searchBox.ScopeChip);
+                Assert.False(scopeChip.Standalone);
+                Assert.True(searchButton.IsVisible);
                 Assert.IsType<MountedStackPanel>(threads.ItemsPanelRoot);
                 Assert.Equal(2, Grid.GetColumn(list));
                 Assert.Equal(1, Grid.GetColumnSpan(list));
+                Assert.Equal(1, Grid.GetColumn(splitter));
+                Assert.Equal(1, Grid.GetColumnSpan(splitter));
+                Assert.Equal(0, Grid.GetRow(splitter));
+                Assert.True(splitter.IsVisible);
                 Assert.True(In(list).Left > In(reader).Left);
+                Assert.True(In(splitter).Left >= In(reader).Right + PanelResizeGrip.Gutter - 0.5,
+                    $"splitter {In(splitter)} must stay clear of reader {In(reader)}");
+                Assert.True(In(list).Left >= In(splitter).Right + PanelResizeGrip.Gutter - 0.5,
+                    $"splitter {In(splitter)} must stay clear of list {In(list)}");
                 Assert.Equal(largeReader ? WorkspaceMetrics.Space12 : 0, host.Bounds.Width - In(list).Right, 0.5);
                 page.ArchiveThreadListEdgePreference = ThreadListEdge.Left;
                 Settle(window, 1380, 850);
+                Assert.Equal(1, Grid.GetColumn(splitter));
+                Assert.Equal(1, Grid.GetColumnSpan(splitter));
+                Assert.Equal(0, Grid.GetRow(splitter));
+                Assert.True(splitter.IsVisible);
+                Assert.True(In(splitter).Left >= In(list).Right + PanelResizeGrip.Gutter - 0.5,
+                    $"splitter {In(splitter)} must stay clear of list {In(list)}");
+                Assert.True(In(reader).Left >= In(splitter).Right + PanelResizeGrip.Gutter - 0.5,
+                    $"splitter {In(splitter)} must stay clear of reader {In(reader)}");
                 Assert.Equal(largeReader ? WorkspaceMetrics.Space12 : 0, In(list).Left, 0.5);
+            }
+            finally
+            {
+                if (largeReader)
+                {
+                    window.Content = null;
+                    page.AttachReader(content);
+                }
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ArchiveThreadListSplitterNeverCrossesContentAcrossEdgesAndWidths(bool largeReader) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
+            page.IsReadable = true;
+            page.ReaderLargeThreadListShownPreference = largeReader;
+            Control content = largeReader ? page.DetachReader() : page;
+            Window window = new() { Content = content, Width = 1920, Height = 900 };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                Settle(window, 1920, 900);
+                Grid list = page.FindControl<Grid>("ArchiveListPane")!;
+                GridSplitter splitter = page.FindControl<GridSplitter>("ArchiveSplitter")!;
+                Grid host = Assert.IsType<Grid>(list.Parent);
+                Control reader = largeReader ? host.Children.OfType<Control>().Single(child =>
+                    !ReferenceEquals(child, list) && child is Grid && child is not PanelDragZones)
+                    : page.FindControl<Grid>("ArchiveReaderPane")!;
+                Rect In(Control control) => new(control.TranslatePoint(default, host)!.Value, control.Bounds.Size);
+
+                ThreadListEdge[] edges = [ThreadListEdge.Bottom, ThreadListEdge.Left, ThreadListEdge.Right, ThreadListEdge.Top, ThreadListEdge.Left];
+                foreach (int width in new[] { 1920, 1380, 960 })
+                {
+                    foreach (ThreadListEdge edge in edges)
+                    {
+                        page.ArchiveThreadListEdgePreference = edge;
+                        Settle(window, width, 900);
+                        Assert.Equal(1, Grid.GetColumn(splitter));
+                        Assert.Equal(1, Grid.GetColumnSpan(splitter));
+                        Assert.Equal(0, Grid.GetRow(splitter));
+                        bool expectSideSplitter = edge is ThreadListEdge.Left or ThreadListEdge.Right && width >= 1000;
+                        Assert.Equal(expectSideSplitter, splitter.IsVisible);
+                        if (!expectSideSplitter) continue;
+                        Rect listBox = In(list), readerBox = In(reader), splitBox = In(splitter);
+                        Assert.False(splitBox.Intersects(listBox), $"width={width} edge={edge}: splitter {splitBox} overlaps list {listBox}");
+                        Assert.False(splitBox.Intersects(readerBox), $"width={width} edge={edge}: splitter {splitBox} overlaps reader {readerBox}");
+                        Rect leftPane = edge == ThreadListEdge.Left ? listBox : readerBox;
+                        Rect rightPane = edge == ThreadListEdge.Left ? readerBox : listBox;
+                        Assert.True(splitBox.Left >= leftPane.Right + PanelResizeGrip.Gutter - 0.5,
+                            $"width={width} edge={edge}: splitter {splitBox} too close to left pane {leftPane}");
+                        Assert.True(rightPane.Left >= splitBox.Right + PanelResizeGrip.Gutter - 0.5,
+                            $"width={width} edge={edge}: splitter {splitBox} too close to right pane {rightPane}");
+                    }
+                }
             }
             finally
             {
