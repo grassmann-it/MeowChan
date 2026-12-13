@@ -1222,6 +1222,56 @@ public sealed class LegacyTrashWindowTests
         finally { owner.Close(); }
     });
 
+    [Fact]
+    public void WideTrashDetailKeepsItsHeightWhenTheSelectionChanges() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using var temp = new TempDirectory();
+        byte[] png = EncodeTestPng(48, 36, SKColors.SteelBlue);
+        var present = ParkedEntryOnDisk(temp.Path, "present.png", png, deletedAt: DateTimeOffset.UtcNow);
+        var missing = ParkedEntryOnDisk(temp.Path, "missing.png", png, deletedAt: DateTimeOffset.UtcNow.AddMinutes(-1), writePayload: false);
+        Window owner = OpenOwner();
+        using var dialog = new LegacyTrashWindow(ReadOnly(() => [present, missing]))
+        {
+            Width = 960, Height = 760, Classes = { MotionPolicy.OffClass }
+        };
+        try
+        {
+            Task shown = dialog.ShowDialog(owner);
+            var list = Find<ListBox>(dialog, "LegacyTrashEntries");
+            await BooruTestSupport.WaitAsync(() => list.ItemCount == 2, "both trash rows");
+            var scroll = Find<ScrollViewer>(dialog, "LegacyTrashDetailScroll");
+            var recovery = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
+
+            list.SelectedItem = present;
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Image,
+                "the existing trash image");
+            ContextGestures.Settle(dialog);
+            Size before = scroll.Bounds.Size;
+            Assert.True(before.Height > 0);
+            Assert.Equal(200, Find<Border>(dialog, "LegacyTrashPreview").Bounds.Width);
+
+            list.SelectedItem = missing;
+            await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Missing,
+                "the missing trash image state");
+            recovery.IsExpanded = true;
+            ContextGestures.Settle(dialog);
+            Assert.Equal(before, scroll.Bounds.Size);
+            if (Environment.GetEnvironmentVariable("MEOWCHAN_CAPTURE_TRASH_DETAIL") is { Length: > 0 } directory)
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                BooruComponentDispatcher.DrainJobs();
+                using WriteableBitmap frame = dialog.CaptureRenderedFrame()
+                    ?? throw new InvalidOperationException("The trash dialog did not render a frame.");
+                frame.Save(Path.Combine(directory, "trash-stable-detail.png"), PngBitmapEncoderOptions.Default);
+            }
+
+            Click(Find<Button>(dialog, "LegacyTrashClose"));
+            await shown;
+        }
+        finally { owner.Close(); }
+    });
+
     [Theory]
     [InlineData(2)]
     [InlineData(40)]
