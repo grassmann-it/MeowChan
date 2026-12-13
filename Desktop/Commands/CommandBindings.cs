@@ -598,7 +598,9 @@ public static class CommandBindings
     internal static void SetMenuGesture(MenuItem item, ShortcutGesture? gesture, ShortcutPlatform platform)
     {
         item.InputGesture = gesture?.Resolve(platform);
-        MenuShortcutText.SetText(item, gesture?.Display(platform));
+        string? text = gesture?.Display(platform);
+        MenuShortcutText.SetText(item, text);
+        AutomationProperties.SetAcceleratorKey(item, text ?? string.Empty);
     }
 
     public static bool Matches(KeyEventArgs e, string id)

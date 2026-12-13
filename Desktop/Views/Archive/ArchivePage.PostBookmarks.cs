@@ -494,8 +494,14 @@ public partial class ArchivePage
     }
 
     private MenuItem CreatePostBookmarkMenuItem(PostBookmarkKey frozen, Control origin)
-        => CommandBindings.CreateMenuItem("post-bookmarks.edit-post", () => _ = ExecutePostBookmarkAsync(frozen, origin),
+    {
+        const string id = "post-bookmarks.edit-post";
+        MenuItem item = CommandBindings.CreateMenuItem(id, () => _ = ExecutePostBookmarkAsync(frozen, origin),
             () => !_ended && !IsFilenameSearchOpen && EditPostBookmark != null);
+        item.Tag = id;
+        AutomationProperties.SetAutomationId(item, id);
+        return item;
+    }
 
     /// <summary>Reads one local immutable view and refuses any missing-post fallback.</summary>
     internal async Task<bool> OpenPostBookmarkAsync(PostBookmarkKey key, Action beforeShow,
