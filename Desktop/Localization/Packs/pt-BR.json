@@ -7591,6 +7591,7 @@
     "reader.media.activation.contextChanged": "Não foi possível abrir a mídia: o contexto do leitor mudou ou não está mais disponível. Coloque o foco na postagem e tente novamente.",
     "reader.media.activation.missing": "Não foi possível abrir a mídia: o original salvo não está mais disponível neste dispositivo.",
     "command.media.panel.toggle": "Barra lateral de mídia",
+    "media.layout.automaticWidth": "Largura automática do painel",
     "media.layout.panel": "Barra lateral de mídia",
     "media.layout.panelSide.left": "Barra lateral de mídia à esquerda",
     "media.layout.panelSide.right": "Barra lateral de mídia à direita",

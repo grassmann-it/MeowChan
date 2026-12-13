@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using MeowChan.Desktop.Theming;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop;
 
@@ -77,6 +79,24 @@ internal sealed record MediaPageLayout
     internal MediaPanelSide PanelSide { get; init; } = MediaPanelSide.Right;
     /// <summary>The width of the media panel in dip (<see cref="MeowChan.Config.MediaPanelWidthMinimum"/> to <see cref="MeowChan.Config.MediaPanelWidthMaximum"/>).</summary>
     internal int PanelWidth { get; init; } = MeowChan.Config.MediaPanelWidthDefault;
+    internal const string AutoWidthKey = "media.layout.automaticWidth";
+    internal bool ManualPanelWidth { get; init; }
+    internal bool UsesAutomaticPanelWidth => !ManualPanelWidth && PanelWidth == Config.MediaPanelWidthDefault;
+
+    internal int PanelWidthAt(double pageWidth, int percent)
+    {
+        if (!UsesAutomaticPanelWidth || !double.IsFinite(pageWidth) || pageWidth <= 0) return PanelWidth;
+        return (int)Math.Clamp(Math.Round(pageWidth * percent / 100), 360, 680);
+    }
+
+    internal static LayoutMenuRow AutomaticWidthRow(bool active, bool enabled) =>
+        new(LayoutMenuRowKind.Toggle, AutoWidthKey, Texts.T(AutoWidthKey))
+        {
+            Checked = active,
+            DisabledReason = enabled ? null : Texts.T("media.layout.lockedReason"),
+            IconKey = "panel-right"
+        };
+
 
     /// <summary>The same layout with the widths brought into their ranges.</summary>
     internal MediaPageLayout Normalized() => this with
@@ -179,7 +199,7 @@ internal sealed record MediaPageLayout
             parts.Add(TagHeightKey + "=" + fixedHeight.ToString(CultureInfo.InvariantCulture));
         if (!self.Panel) parts.Add(PanelKey + "=0");
         if (self.PanelSide != MediaPanelSide.Right) parts.Add(PanelSideKey + "=left");
-        if (self.PanelWidth != MeowChan.Config.MediaPanelWidthDefault) parts.Add(PanelWidthKey + "=" + self.PanelWidth.ToString(CultureInfo.InvariantCulture));
+        if (!self.UsesAutomaticPanelWidth) parts.Add(PanelWidthKey + "=" + self.PanelWidth.ToString(CultureInfo.InvariantCulture));
         if (self.TileGap != MeowChan.Config.MediaTileGapDefault) parts.Add(GapKey + "=" + self.TileGap.ToString(CultureInfo.InvariantCulture));
         return string.Join(';', parts);
     }
@@ -232,7 +252,8 @@ internal sealed record MediaPageLayout
                 case PanelKey when TryBit(value, out bool panel): layout = layout with { Panel = panel }; break;
                 case PanelSideKey: layout = layout with { PanelSide = value == "left" ? MediaPanelSide.Left : MediaPanelSide.Right }; break;
                 case PanelWidthKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int panelWidth):
-                    layout = layout with { PanelWidth = Math.Clamp(panelWidth, MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum) };
+                    layout = layout with { PanelWidth = Math.Clamp(panelWidth, MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum),
+                        ManualPanelWidth = panelWidth == Config.MediaPanelWidthDefault };
                     break;
                 case GapKey when int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int gap):
                     layout = layout with { TileGap = Math.Clamp(gap, MeowChan.Config.MediaTileGapMinimum, MeowChan.Config.MediaTileGapMaximum) };

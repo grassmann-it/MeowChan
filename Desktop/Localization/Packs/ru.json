@@ -7637,6 +7637,7 @@
     "reader.media.activation.contextChanged": "Не удалось открыть медиафайл: контекст чтения изменился или больше недоступен. Переведите фокус на сообщение и повторите попытку.",
     "reader.media.activation.missing": "Не удалось открыть медиафайл: сохранённый оригинал больше недоступен на этом устройстве.",
     "command.media.panel.toggle": "Боковая панель медиа",
+    "media.layout.automaticWidth": "Автоматическая ширина панели",
     "media.layout.panel": "Боковая панель медиа",
     "media.layout.panelSide.left": "Боковая панель медиа слева",
     "media.layout.panelSide.right": "Боковая панель медиа справа",

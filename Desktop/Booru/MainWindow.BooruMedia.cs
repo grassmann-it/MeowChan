@@ -77,7 +77,9 @@ public partial class MainWindow
         {
             if (NavigateWorkspace(WorkspacePage.Settings)) RevealSettingsField(fieldId, sourceKey);
         };
-        view.ReadMediaSidebarWidth = () => CurrentMediaLayout().PanelWidth;
+        view.ReadResponsiveMediaSidebarWidth = width => CurrentMediaLayout().PanelWidthAt(width, _session.Config.MediaPanelAutoWidthPercent);
+        view.ReadAutomaticMediaSidebarWidth = () => CurrentMediaLayout().UsesAutomaticPanelWidth;
+        view.RestoreAutomaticMediaSidebarWidth = () => ChooseSharedPanelWidth(Config.MediaPanelWidthDefault, automatic: true);
         view.ConfigureMediaSidebarDetails(Config.GetBooruDetailOptions(_session.Config));
         view.SaveMediaSidebarWidth = ChooseSharedPanelWidth;
         view.SaveTileSize = size => OpenActions.Start(() => _session.SaveViewPreferencesAsync(config => config.BooruTileSize = size.ToString()), "booru.saveTileSize");

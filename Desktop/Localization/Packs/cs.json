@@ -7658,6 +7658,7 @@
     "reader.media.activation.contextChanged": "Médium se nepodařilo otevřít: kontext čtečky se změnil nebo už není dostupný. Přesuňte fokus na příspěvek a zkuste to znovu.",
     "reader.media.activation.missing": "Médium se nepodařilo otevřít: uložený originál už na tomto zařízení není dostupný.",
     "command.media.panel.toggle": "Panel médií",
+    "media.layout.automaticWidth": "Automatická šířka panelu",
     "media.layout.panel": "Panel médií",
     "media.layout.panelSide.left": "Panel médií vlevo",
     "media.layout.panelSide.right": "Panel médií vpravo",

@@ -7591,6 +7591,7 @@
     "reader.media.activation.contextChanged": "Impossibile aprire il file multimediale: il contesto di lettura è cambiato o non è più disponibile. Sposta il focus sul post e riprova.",
     "reader.media.activation.missing": "Impossibile aprire il file multimediale: l’originale salvato non è più disponibile su questo dispositivo.",
     "command.media.panel.toggle": "Barra laterale dei media",
+    "media.layout.automaticWidth": "Larghezza automatica del pannello",
     "media.layout.panel": "Barra laterale dei media",
     "media.layout.panelSide.left": "Barra laterale dei media a sinistra",
     "media.layout.panelSide.right": "Barra laterale dei media a destra",

@@ -45,6 +45,10 @@ public partial class SettingsEditor
             Config.ReaderAutomaticReplyLimitDefault, Config.ReaderAutomaticReplyLimitMinimum, Config.ReaderAutomaticReplyLimitMaximum,
             config => config.ReaderAutomaticReplyLimit, (config, value) => config.ReaderAutomaticReplyLimit = value,
             "settings.unitCount", host: ReaderAutomaticReplyLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(Config.MediaPanelAutoWidthPercent), MediaPageLayout.AutoWidthKey,
+            Config.MediaPanelAutoWidthPercentDefault, Config.MediaPanelAutoWidthPercentMinimum, Config.MediaPanelAutoWidthPercentMaximum,
+            config => config.MediaPanelAutoWidthPercent, (config, value) => config.MediaPanelAutoWidthPercent = value,
+            "settings.unitPercent", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
         AddCatalogLimitRow(nameof(Config.InspectorMediaInfoWidth), "settings.media.infoColumnWidth",
             Config.InspectorMediaInfoWidthDefault, Config.InspectorMediaInfoWidthMinimum, Config.InspectorMediaInfoWidthMaximum,
             config => config.InspectorMediaInfoWidth, (config, value) => config.InspectorMediaInfoWidth = value,

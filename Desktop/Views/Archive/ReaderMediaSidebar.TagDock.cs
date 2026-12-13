@@ -24,7 +24,11 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void EnableSideTagDock()
     {
-        _tagDock = new MediaTagDock { Requested = OnTagDockRequested };
+        _tagDock = new MediaTagDock
+        {
+            Requested = OnTagDockRequested, SeparateAssignments = true,
+            ShortcutsHint = () => (_bottomTagSlot.Content as QuickTagSurface)?.MediaDockShortcuts
+        };
         _tagDock.Localize();
     }
 
@@ -162,6 +166,8 @@ internal sealed partial class ReaderMediaSidebar
                     1 + (int)(extra / QuickTagSurface.SuggestionRowHeight));
             }
             UpdateBottomTags();
+            _buildReadOnlyTags = null;
+            RefreshStageSections();
             FocusSideTagDock();
         }, DispatcherPriority.Loaded);
     }
@@ -178,7 +184,11 @@ internal sealed partial class ReaderMediaSidebar
             if (destination == _bottomDetails) destination.Children.Insert(Math.Min(3, destination.Children.Count), _bottomTagSlot);
             else destination.Children.Add(_bottomTagSlot);
         }
-        if (_bottomTagSlot.Content is QuickTagSurface editor) editor.UseMediaDockCompact(CompactTagDockActive);
+        if (_bottomTagSlot.Content is QuickTagSurface editor)
+        {
+            editor.UseMediaDockCompact(CompactTagDockActive);
+            editor.UseSeparateMediaAssignments(SideTagDockActive);
+        }
         _configureBottomColorLabel?.Invoke();
         PresentSideTagDock();
     }

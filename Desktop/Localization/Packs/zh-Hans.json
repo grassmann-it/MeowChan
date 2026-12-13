@@ -7457,6 +7457,7 @@
     "reader.media.activation.contextChanged": "无法打开媒体：阅读器的上下文已更改或不可用。请将焦点移到帖子上，然后重试。",
     "reader.media.activation.missing": "无法打开媒体：本地已保存的原始文件已不可用。",
     "command.media.panel.toggle": "媒体侧栏",
+    "media.layout.automaticWidth": "自动调整停靠栏宽度",
     "media.layout.panel": "媒体侧栏",
     "media.layout.panelSide.left": "媒体侧栏在左侧",
     "media.layout.panelSide.right": "媒体侧栏在右侧",

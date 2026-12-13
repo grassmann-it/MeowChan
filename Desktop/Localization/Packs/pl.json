@@ -7658,6 +7658,7 @@
     "reader.media.activation.contextChanged": "Nie udało się otworzyć multimediów: kontekst czytnika zmienił się lub jest już niedostępny. Przenieś fokus na post i spróbuj ponownie.",
     "reader.media.activation.missing": "Nie udało się otworzyć multimediów: zapisany oryginał nie jest już dostępny na tym urządzeniu.",
     "command.media.panel.toggle": "Panel boczny mediów",
+    "media.layout.automaticWidth": "Automatyczna szerokość panelu",
     "media.layout.panel": "Panel boczny mediów",
     "media.layout.panelSide.left": "Panel boczny mediów po lewej",
     "media.layout.panelSide.right": "Panel boczny mediów po prawej",

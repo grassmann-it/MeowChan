@@ -53,7 +53,10 @@ internal sealed partial class BooruWorkbenchView
             [
                 ViewRow.Switch(new(LayoutMenuRowKind.Toggle, DetailsViewId, details) { Checked = _mediaSidebarOpen })
             ]),
-            new("view.arrange", [ViewFlyout.Placement(details, dock), ViewRow.Switch(dock.Find(MediaLayoutMenu.LockId)!)]),
+            new("view.arrange", [ViewFlyout.Placement(details, dock),
+                ViewRow.Switch(MediaPageLayout.AutomaticWidthRow(ReadAutomaticMediaSidebarWidth?.Invoke() == true,
+                    RestoreAutomaticMediaSidebarWidth != null && !_mediaSidebarLayoutLocked)),
+                ViewRow.Switch(dock.Find(MediaLayoutMenu.LockId)!)]),
             new("view.tiles",
             [
                 new(Texts.T("view.size"), ViewRowKind.Segment,
@@ -114,6 +117,10 @@ internal sealed partial class BooruWorkbenchView
         if (!IsCurrentSearchSurface()) return;
         switch (row.Id)
         {
+            case MediaPageLayout.AutoWidthKey:
+                RestoreAutomaticMediaSidebarWidth?.Invoke();
+                ApplyMediaSidebarSideColumns(_mediaSidebar.IsVisible);
+                break;
             case DetailsViewId: SetMediaSidebarOpen(!_mediaSidebarOpen, returnFocus: false); break;
             case "booru.tiles.small": ChooseTileSize(MediaTileSize.Small); break;
             case "booru.tiles.medium": ChooseTileSize(MediaTileSize.Medium); break;

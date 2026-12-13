@@ -99,6 +99,9 @@ internal sealed partial class BooruWorkbenchView
     internal Action<bool>? SaveMediaSidebarLayoutLock { get; set; }
     // The sidebar shares the media panel width with Media and Tagging (MediaLayout "pwidth", setting 240-900 DIP).
     internal Func<int>? ReadMediaSidebarWidth { get; set; }
+    internal Func<double, int>? ReadResponsiveMediaSidebarWidth { get; set; }
+    internal Func<bool>? ReadAutomaticMediaSidebarWidth { get; set; }
+    internal Action? RestoreAutomaticMediaSidebarWidth { get; set; }
     internal Action<int>? SaveMediaSidebarWidth { get; set; }
     internal QuickSettingsHost? MediaSidebarSettings { get; set; }
 
@@ -938,7 +941,7 @@ internal sealed partial class BooruWorkbenchView
 
     private double MediaSidebarRoom => MediaSidebarHostWidth() - SidebarHitsMinimum - SidebarGap;
 
-    private int SavedMediaSidebarWidth => Math.Clamp(ReadMediaSidebarWidth?.Invoke() ?? _mediaSidebarWidth,
+    private int SavedMediaSidebarWidth => Math.Clamp(ReadMediaSidebarWidth?.Invoke() ?? ReadResponsiveMediaSidebarWidth?.Invoke(MediaSidebarHostWidth()) ?? _mediaSidebarWidth,
         Config.MediaPanelWidthMinimum, Config.MediaPanelWidthMaximum);
 
     /// <summary>The saved width, given up first when the window gets narrower; the hits keep 480 DIP. Shrinking saves nothing.</summary>

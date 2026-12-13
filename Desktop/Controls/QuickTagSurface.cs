@@ -480,6 +480,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _assignedEmpty.Sentence!.Name = _name + "AssignedEmpty";
         _markedClear.Name = _name + "MarkedClear";
         AutomationProperties.SetAutomationId(_input, _input.Name);
+        _mediaDockAdd.Click += (_, _) => OpenActions.Start(() => AddTypedAsync(), "tags.quick.add.button");
         AutomationProperties.SetAutomationId(_advanced, _advanced.Name);
 
         _markedBadge = WorkspaceChips.CreateBadge(_name + "Marked", string.Empty, compact: true);
@@ -681,7 +682,41 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     private bool _mediaDockCompact;
     private Control FieldFocusTarget => _input;
-    private readonly StackPanel _mediaDockFieldActions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4 };
+    private readonly StackPanel _mediaDockFieldActions = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space8 };
+    private readonly Button _mediaDockAdd = new()
+    {
+        Classes = { "subtle" }, Height = 32, MinHeight = 32, VerticalAlignment = VerticalAlignment.Center
+    };
+    private bool _mediaDockAssignmentsExternal;
+
+    internal string? MediaDockShortcuts => _suggestionLegend.Text is { Length: > 0 } legend ? legend + " · Esc" : null;
+
+    internal void UseSeparateMediaAssignments(bool separate)
+    {
+        if (_mediaDockAssignmentsExternal == separate) return;
+        _mediaDockAssignmentsExternal = separate;
+        Refresh();
+    }
+
+    internal Control BuildMediaAssignments(Func<bool> current)
+    {
+        WrapPanel row = new() { ItemSpacing = 6, LineSpacing = 6 };
+        foreach (QuickTagAssignment assignment in _session.Assignments().Where(item => item.State != TagToggleState.None))
+        {
+            AssignedChip chip = AssignedChip.Create(_name + "SectionTag" + row.Children.Count, assignment, _session.IsSelection);
+            chip.Button.Height = chip.Remove.Height = 24;
+            chip.Button.MinHeight = chip.Remove.MinHeight = 24;
+            chip.Remove.Click += (_, _) =>
+            {
+                if (current()) OpenActions.Start(() => Guard(() => _session.RemoveAsync(chip.Tag, WriteToken), "tags.quick.remove"), "tags.quick.remove");
+            };
+            row.Children.Add(chip.Host);
+        }
+        if (row.Children.Count == 0)
+            row.Children.Add(new TextBlock { Text = Texts.T("tags.quick.assigned.empty"), Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap });
+        return row;
+    }
+
 
     internal void UseMediaDockCompact(bool compact)
     {
@@ -692,7 +727,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             Control help = heading.Children.Single(child => child is HelpButton);
             heading.Children.Remove(_more);
             heading.Children.Remove(help);
-            _mediaDockFieldActions.Children.AddRange([_more, help]);
+            _mediaDockFieldActions.Children.AddRange([_mediaDockAdd, _more, help]);
             _fieldRow!.FieldMinimum = 0;
             SetFieldTrailing(_mediaDockFieldActions);
         }
@@ -701,10 +736,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
             SetFieldTrailing(null);
             var actions = _mediaDockFieldActions.Children.ToArray();
             _mediaDockFieldActions.Children.Clear();
-            heading.Children.AddRange(actions);
+            heading.Children.AddRange(actions.Where(action => !ReferenceEquals(action, _mediaDockAdd)));
             _fieldRow!.FieldMinimum = QuickTagFieldRow.MinimumFieldWidth;
         }
-        heading.IsVisible = !compact;
+        heading.IsVisible = true;
+        _suggestionLegend.IsVisible = !compact;
         _assigned.MinHeight = compact ? 0 : SuggestionRowHeight - WorkspaceMetrics.Space8;
         _statusRow.MinHeight = compact ? 0 : WorkspaceMetrics.InputHeight;
         Refresh();
@@ -1543,7 +1579,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         bool canUndo = _session.HasUndoTarget || extraSteps > 0;
         _statusRow.IsVisible = !_mediaDockCompact || _status.IsVisible || canUndo;
         _undo.IsVisible = !_mediaDockCompact || canUndo;
-        _assigned.IsVisible = !_mediaDockCompact || _assignedChips.Count > 0;
+        _assigned.IsVisible = !_mediaDockAssignmentsExternal && (!_mediaDockCompact || _assignedChips.Count > 0);
         if (_inline) _upper.IsVisible = !_mediaDockCompact || _assigned.IsVisible || _extra.IsVisible;
         if (_inline) _suggestionArea.IsVisible = _mediaDockCompact ? hasSuggestions || _stamp.IsVisible : InlineSuggestionRows != 0;
         _undo.IsEnabled = canUndo;
@@ -1596,6 +1632,8 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         AutomationProperties.SetHelpText(_allChips, Texts.T("tags.quick.assigned.help"));
         AutomationProperties.SetHelpText(_someChips, Texts.T("tags.quick.assigned.help"));
         _assignedEmpty.Sentence!.Text = Texts.T("tags.quick.assigned.empty");
+        _mediaDockAdd.Content = "+ " + Texts.T("action.add");
+        AutomationProperties.SetName(_mediaDockAdd, Texts.T("tags.add"));
         ToolTip.SetTip(_undo, FooterTip("tags.quick.undo", QuickTagKeys.TextWithKey("tags.quick.undoTip", QuickTagKeys.UndoGesture(_platform))));
         if (QuickTagKeys.StampGesture(_platform) is { } stampKey) AutomationProperties.SetAcceleratorKey(_stamp, stampKey);
         else _stamp.ClearValue(AutomationProperties.AcceleratorKeyProperty);

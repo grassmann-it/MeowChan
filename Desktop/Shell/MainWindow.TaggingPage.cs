@@ -176,17 +176,21 @@ public partial class MainWindow
         return _mediaPage == null ? saved with
         {
             TileSize = _tileSizeChosenInTagging ?? saved.TileSize,
-            PanelWidth = _panelWidthChosenInTagging ?? saved.PanelWidth
+            PanelWidth = _panelWidthChosenInTagging ?? saved.PanelWidth,
+            ManualPanelWidth = _panelWidthChosenInTagging is { } width ? width == Config.MediaPanelWidthDefault : saved.ManualPanelWidth
         } : saved;
     }
 
-    private void ChooseSharedPanelWidth(int width)
+    private void ChooseSharedPanelWidth(int width) => ChooseSharedPanelWidth(width, automatic: false);
+
+    private void ChooseSharedPanelWidth(int width, bool automatic)
     {
         if (_isClosing) return;
-        _panelWidthChosenInTagging = width;
-        _mediaPage?.ApplySavedPanelWidth(width);
+        _panelWidthChosenInTagging = automatic ? null : width;
+        bool manual = !automatic && width == Config.MediaPanelWidthDefault;
+        _mediaPage?.ApplySavedPanelWidth(width, manual);
         OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
-            config.MediaLayout = (MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode) with { PanelWidth = width }).Format()),
+            config.MediaLayout = (MediaPageLayout.Parse(config.MediaLayout, config.MediaBooruMode) with { PanelWidth = width, ManualPanelWidth = manual }).Format()),
             "media.panel.resize");
     }
 

@@ -10,8 +10,8 @@ internal static class DockStageMetrics
     internal const double HeaderHeight = 48;
     internal const double BandHeight = WorkspaceMetrics.FooterBandHeight;
     internal const double CompactControl = 28;
-    internal const double PositionWidth = 52;
-    internal const double HeaderLabelWidth = 560;
+    internal const double PositionWidth = 54;
+    internal const double HeaderLabelWidth = 480;
     internal const double FilmstripDimOpacity = 0.55;
     internal const double TileHoverTintOpacity = 0.05;
     public const double ReplyReaderWidth = 416;
@@ -36,6 +36,14 @@ internal static class DockStageMetrics
     // The host has already removed its fixed header and any tabs.
     internal static double StageSlotHeight(double bodyHeight, double band = BandHeight) =>
         System.Math.Max(0, bodyHeight < StageOverlayBelow ? bodyHeight : bodyHeight - band);
+
+    internal static double MediaDockPictureHeight(double width, double aspect, double budget, double previous = 0)
+    {
+        budget = Math.Max(0, budget);
+        double height = Math.Clamp(Math.Round(width / aspect), Math.Min(StageSlotMinimum, budget), budget);
+        return previous > 0 && previous <= budget && previous >= Math.Min(StageSlotMinimum, budget)
+            && Math.Abs(height - previous) < WorkspaceMetrics.Space24 ? previous : height;
+    }
 
     internal static double InfoSlotHeight(double free) =>
         System.Math.Min(free, System.Math.Max(StageSlotMinimum, System.Math.Round(free * StageInfoShare)));

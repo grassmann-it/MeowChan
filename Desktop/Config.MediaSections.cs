@@ -58,7 +58,7 @@ namespace MeowChan.Desktop.Controls
         public bool FillFreeSpace { get; init; } = true;
 
         internal const int FlyoutWidthDefault = 400, FlyoutWidthMinimum = 380, FlyoutWidthMaximum = 680;
-        internal const int InlineHeightDefault = 88, InlineHeightMinimum = 72, InlineHeightMaximum = 240;
+        internal const int InlineHeightDefault = 148, InlineHeightMinimum = 72, InlineHeightMaximum = 240;
         private int _flyoutWidth = FlyoutWidthDefault;
         private int _inlineWidth = 280, _inlineHeight = InlineHeightDefault, _shortPostHeight = 64, _repliesHeight = 176,
             _readerHeight = 440, _fileHeight = 48, _minimumStage = 160, _reopenMargin = 32,

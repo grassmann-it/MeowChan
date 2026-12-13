@@ -734,6 +734,15 @@ namespace MeowChan
         internal const int MediaPanelWidthDefault = 360;
         internal const int MediaPanelWidthMinimum = 240;
         internal const int MediaPanelWidthMaximum = 900;
+        internal const int MediaPanelAutoWidthPercentDefault = 33, MediaPanelAutoWidthPercentMinimum = 20,
+            MediaPanelAutoWidthPercentMaximum = 50;
+        private int _mediaPanelAutoWidthPercent = MediaPanelAutoWidthPercentDefault;
+        public int MediaPanelAutoWidthPercent
+        {
+            get => _mediaPanelAutoWidthPercent;
+            set => _mediaPanelAutoWidthPercent = Math.Clamp(value, MediaPanelAutoWidthPercentMinimum, MediaPanelAutoWidthPercentMaximum);
+        }
+
         /// <summary>UIX-13: the visual gap between two media tiles, in dip (kept in <see cref="MediaLayout"/> with the other tile layout choices).</summary>
         internal const int MediaTileGapDefault = 8;
         internal const int MediaTileGapMinimum = 0;
@@ -3162,6 +3171,7 @@ namespace MeowChan
                 InspectorExcerptLines = InspectorExcerptLines,
                 InspectorMediaHeightPercent = InspectorMediaHeightPercent,
                 InspectorMediaInfoWidth = InspectorMediaInfoWidth,
+                MediaPanelAutoWidthPercent = MediaPanelAutoWidthPercent,
                 InspectorMediaStrip = InspectorMediaStrip,
                 InspectorQuoteLines = InspectorQuoteLines,
                 InspectorReplyRefs = InspectorReplyRefs,
@@ -3824,6 +3834,7 @@ namespace MeowChan
             InspectorExcerptLines = source.InspectorExcerptLines;
             InspectorMediaHeightPercent = source.InspectorMediaHeightPercent;
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth;
+            MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent;
             InspectorMediaStrip = source.InspectorMediaStrip;
             InspectorQuoteLines = source.InspectorQuoteLines;
             InspectorReplyRefs = source.InspectorReplyRefs;
@@ -4546,7 +4557,7 @@ namespace MeowChan
             int draftPanelWidth = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).PanelWidth;
             Desktop.MediaPageLayout panelLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);
             if (draftPanelWidth != (source.SettingsBaselineMediaPanelWidth ?? panelLayout.PanelWidth) && draftPanelWidth != panelLayout.PanelWidth)
-                MediaLayout = (panelLayout with { PanelWidth = draftPanelWidth }).Format();
+                MediaLayout = (panelLayout with { PanelWidth = draftPanelWidth, ManualPanelWidth = draftPanelWidth == MediaPanelWidthDefault }).Format();
             // The tile gap follows the same draft rule: an unchanged older Settings draft must not undo a newer Layout choice.
             int draftTileGap = Desktop.MediaPageLayout.Parse(source.MediaLayout, source.MediaBooruMode).TileGap;
             Desktop.MediaPageLayout gapLayout = Desktop.MediaPageLayout.Parse(MediaLayout, MediaBooruMode);

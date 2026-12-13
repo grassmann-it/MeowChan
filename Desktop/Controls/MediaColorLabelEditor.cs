@@ -147,7 +147,7 @@ internal sealed class MediaColorLabelEditor : Button
         Width = dotOnly ? WorkspaceMetrics.InputHeight : double.NaN;
         Padding = dotOnly ? default : new Thickness(WorkspaceMetrics.Space8, 0);
         HorizontalContentAlignment = dotOnly ? HorizontalAlignment.Center : HorizontalAlignment.Stretch;
-        _swatch.Width = _swatch.Height = dotOnly ? WorkspaceMetrics.Space12 : WorkspaceMetrics.Space8;
+        _swatch.Width = _swatch.Height = dotOnly ? 11 : WorkspaceMetrics.Space8;
         if (dotOnly)
         {
             _label.IconSlot.Child = null;

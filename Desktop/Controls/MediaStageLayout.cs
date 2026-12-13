@@ -27,6 +27,7 @@ internal sealed class MediaStageLayout : Panel
     private int _pictureWidth;
     private double _dragStart, _sideAspect, _editorHeight, _sideHeadersHeight;
     private double? _pictureAspect;
+    private double _lastSideDockPicture;
     internal Func<double?>? PictureAspect { get; set; }
     internal Func<bool>? TransportVisible { get; set; }
     internal Control? SideEditor { get; set; }
@@ -101,6 +102,12 @@ internal sealed class MediaStageLayout : Panel
             : _sideAspect > 0 ? DockStageMetrics.SidePictureHeight(size.Width, pictureRoom, _sideAspect)
             : DockStageMetrics.InfoSlotHeight(pictureRoom);
         double forced = sections.UsingAutomatic ? sections.MeasureForcedBodies(size.Width) : 0;
+        if (info && _pictureAspect is > 0)
+        {
+            double reserve = Math.Max(0, 60 + 76 - heads) + (manual ? prefs.InlineHeight : 0);
+            picture = _lastSideDockPicture = DockStageMetrics.MediaDockPictureHeight(size.Width, _pictureAspect.Value,
+                Math.Max(Math.Min(prefs.MinimumStage, pictureRoom), pictureRoom - reserve), _lastSideDockPicture);
+        }
         double budget = Math.Max(0, pictureRoom - picture - forced);
         bool auto = choice == null && info && sections.UsingAutomatic && prefs.FillFreeSpace
             && writable && _pictureAspect is > 0;
@@ -129,7 +136,7 @@ internal sealed class MediaStageLayout : Panel
         dock.Measure(new Size(size.Width, dockRoom));
         _sideTagBounds = (new Rect(0, 0, size.Width, picture), new Rect(0, picture, size.Width, band),
             new Rect(0, picture + band, size.Width, sectionHeight),
-            new Rect(0, picture + band + sectionHeight, size.Width, Math.Min(dockRoom, dock.DesiredSize.Height)));
+            new Rect(0, size.Height - Math.Min(dockRoom, dock.DesiredSize.Height), size.Width, Math.Min(dockRoom, dock.DesiredSize.Height)));
         if (wasExpanded != expanded || TagDockEditorRoom != editorRoom)
         {
             TagDockEditorRoom = editorRoom;

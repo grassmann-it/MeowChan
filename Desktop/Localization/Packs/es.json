@@ -7585,6 +7585,7 @@
     "reader.media.activation.contextChanged": "No se pudo abrir el archivo multimedia: el contexto del lector cambió o ya no está disponible. Pon el foco en la publicación y vuelve a intentarlo.",
     "reader.media.activation.missing": "No se pudo abrir el archivo multimedia: el original guardado ya no está disponible en este dispositivo.",
     "command.media.panel.toggle": "Barra lateral de medios",
+    "media.layout.automaticWidth": "Anchura automática del panel",
     "media.layout.panel": "Barra lateral de medios",
     "media.layout.panelSide.left": "Barra lateral de medios a la izquierda",
     "media.layout.panelSide.right": "Barra lateral de medios a la derecha",

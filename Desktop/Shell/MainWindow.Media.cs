@@ -108,7 +108,8 @@ public partial class MainWindow
         if (width != widthBefore || height != heightBefore)
             _mediaPage?.ApplySavedTagListSize(width != widthBefore ? width : null, height != heightBefore ? height : null);
         // A save that left the panel width alone still lays the page out again: the page width below which the panel hides may have changed.
-        _mediaPage?.ApplySavedPanelWidth(ConfiguredMediaPanelWidth());
+        MediaPageLayout layout = CurrentMediaLayout();
+        _mediaPage?.ApplySavedPanelWidth(layout.PanelWidth, layout.ManualPanelWidth);
         int gap = ConfiguredMediaTileGap();
         if (gap != gapBefore) _mediaPage?.ApplySavedTileGap(gap);
         ConfigureMediaPanel();
@@ -123,6 +124,7 @@ public partial class MainWindow
         // the profile's feedback limits; this runs on startup and after every settings save.
         Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
         _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        if (_mediaPage is { } media) media.ReadAutomaticPanelWidthPercent = () => _session.Config.MediaPanelAutoWidthPercent;
         _mediaPage?.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         _booruPage?.View.RefreshVideoPlaybackSettings();

@@ -299,7 +299,7 @@ internal sealed partial class ReaderMediaSidebar
             string? blocked = _sectionTagsBlocked = currentBlock;
             _buildReadOnlyTags = () => ReadOnlySectionTags(names, blocked);
         }
-        if (tagsCurrent && !SideTagDockActive)
+        if (tagsCurrent)
             _tagsSection?.Present(_horizontalMediaTagEdit ? _buildHorizontalMediaTagEditor! : _buildReadOnlyTags, currentNames?.Count.ToString("N0", Texts.Culture));
         else
             _tagsSection?.Clear();
@@ -354,11 +354,16 @@ internal sealed partial class ReaderMediaSidebar
         }
     }
 
-    private Control ReadOnlySectionTags(IReadOnlyList<string>? names, string? blocked) =>
-        BuildReadOnlyStageTags(names, _sectionBar?.RateAndTag is { } tags ? () =>
+    private Control ReadOnlySectionTags(IReadOnlyList<string>? names, string? blocked)
+    {
+        int revision = _mediumRevision;
+        if (SideTagDockActive && _tagDock is { Expanded: true } && _bottomTagSlot.Content is QuickTagSurface editor)
+            return editor.BuildMediaAssignments(() => _mediumRevision == revision && CanExposeStageSections && _tagDock.Expanded);
+        return BuildReadOnlyStageTags(names, !SideTagDockActive && _sectionBar?.RateAndTag is { } tags ? () =>
         {
             if (CanExposeStageSections && tags.IsEffectivelyEnabled) tags.RaiseEvent(new(Button.ClickEvent));
         } : null, blocked);
+    }
 
     internal static Control BuildReadOnlyStageTags(IReadOnlyList<string>? names, Action? openTags, string? blocked = null)
     {

@@ -7585,6 +7585,7 @@
     "reader.media.activation.contextChanged": "Impossible d’ouvrir le média : le contexte de lecture a changé ou n’est plus disponible. Placez le focus sur la publication et réessayez.",
     "reader.media.activation.missing": "Impossible d’ouvrir le média : l’original enregistré n’est plus disponible localement.",
     "command.media.panel.toggle": "Panneau des médias",
+    "media.layout.automaticWidth": "Largeur automatique du panneau",
     "media.layout.panel": "Panneau des médias",
     "media.layout.panelSide.left": "Panneau des médias à gauche",
     "media.layout.panelSide.right": "Panneau des médias à droite",

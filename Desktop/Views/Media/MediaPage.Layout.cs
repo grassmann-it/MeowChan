@@ -150,6 +150,7 @@ public sealed partial class MediaPage
                     Short(MediaLayoutMenu.SideBottomId, MediaLayoutMenu.SideBottomId, PanelDragZones.Icon(PanelDragEdge.Bottom))
                 ]),
                 new(Texts.T("media.layout.panel"), ViewRowKind.Segment, PanelPositions()),
+                ViewRow.Switch(MediaPageLayout.AutomaticWidthRow(_layout.UsesAutomaticPanelWidth, !_layoutLocked)),
                 Toggle(MediaLayoutMenu.LockId)
             ]),
             new("view.tiles",
@@ -181,7 +182,9 @@ public sealed partial class MediaPage
     private void ApplyLayoutRow(LayoutMenuRow row)
     {
         if (!row.Enabled) return;
-        if (row.Id == MediaInfoSections.InfoKey) EnsurePanel().ToggleInfoPanel();
+        if (row.Id == MediaPageLayout.AutoWidthKey)
+            ApplyLayout(_layout with { PanelWidth = Config.MediaPanelWidthDefault, ManualPanelWidth = false });
+        else if (row.Id == MediaInfoSections.InfoKey) EnsurePanel().ToggleInfoPanel();
         else if (row.Id == MediaInfoSections.AutomaticKey) EnsurePanel().SetAutomaticSections(!row.Checked);
         else if (row.Id == MediaTagDock.FillKey) SavePanelSetting?.Invoke(config => config.TagDock = config.TagDock with { FillFreeSpace = !row.Checked });
         else if (row.Id is "view.fit" or "view.crop")
@@ -373,9 +376,11 @@ public sealed partial class MediaPage
         ApplyLayout(_layout with { TagListWidth = width ?? _layout.TagListWidth, TagListHeight = height ?? _layout.TagListHeight }, save: false);
 
     /// <summary>The media panel width that the settings page saved (M1): shown now, nothing saved again. The page width below which the panel hides is read again too.</summary>
-    internal void ApplySavedPanelWidth(int width)
+    internal Func<int>? ReadAutomaticPanelWidthPercent { get; set; }
+    internal void ApplySavedPanelWidth(int width, bool manual = false)
     {
-        if (_layout.PanelWidth != width) ApplyLayout(_layout with { PanelWidth = width }, save: false);
+        if (_layout.PanelWidth != width || _layout.ManualPanelWidth != manual)
+            ApplyLayout(_layout with { PanelWidth = width, ManualPanelWidth = manual }, save: false);
         else ApplyLayoutPlan();
     }
 
@@ -534,7 +539,9 @@ public sealed partial class MediaPage
             ? TilePanel()?.CaptureAnchor() : null;
         MediaLibraryTileRow? selectedInView = gridAnchor != null && SelectedRow is { } selected
             && _grid.ContainerFromIndex(selected.Index) is Control tile && IsExactTileInViewport(tile) ? selected : null;
-        MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout, bodyWidth, panelOnSide, plan.Toolbar, stackedToolbar);
+        int targetPanelWidth = _layout.PanelWidthAt(bodyWidth, ReadAutomaticPanelWidthPercent?.Invoke() ?? Config.MediaPanelAutoWidthPercentDefault);
+        MediaPanelColumns panelColumns = MediaPanelColumns.ForSide(_layout with { PanelWidth = targetPanelWidth },
+            bodyWidth, panelOnSide, plan.Toolbar, stackedToolbar);
 
         bool right = plan.TagListSide == MediaTagListSide.Right;
         bool shown = tagAtHorizontalEdge ? tagStripHeight > 0 : MediaPanelColumns.TagListShown(_layout, bodyWidth, panelColumns, plan.Toolbar);
@@ -811,7 +818,7 @@ public sealed partial class MediaPage
         if (!double.IsFinite(actual) || actual <= 0) return;
         int width = Math.Clamp((int)Math.Round(actual), MeowChan.Config.MediaPanelWidthMinimum, MeowChan.Config.MediaPanelWidthMaximum);
         if (Math.Abs(width - _appliedPanelWidth) < 1) return;
-        ApplyLayout(_layout with { PanelWidth = width });
+        ApplyLayout(_layout with { PanelWidth = width, ManualPanelWidth = width == Config.MediaPanelWidthDefault });
     }
 
     // The realized tiles change their own size and parts, the tile panel its cell; the rows, the selection and the previews stay.

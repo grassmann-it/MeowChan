@@ -7457,6 +7457,7 @@
     "reader.media.activation.contextChanged": "メディアを開けませんでした。リーダーの状態が変わったか、利用できなくなりました。投稿にフォーカスを移してから、もう一度お試しください。",
     "reader.media.activation.missing": "メディアを開けませんでした。保存した元ファイルはこの端末で利用できなくなりました。",
     "command.media.panel.toggle": "メディアサイドバー",
+    "media.layout.automaticWidth": "ドック幅を自動調整",
     "media.layout.panel": "メディアサイドバー",
     "media.layout.panelSide.left": "メディアサイドバーを左に表示",
     "media.layout.panelSide.right": "メディアサイドバーを右に表示",

@@ -379,6 +379,7 @@ public static class SettingsTransfer
             InspectorExcerptLines = source.InspectorExcerptLines,
             InspectorMediaHeightPercent = source.InspectorMediaHeightPercent,
             InspectorMediaInfoWidth = source.InspectorMediaInfoWidth,
+            MediaPanelAutoWidthPercent = source.MediaPanelAutoWidthPercent,
             InspectorMediaStrip = source.InspectorMediaStrip,
             InspectorQuoteLines = source.InspectorQuoteLines,
             InspectorReplyRefs = source.InspectorReplyRefs,

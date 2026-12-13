@@ -86,7 +86,7 @@ internal sealed class MediaStageBar : Panel
     {
         _labelDot = new Ellipse
         {
-            Name = _part + "ColorLabel", Width = 12, Height = 12, StrokeThickness = 1,
+            Name = _part + "ColorLabel", Width = 11, Height = 11, StrokeThickness = 1,
             [!Ellipse.StrokeProperty] = new DynamicResourceExtension("Workspace.Line.Strong"),
             VerticalAlignment = VerticalAlignment.Center
         };
@@ -697,7 +697,7 @@ internal sealed class MediaStageBar : Panel
         if (_details != null)
         {
             if (IsOffered(MediaStageSlot.Occurrences)) _overflow.Add(MediaStageSlot.Occurrences);
-            if (finalSize.Width < 440 && IsOffered(MediaStageSlot.Enlarge)) _overflow.Add(MediaStageSlot.Enlarge);
+            if (finalSize.Width < 420 && IsOffered(MediaStageSlot.Enlarge)) _overflow.Add(MediaStageSlot.Enlarge);
             if (finalSize.Width < 360 && IsOffered(MediaStageSlot.ColorLabel)) _overflow.Add(MediaStageSlot.ColorLabel);
             positionWidth = Math.Min(positionWidth, Math.Max(DockStageMetrics.PositionWidth, finalSize.Width - 340));
         }

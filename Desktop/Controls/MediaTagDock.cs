@@ -34,6 +34,7 @@ internal sealed class MediaTagDock : Panel
         new(LayoutMenuRowKind.Toggle, FillKey, Texts.T(FillKey)) { Checked = enabled, IconKey = "chevrons-down" };
 
     private readonly StackPanel _head = new() { Spacing = WorkspaceMetrics.Space4 };
+    private readonly TextBlock _keys = new() { Classes = { "workspace-meta" }, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _caption = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly WrapPanel _summary = new()
     {
@@ -54,6 +55,8 @@ internal sealed class MediaTagDock : Panel
     };
     internal Panel EditorHost { get; } = new Grid();
     internal bool Expanded => _editor.IsVisible;
+    internal bool SeparateAssignments { get; set; }
+    internal Func<string?>? ShortcutsHint { get; set; }
     internal Action<bool>? Requested { get; set; }
     internal double HeaderHeight { get; private set; }
     private IReadOnlyList<string>? _tags;
@@ -80,9 +83,11 @@ internal sealed class MediaTagDock : Panel
             Content = _summary, VerticalAlignment = VerticalAlignment.Center, Focusable = false,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
-        Grid row = new() { ColumnDefinitions = new("Auto,*"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { Header, _summaryViewport } };
+        Grid row = new() { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4, Children = { Header, _summaryViewport, _keys } };
         Grid.SetColumn(_summaryViewport, 1);
-        _head.Margin = new Thickness(WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space4);
+        Grid.SetColumn(_keys, 2);
+        _head.Margin = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space4);
+        Header.Height = Header.MinHeight = 28;
         _head.Children.AddRange([Decisions, row]);
         StackPanel editor = new() { Spacing = WorkspaceMetrics.Space4, Children = { EditorHost, _notice },
             Margin = new Thickness(WorkspaceMetrics.SectionInset, WorkspaceMetrics.Space4) };
@@ -117,11 +122,13 @@ internal sealed class MediaTagDock : Panel
     internal void Localize()
     {
         string title = Texts.T("media.tagDock.title");
-        _caption.Text = _tags is { Count: > 0 } names ? title + " · " + names.Count.ToString("N0", Texts.Culture) : title;
+        _keys.Text = ShortcutsHint?.Invoke();
+        _keys.IsVisible = SeparateAssignments && Expanded;
+        _caption.Text = !SeparateAssignments && _tags is { Count: > 0 } names ? title + " · " + names.Count.ToString("N0", Texts.Culture) : title;
         AutomationProperties.SetName(Header, _caption.Text);
         ToolTip.SetTip(Header, _blocked ?? Texts.T("media.sections.disclosure"));
         _summary.Children.Clear();
-        if (_tags is not { Count: > 0 } tags) return;
+        if (SeparateAssignments || _tags is not { Count: > 0 } tags) return;
         // The caption carries the count. The first assignments preview the current target in the collapsed row.
         int count = Math.Min(tags.Count, _previewRows);
         for (int i = 0; i < count; ++i)
@@ -147,6 +154,7 @@ internal sealed class MediaTagDock : Panel
         if (!expanded && _editor.IsKeyboardFocusWithin && Header.IsEffectivelyVisible) Header.Focus(WorkspaceFocusInput.Current);
         BottomDockDisclosure.Show(Header, _rule, _editor, expanded);
         _summaryViewport.IsVisible = !expanded && _summary.Children.Count > 0;
+        _keys.IsVisible = SeparateAssignments && expanded;
     }
 
     internal double MeasureHeader(double width)

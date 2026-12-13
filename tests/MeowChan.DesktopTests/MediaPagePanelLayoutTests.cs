@@ -12,6 +12,19 @@ namespace MeowChan.DesktopTests;
 [Collection("Booru exact navigation")]
 public sealed class MediaPagePanelLayoutTests
 {
+    [Theory]
+    [InlineData(1380, 455)]
+    [InlineData(1920, 634)]
+    [InlineData(2560, 680)]
+    public void AutomaticPanelWidthAllowsALegacyOrExplicitManualWidth(double pageWidth, int expected)
+    {
+        Assert.Equal(expected, MediaPageLayout.Parse(null, false).PanelWidthAt(pageWidth, 33));
+        Assert.Equal(522, MediaPageLayout.Parse("pwidth=522", false).PanelWidthAt(pageWidth, 33));
+        MediaPageLayout dragged = MediaPageLayout.Parse("pwidth=360", false);
+        Assert.Equal(360, dragged.PanelWidthAt(pageWidth, 33));
+        Assert.Equal(dragged, MediaPageLayout.Parse(dragged.Format(), false));
+    }
+
     [Fact]
     public void PanelToggleStaysInTheToolbarWhenThePreviewCannotFit()
     {

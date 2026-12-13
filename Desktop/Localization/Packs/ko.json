@@ -7457,6 +7457,7 @@
     "reader.media.activation.contextChanged": "미디어를 열 수 없습니다. 리더의 상태가 바뀌었거나 더 이상 사용할 수 없습니다. 게시물에 포커스를 옮긴 후 다시 시도하세요.",
     "reader.media.activation.missing": "미디어를 열 수 없습니다. 저장한 원본을 이 기기에서 더 이상 사용할 수 없습니다.",
     "command.media.panel.toggle": "미디어 사이드바",
+    "media.layout.automaticWidth": "자동 도크 너비",
     "media.layout.panel": "미디어 사이드바",
     "media.layout.panelSide.left": "미디어 사이드바를 왼쪽에",
     "media.layout.panelSide.right": "미디어 사이드바를 오른쪽에",
