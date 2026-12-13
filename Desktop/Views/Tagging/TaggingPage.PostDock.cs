@@ -13,7 +13,7 @@ namespace MeowChan;
 public sealed partial class TaggingPage
 {
     private MediaStagePostSection? _taggingPost;
-    private (TagQueueKey Key, ArchivePostId Post, long Revision, MediaPostReadingOptions Options)? _taggingPostTarget;
+    private (TagQueueKey Key, ArchivePostId Post, MediaPostReadingOptions Options)? _taggingPostTarget;
     private CancellationTokenSource? _taggingPostRead;
 
     private MediaStagePostSection CreateTaggingPostSection(ReaderMediaSidebar panel)
@@ -62,12 +62,13 @@ public sealed partial class TaggingPage
         if (_taggingPost is not { } dock || !panel.CanExposeStageSections || panel.IsBottomDock
             || _panelRow is not { } row || (PendingPanelCursorKey ?? row.Key) != row.Key
             || ReadThreadTitleOptions?.Invoke() is not { } options || AllowsThreadTitle?.Invoke(row.Item.Thread) != true
-            || EntryOf(row.Item) is not { SourceKind: MediaSourceKind.Imageboard, PostId: { } id, ThreadRevision: > 0 } entry)
+            || EntryOf(row.Item) is not { SourceKind: MediaSourceKind.Imageboard, PostId: { } id } entry)
         {
             ClearTaggingPost();
             return;
         }
-        var target = (row.Key, Post: new ArchivePostId(entry.Thread, id), Revision: entry.ThreadRevision, Options: options);
+        // Queue entries carry the saved post identity. The archive read establishes whether its capture exists.
+        var target = (row.Key, Post: new ArchivePostId(entry.Thread, id), Options: options);
         if (_taggingPostTarget == target) return;
         ClearTaggingPost();
         _taggingPostTarget = target;
