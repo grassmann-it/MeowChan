@@ -111,8 +111,8 @@ public partial class MainWindow
         AutomationProperties.SetName(InspectorRecentList, Texts.T("detail.recentPosts"));
         InspectorRecentList.LocalizeActions();
         InspectorPostsSearch.PlaceholderText = Texts.T("archive.search");
-        WorkspaceIcons.MakeSquare(InspectorPostsReader, "book-open", Texts.T("detail.openRecentPost"));
-        WorkspaceIcons.MakeSquare(InspectorPostsGallery, "image", Texts.T("detail.infoOpenGallery"));
+        IconButtons.Apply(InspectorPostsReader, "book-open", Texts.T("detail.openRecentPost"));
+        IconButtons.Apply(InspectorPostsGallery, "image", Texts.T("detail.infoOpenGallery"));
         SetInspectorPostNotice(_inspectorPostNoticeKey);
     }
 

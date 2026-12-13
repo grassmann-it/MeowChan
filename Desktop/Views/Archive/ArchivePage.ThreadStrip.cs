@@ -44,6 +44,7 @@ public partial class ArchivePage
     private Grid? _stripFilterRow;
     private readonly Grid _stripCompactTools = new() { ColumnDefinitions = new("32,32"), RowDefinitions = new("32,32"), ColumnSpacing = 4, RowSpacing = 8, IsVisible = false };
     private Flyout? _stripSearchFlyout;
+    private SearchBox? _stripSubmitOwner;
     private int _stripPageSize;
     private double _stripCardWidth, _stripWheel;
     private long _stripWheelAt;
@@ -497,6 +498,8 @@ public partial class ArchivePage
     private void EnterThreadStripLayout()
     {
         ArchiveListPane.RowSpacing = 0;
+        // The archive page already has a 16-DIP inset. Give the strip the 12-DIP inset of its card layout.
+        ArchiveListPane.Margin = new Thickness(-4, 0);
         ArchiveListPane.ColumnSpacing = WorkspaceMetrics.Space8;
         ArchiveListPane.RowDefinitions[0].Height = GridLength.Star;
         ArchiveListPane.RowDefinitions[1].Height = new GridLength(0);
@@ -524,6 +527,7 @@ public partial class ArchivePage
         _threadStripTemplate ??= new FuncDataTemplate<ArchiveThreadRow>((_, _) => CreateThreadStripCard(), supportsRecycling: true);
         ArchiveThreads.ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel { Orientation = Orientation.Horizontal });
         _threadStripApplied = true;
+        PlaceThreadStripSearchButton();
         ArchiveThreads.ItemTemplate = _threadStripTemplate;
         ScrollViewer.SetHorizontalScrollBarVisibility(ArchiveThreads, ScrollBarVisibility.Auto);
         ScrollViewer.SetVerticalScrollBarVisibility(ArchiveThreads, ScrollBarVisibility.Disabled);
@@ -536,6 +540,7 @@ public partial class ArchivePage
     {
         _threadStripApplied = false;
         SetCompactStripTools(false);
+        PlaceThreadStripSearchButton();
         ArchiveFilters.ClearValue(WidthProperty);
         ArchiveFilters.ClearValue(MinWidthProperty);
         ArchiveFilters.ClearValue(TemplatedControl.PaddingProperty);
@@ -543,6 +548,7 @@ public partial class ArchivePage
         _stripSearch.IsVisible = _stripSort.IsVisible = false;
         ArchiveResultsBar.ClearValue(WidthProperty);
         ArchiveResultsBar.Padding = new Thickness(8, 4);
+        ArchiveListPane.ClearValue(MarginProperty);
         ArchiveListPane.RowSpacing = _threadListRowSpacing;
         ArchiveListPane.ColumnSpacing = 0;
         ArchiveListPane.RowDefinitions[0].Height = GridLength.Auto;
@@ -575,6 +581,31 @@ public partial class ArchivePage
         ArchiveThreads.Classes.Remove("thread-strip");
         QueueThreadStripPageResize();
         UpdateSearchActions(CanRead && !_busy);
+    }
+
+    private void PlaceThreadStripSearchButton()
+    {
+        SearchBox? field = _threadStripApplied ? ArchiveScopedBox : null;
+        if (ReferenceEquals(field, _stripSubmitOwner)) return;
+        if (_stripSubmitOwner != null) _stripSubmitOwner.SetSubmitButton(null);
+        else ArchiveSearchRow.Children.Remove(SearchArchiveButton);
+        _stripSubmitOwner = field;
+        if (field != null)
+        {
+            SearchArchiveButton.Width = SearchArchiveButton.Height = 22;
+            SearchArchiveButton.MinWidth = SearchArchiveButton.MinHeight = 0;
+            SearchArchiveButton.Padding = default;
+            field.SetSubmitButton(SearchArchiveButton);
+        }
+        else
+        {
+            SearchArchiveButton.ClearValue(WidthProperty);
+            SearchArchiveButton.ClearValue(HeightProperty);
+            SearchArchiveButton.ClearValue(MinWidthProperty);
+            SearchArchiveButton.ClearValue(MinHeightProperty);
+            SearchArchiveButton.ClearValue(TemplatedControl.PaddingProperty);
+            ArchiveSearchRow.Children.Add(SearchArchiveButton);
+        }
     }
 
     private void UpdateThreadStripSearchPlaceholders(bool inStrip)

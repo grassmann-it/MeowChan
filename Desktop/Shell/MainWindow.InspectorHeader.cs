@@ -95,7 +95,7 @@ public partial class MainWindow
 
         _inspectorHeaderInMedia.IsVisible = InspectorSelection.IsVisible && SingleSelectedThread() != null;
         _inspectorHeaderInMedia.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
-        bool wide = width >= DockStageMetrics.HeaderLabelWidth;
+        bool wide = width >= (_downloadsDetailsAtBottom ? DockStageMetrics.HeaderLabelWidth : 640);
         MediaCompactHeader.PresentStageCommand(_inspectorHeaderInMedia, "media.stage.inMedia", "thread.show-in-media", "downloads", wide);
         if (InspectorReadPosts.Content is IconLabel read)
         {

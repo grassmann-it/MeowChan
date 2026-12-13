@@ -326,6 +326,7 @@ public partial class MainWindow
         _archivePage.ArchiveThreadStripHeightPreference = _config.ArchiveThreadStripHeight;
         _archivePage.ThreadStripCardMinWidthPreference = _config.ArchiveThreadStripCardMinWidth;
         _archivePage.ReaderDayCalendarWidthPreference = _config.ReaderDayCalendarWidth;
+        _archivePage.ReadStageDockPreferences = () => _session.Config.TagDock;
         _archivePage.ArchiveThreadListEdgePreference = _config.ArchiveThreadListEdge;
         _archivePage.SaveThreadListHiddenAsync = hidden => _session.SaveViewPreferencesAsync(current => current.ArchiveThreadListHidden = hidden);
         _archivePage.SaveLargeReaderThreadListShownAsync = shown => _session.SaveViewPreferencesAsync(current => current.ReaderLargeThreadListShown = shown);

@@ -148,8 +148,8 @@ internal sealed class ThemeRuntimeHost
         _darkTokens = system.HighContrast ? SynchronizeHighContrastTokens(dark.Tokens, _highContrastDark) : dark.Tokens;
         _lightTokens = system.HighContrast ? SynchronizeHighContrastTokens(light.Tokens, _highContrastLight) : light.Tokens;
         Use(
-            WorkspaceThemePresets.WithAccent(dark.Palette, overrides, systemAccent),
-            WorkspaceThemePresets.WithAccent(light.Palette, overrides, systemAccent));
+            ThemeResolver.FitSystemAccent(_bases[ThemeTokenTheme.Dark], dark, document.VariantOrNull(ThemeTokenTheme.Dark), systemAccent),
+            ThemeResolver.FitSystemAccent(_bases[ThemeTokenTheme.Light], light, document.VariantOrNull(ThemeTokenTheme.Light), systemAccent));
         result = new(new(ThemeTokenTheme.Dark, ThemeApplyStatus.Applied, dark.Preview),
             new(ThemeTokenTheme.Light, ThemeApplyStatus.Applied, light.Preview));
         return true;

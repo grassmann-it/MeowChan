@@ -46,6 +46,7 @@ public class SearchBox : TextBox
     private readonly TextBlock _count = new TextBlock { Name = "SearchBoxCount", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0),
         TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false }.MetaText();
     private readonly StackPanel _tail = new() { Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space2 };
+    private Button? _submitButton;
     private QueryDebounce? _debounce;
     private bool _silent;
     private string? _automatedName;
@@ -249,6 +250,15 @@ public class SearchBox : TextBox
         QueryChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    internal void SetSubmitButton(Button? button)
+    {
+        if (ReferenceEquals(_submitButton, button)) return;
+        if (_submitButton != null) _tail.Children.Remove(_submitButton);
+        _submitButton = button;
+        if (button != null) _tail.Children.Add(button);
+        UpdateTail();
+    }
+
     private void UpdateTail()
     {
         _clear.IsVisible = HasText && IsEnabled && !IsReadOnly;
@@ -256,7 +266,7 @@ public class SearchBox : TextBox
         bool count = !string.IsNullOrEmpty(result) && !IsQueryPending;
         _count.Text = result;
         _count.IsVisible = count;
-        object? tail = _clear.IsVisible || count ? _tail : null;
+        object? tail = _clear.IsVisible || count || _submitButton != null ? _tail : null;
         if (!ReferenceEquals(InnerRightContent, tail)) InnerRightContent = tail;
     }
 }

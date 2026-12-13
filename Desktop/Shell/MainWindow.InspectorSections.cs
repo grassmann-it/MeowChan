@@ -17,6 +17,7 @@ public partial class MainWindow
 {
     private void ConfigureInspectorSections(ReaderMediaSidebar view, bool posts)
     {
+        view.ReadTagDockPreferences = () => _session.Config.TagDock;
         view.ConfigureStageSections(posts ? _config.DownloadPostSections : _config.DownloadMediaSections, preferences =>
             OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
             {

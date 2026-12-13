@@ -56,7 +56,9 @@ public sealed class SideAutomaticSectionsTests
                     Assert.True(viewport.Extent.Height <= viewport.Viewport.Height + 1);
                     if (longPost) Assert.False(sections[1].Expanded);
                     double previous = bar.Bounds.Bottom;
-                    foreach (MediaInfoSection section in sections)
+                    var ordered = Assert.IsType<StackPanel>(viewport.Content).Children.OfType<MediaInfoSection>().ToArray();
+                    Assert.Equal(sections.OrderByDescending(section => section.Expanded).ToArray(), ordered);
+                    foreach (MediaInfoSection section in ordered)
                     {
                         Rect bounds = section.TranslatePoint(default, stage) is { } origin
                             ? new Rect(origin, section.Bounds.Size) : throw new InvalidOperationException();
@@ -67,21 +69,17 @@ public sealed class SideAutomaticSectionsTests
                         if (section.Expanded) Assert.True(section.Bounds.Height > section.Header.Bounds.Height);
                         previous = bounds.Bottom;
                     }
-                    if (stage.Sections.Bounds.Height >= 160)
+                    Assert.True(picture.Bounds.Height >= MediaTagDockPreferences.MinimumStageDefault);
+                    if (tagCount == 120)
+                    {
+                        Assert.False(sections[0].Expanded);
+                        Assert.True(sections[2].Expanded);
+                    }
+                    else
                     {
                         Assert.True(sections[0].Expanded);
-                        if (tagCount == 120)
-                        {
-                            var tagViewport = tags.FindAncestorOfType<ScrollViewer>()!;
-                            Assert.True(tagViewport.Bounds.Height >= 54);
-                            Assert.False(sections[1].Expanded);
-                            Assert.False(sections[2].Expanded);
-                        }
-                        else if (!longPost && stage.Sections.Bounds.Height >= 260)
-                        {
-                            Assert.True(sections[1].Expanded);
-                            Assert.True(sections[2].Expanded);
-                        }
+                        Assert.True(sections[2].Expanded);
+                        Assert.Equal(!longPost, sections[1].Expanded);
                     }
                 }
             }
@@ -91,7 +89,7 @@ public sealed class SideAutomaticSectionsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void LateShortPostOpensAtTheSameSizeOnBothEdges(bool left) =>
+    public void LateShortPostBorrowsItsMeasuredBodyHeightOnBothEdges(bool left) =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             var (stage, picture, bar, sections) = CreateStage(3997d / 2581);
@@ -109,9 +107,10 @@ public sealed class SideAutomaticSectionsTests
             sections[1].Present(post, autoReady: true);
             ReaderMediaSidebarLayoutTests.Layout(stage, size);
             Assert.All(sections, section => Assert.True(section.Expanded));
-            Assert.Equal(new Size(360, 233), picture.Bounds.Size);
-            Assert.Equal(initialPicture, picture.Bounds);
-            Assert.Equal(initialBar, bar.Bounds);
+            double added = sections[1].Bounds.Height - sections[1].MeasureHeader(size.Width);
+            Assert.True(added > 0);
+            Assert.Equal(initialPicture.Height - added, picture.Bounds.Height, 1);
+            Assert.Equal(initialBar.Top - added, bar.Bounds.Top, 1);
 
             stage.Protected = true;
             sections[1].InvalidateBodyMeasure();
@@ -120,7 +119,7 @@ public sealed class SideAutomaticSectionsTests
         });
 
     [Fact]
-    public void HysteresisPrivacyAndExplicitChoice() =>
+    public void MeasuredFitPrivacyAndPersistedExplicitChoice() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             var (stage, _, _, sections) = CreateStage(2);
@@ -133,9 +132,9 @@ public sealed class SideAutomaticSectionsTests
             Layout(363);
             Assert.True(sections[0].Expanded);
             Assert.False(sections[1].Expanded);
-            Layout(395);
+            Layout(378);
             Assert.False(sections[1].Expanded);
-            Layout(414);
+            Layout(395);
             Assert.True(sections[1].Expanded);
             stage.Protected = true;
             Layout(414);
@@ -149,7 +148,9 @@ public sealed class SideAutomaticSectionsTests
             Assert.False(sections[1].Expanded);
             Assert.True(sections[0].Expanded);
             Assert.True(sections[2].Expanded);
-            Assert.Equal(0, saves);
+            Assert.Equal(1, saves);
+            Assert.NotEqual(0, stage.Sections.OverriddenBodies);
+            Assert.Equal(0, stage.Sections.ForcedOpenBodies);
 
             stage.Sections.ResetAutomaticOverrides();
             Layout(620);
@@ -165,7 +166,7 @@ public sealed class SideAutomaticSectionsTests
             stage.Sections.SetAutomatic(true);
             Layout(620);
             Assert.All(sections, section => Assert.True(section.Expanded));
-            Assert.Equal(3, saves);
+            Assert.Equal(4, saves);
         });
 
     [Fact]
@@ -187,6 +188,19 @@ public sealed class SideAutomaticSectionsTests
         Assert.False(copy.ReaderSections.UsesAutomaticSections);
         Assert.True(copy.TaggingSections.UsesAutomaticSections);
         Assert.Equal(config.TaggingSections, copy.TaggingSections);
+    }
+
+    [Theory]
+    [InlineData(960, 3)]
+    [InlineData(1380, 4)]
+    [InlineData(1920, 6)]
+    [InlineData(2560, 8)]
+    public void ArchiveStripUsesCompleteCardsInsideTheTwelveDipInsets(int windowWidth, int count)
+    {
+        double paneWidth = windowWidth - 24;
+        var metrics = ArchivePage.ThreadStripMetrics(paneWidth, Config.ArchiveThreadStripCardMinWidthDefault);
+        Assert.Equal(count, metrics.Count);
+        Assert.InRange(metrics.CardWidth, Config.ArchiveThreadStripCardMinWidthDefault - 1, 280);
     }
 
     [Fact]

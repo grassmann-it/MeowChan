@@ -205,7 +205,7 @@ public sealed class ThemePresetContrastTests
     }
 
     [Fact]
-    public void TheKlassischThemesAreBuiltInVariantsOfTheirBaseAndNeverEditable() => BooruComponentDispatcher.Run(() =>
+    public void TheClassicThemesKeepTheirOwnSurfacesAndShareTheSavedAccent() => BooruComponentDispatcher.Run(() =>
     {
         Assert.Equal(ThemeTokenTheme.Dark, ThemeRuntime.Base(ThemePreference.Variant(ThemePreference.ClassicDark)));
         Assert.Equal(ThemeTokenTheme.Light, ThemeRuntime.Base(ThemePreference.Variant(ThemePreference.ClassicLight)));
@@ -227,11 +227,12 @@ public sealed class ThemePresetContrastTests
         Assert.Equal(Color.Parse("#000000"), Lookup("Workspace.Background", ThemePreference.ClassicDarkVariant));
         Assert.Equal(Color.Parse("#E3DFD8"), Lookup("Workspace.Background", ThemePreference.ClassicLightVariant));
         Assert.Equal(Color.Parse("#F6F5F2"), Lookup("Workspace.Background", ThemeVariant.Light));
-        // Colour overrides recolour Light and Dark, not the fixed themes.
+        // The saved accent applies to both Dark palettes and keeps their surfaces distinct.
         ThemeColorOverrides colors = ThemeColorOverrides.Empty.WithRole(ThemeTokenTheme.Dark, ThemeUserColors.Accent, Color.Parse("#5EC793"));
         Assert.True(host.ApplyOverrides(colors).Accepted);
         Assert.Equal(Color.Parse("#5EC793"), Lookup("Workspace.Accent", ThemeVariant.Dark));
-        Assert.Equal(Color.Parse("#82B3FF"), Lookup("Workspace.Accent", ThemePreference.ClassicDarkVariant));
+        Assert.Equal(Color.Parse("#5EC793"), Lookup("Workspace.Accent", ThemePreference.ClassicDarkVariant));
+        Assert.Equal(Color.Parse("#000000"), Lookup("Workspace.Background", ThemePreference.ClassicDarkVariant));
         Assert.Same(host.Current(ThemePreference.ClassicDarkVariant), host.Current(ThemePreference.ClassicDarkVariant));
         Assert.NotSame(host.Current(ThemeVariant.Dark), host.Current(ThemePreference.ClassicDarkVariant));
     });

@@ -93,8 +93,8 @@ internal sealed partial class ReaderMediaSidebar
         _tagDockReturnFocus = origin ?? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         SaveTagDockChoice(true);
         if (_sections is { SideInfoVisible: true, SideAutomatic: false }) _sections.SelectSideTags();
-        _inlineFocusRequested = true;
-        _tagDock!.SetExpanded(true);
+        _inlineFocusRequested = !ReferenceEquals(origin, _tagDock!.Header);
+        _tagDock.SetExpanded(true);
         _sectionLayout.InvalidateMeasure();
         UpdateBottomTags();
         FocusSideTagDock();

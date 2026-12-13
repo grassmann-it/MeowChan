@@ -375,8 +375,11 @@ public partial class ArchivePage
         return sidebar;
     }
 
+    internal Func<MediaTagDockPreferences>? ReadStageDockPreferences { get; set; }
+
     private void ConfigureReaderStageSections(ReaderMediaSidebar sidebar)
     {
+        sidebar.ReadTagDockPreferences = ReadStageDockPreferences;
         bool large = _largeReader;
         if (_sectionPreferencesForLargeReader == large) return;
         _sectionPreferencesForLargeReader = large;

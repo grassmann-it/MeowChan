@@ -31,7 +31,7 @@ public sealed class MediaTagDockTests
             bool? choice = null;
             stage.AttachTagDock(dock, () => new() { InlineHeight = 88 }, () => choice, () => true, _ => { });
             double outerWidth = width + 2 * Desktop.WorkspaceMetrics.SectionInset;
-            double imageHeight = Math.Ceiling(outerWidth / 2);
+            double imageHeight = Math.Max(MediaTagDockPreferences.MinimumStageDefault, Math.Ceiling(outerWidth / 2));
             double header = dock.MeasureHeader(outerWidth);
             Size bounds = new(outerWidth, imageHeight + DockStageMetrics.BandHeight + header + freeHeight);
             stage.Measure(bounds);
@@ -63,7 +63,7 @@ public sealed class MediaTagDockTests
             dock.Measure(new Size(330, 200));
             dock.Arrange(new Rect(dock.DesiredSize));
             Control head = (Control)dock.Header.Parent!.Parent!;
-            Assert.Equal(dock.Bounds.Height, head.Bounds.Bottom);
+            Assert.Equal(dock.Bounds.Height, head.Bounds.Bottom + head.Margin.Bottom);
             Assert.True(dock.Children[0].Bounds.Bottom <= head.Bounds.Top);
             dock.Header.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.False(dock.Expanded);

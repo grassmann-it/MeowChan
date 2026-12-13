@@ -149,7 +149,11 @@ public sealed class OsAppearanceSignalTests
         ThemePalette dark = host.Current(ThemeTokenTheme.Dark)!;
         Assert.Equal(osColor, dark.Colors[accent]);
         Assert.NotEqual(baseline.Colors["Workspace.AccentHover"], dark.Colors["Workspace.AccentHover"]);
-        Assert.Same(sepia, host.Current(ThemePreference.SepiaVariant));
+        ThemePalette activeSepia = host.Current(ThemePreference.SepiaVariant)!;
+        Assert.NotEqual(sepia!.Colors[accent], activeSepia.Colors[accent]);
+        Assert.Equal(sepia.Colors["Workspace.Background"], activeSepia.Colors["Workspace.Background"]);
+        Assert.True(ContrastRules.Contrast(ThemeColorMath.Format(activeSepia.Colors["Workspace.OnAccent"]),
+            ThemeColorMath.Format(activeSepia.Colors[accent])) >= 4.5);
 
         ResourceDictionary generated = host.Generated!;
         Assert.False(host.NeedsApply(saved, osColor));

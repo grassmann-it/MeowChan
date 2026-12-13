@@ -1,3 +1,4 @@
+using Avalonia.Media;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -48,6 +49,19 @@ internal static class ThemeResolver
         diagnostics.AddRange(issues.Select(issue => issue with { TokenPath = prefix + issue.TokenPath }));
         return design.Tokens is { } tokens && issues.All(issue => issue.Severity != ThemeTokenDiagnosticSeverity.Error)
             ? new ResolvedThemeVariant(preview, palette, tokens) : null;
+    }
+
+    internal static ThemePalette FitSystemAccent(ThemePaletteBase basis, ResolvedThemeVariant resolved, ThemeVariantLayer? layer,
+        Color? systemAccent)
+    {
+        if (systemAccent is not { } accent || SystemAccentPolicy.FitSavedAccent(basis, resolved.Preview, accent, out _) is not { } fitted)
+            return resolved.Palette;
+        if (layer?.Reader is not { Colors.Count: > 0 } reader) return fitted.Palette;
+
+        ThemePalette palette = fitted.Palette.WithReaderColors(reader.Colors);
+        List<ThemeTokenDiagnostic> issues = [];
+        CheckReaderContrast(palette, reader.Colors, issues);
+        return issues.Any(issue => issue.Severity == ThemeTokenDiagnosticSeverity.Error) ? resolved.Palette : palette;
     }
 
     private static void CheckReaderContrast(ThemePalette palette, IReadOnlyDictionary<string, string> changed,

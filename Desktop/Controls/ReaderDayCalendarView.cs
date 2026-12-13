@@ -95,7 +95,9 @@ internal sealed class ReaderDayCalendarView : StackPanel
         Button first = new(), last = new(), previousMonth = new(), nextMonth = new(), current = new();
         void Wire(Button button, string icon, string id, string label, Action run)
         {
-            WorkspaceIcons.MakeSquare(button, icon, Texts.T("readerThreadInfo.cal." + label));
+            string name = Texts.T("readerThreadInfo.cal." + label);
+            if (icon == "calendar") IconButtons.Apply(button, icon, name);
+            else WorkspaceIcons.MakeSquare(button, icon, name);
             button.Width = button.MinWidth = 28;
             AutomationProperties.SetAutomationId(button, "ReaderDayCalendar" + id);
             ToolTip.SetShowOnDisabled(button, true);

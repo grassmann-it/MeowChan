@@ -241,6 +241,7 @@ public partial class ArchivePage
         ArchiveFilenameQuery.IsVisible = archive == SearchScope.FileName;
         ArchiveHashQuery.IsVisible = archive == SearchScope.Sha256;
         ArchiveScopedBox.ScopeChip = ArchiveSearchScope; // the chip sits inside the shown field (S5)
+        PlaceThreadStripSearchButton();
         string archiveHint = ScopeHint(archive, _archiveHashRejected);
         ArchiveSearchScope.FieldHelpNote = archiveHint;
         if (archive != SearchScope.Text) ToolTip.SetTip(ArchiveScopedBox, archiveHint);
