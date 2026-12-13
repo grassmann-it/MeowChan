@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Net;
 using System.Threading;
 
 namespace MeowChan.Http;
@@ -9,7 +10,7 @@ namespace MeowChan.Http;
 /// Monotonic byte and request counters of one source. Every field is written with <see cref="System.Threading.Interlocked"/>
 /// and must be read with <c>Volatile.Read</c>. Raw bytes only: formatting belongs to the consumer.
 /// </summary>
-internal sealed class SourceCounters
+internal sealed class SourceCounters(string source = "", TransferFailureHistory? failures = null)
 {
     /// <summary>Response body bytes delivered by the transport (after decompression where the transport decompresses).</summary>
     public long NetDown;
@@ -23,6 +24,12 @@ internal sealed class SourceCounters
     public long Requests;
     /// <summary>Transport exceptions (cancellation excluded), failed body reads and responses with status 400 or higher.</summary>
     public long Errors;
+
+    internal void RecordFailure(TransferFailureKind kind, HttpStatusCode? status = null)
+    {
+        if (failures != null) failures.Record(this, source, kind, status);
+        else Interlocked.Increment(ref Errors);
+    }
 }
 
 /// <summary>Keyed <see cref="SourceCounters"/> with a ceiling on distinct keys; later keys are summed into <see cref="TransferMeter.OtherKey"/>.</summary>
@@ -32,6 +39,7 @@ internal sealed class SourceRegistry(int maximumSources)
     private readonly object _registrationGate = new();
     private readonly KeyValuePair<string, SourceCounters>[] _samplingSources = new KeyValuePair<string, SourceCounters>[maximumSources + 1];
     private int _samplingSourceCount;
+    internal TransferFailureHistory Failures { get; } = new();
 
     /// <summary>The counters of <paramref name="key"/>, created on first use. A blank key counts as <see cref="TransferMeter.UnknownKey"/>.</summary>
     public SourceCounters For(string? key)
@@ -47,7 +55,8 @@ internal sealed class SourceRegistry(int maximumSources)
                 key = TransferMeter.OtherKey;
                 if (_sources.TryGetValue(key, out existing)) return existing;
             }
-            SourceCounters counters = _sources.GetOrAdd(key, static _ => new SourceCounters());
+            SourceCounters counters = new(key, Failures);
+            _sources[key] = counters;
             _samplingSources[count] = new(key, counters);
             Volatile.Write(ref _samplingSourceCount, count + 1);
             return counters;

@@ -346,6 +346,7 @@ public partial class Config
         [nameof(SqliteWalCheckpointMiB)] = new(SqliteWalCheckpointMiBMinimum, SqliteWalCheckpointMiBMaximum),
         [nameof(SqliteWorkCacheMiB)] = new(SqliteWorkCacheMiBMinimum, SqliteWorkCacheMiBMaximum),
         [nameof(StatsBackgroundIntervalMs)] = new(StatsBackgroundIntervalMsMinimum, StatsBackgroundIntervalMsMaximum),
+        [nameof(StatsErrorHistoryEntries)] = new(StatsErrorHistoryEntriesMinimum, StatsErrorHistoryEntriesMaximum),
         [nameof(StatsHistorySamples)] = new(StatsHistorySamplesMinimum, StatsHistorySamplesMaximum),
         [nameof(StatsMaxSources)] = new(StatsMaxSourcesMinimum, StatsMaxSourcesMaximum),
         [nameof(StatsPersistIntervalMinutes)] = new(StatsPersistIntervalMinutesMinimum, StatsPersistIntervalMinutesMaximum),

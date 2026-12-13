@@ -409,7 +409,10 @@ public sealed class FooterDisplayInteractionTests
         AssertNavigationOnly(window);
 
         Find<StackPanel>(window, "ContinueReadingGroup").IsVisible = true;
-        BooruReviewTestPlatform.Resize(window, 540);
+        // Keep the compact action below the full monitor's breakpoint and leave room for the current chrome.
+        double compactWidth = MainWindow.HeaderMonitorMinimumWidth - 20;
+        BooruReviewTestPlatform.Resize(window, compactWidth);
+        Assert.Equal(compactWidth, window.ClientSize.Width);
         Assert.True(header.IsEffectivelyVisible && icon.IsEffectivelyVisible);
         Assert.False(rates.IsEffectivelyVisible);
         AssertNavigationOnly(window);

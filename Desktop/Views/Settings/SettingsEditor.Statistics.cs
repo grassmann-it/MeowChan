@@ -17,7 +17,7 @@ namespace MeowChan;
 /// </summary>
 public partial class SettingsEditor
 {
-    private decimal? _statsSampleIntervalMs, _statsHistorySamples, _statsBackgroundIntervalMs, _statsRetentionDays, _statsPersistIntervalMinutes, _statsMaxSources;
+    private decimal? _statsSampleIntervalMs, _statsHistorySamples, _statsBackgroundIntervalMs, _statsRetentionDays, _statsPersistIntervalMinutes, _statsMaxSources, _statsErrorHistoryEntries;
     private decimal? _perfSampleIntervalMs, _perfHistorySamples, _perfExportMinutes, _perfUnattributedReadThresholdMiB;
     private decimal? _perfBackgroundIntervalSeconds = Config.PerfBackgroundIntervalSecondsDefault;
     private bool _perfRecordInBackground = true;
@@ -35,6 +35,7 @@ public partial class SettingsEditor
     public decimal? StatsRetentionDays { get => _statsRetentionDays; set => SetField(ref _statsRetentionDays, value, nameof(StatsRetentionDays)); }
     public decimal? StatsPersistIntervalMinutes { get => _statsPersistIntervalMinutes; set => SetField(ref _statsPersistIntervalMinutes, value, nameof(StatsPersistIntervalMinutes)); }
     public decimal? StatsMaxSources { get => _statsMaxSources; set => SetField(ref _statsMaxSources, value, nameof(StatsMaxSources)); }
+    public decimal? StatsErrorHistoryEntries { get => _statsErrorHistoryEntries; set => SetField(ref _statsErrorHistoryEntries, value, nameof(StatsErrorHistoryEntries)); }
     public decimal? PerfSampleIntervalMs { get => _perfSampleIntervalMs; set => SetField(ref _perfSampleIntervalMs, value, nameof(PerfSampleIntervalMs)); }
     public decimal? PerfBackgroundIntervalSeconds
     {
@@ -112,6 +113,7 @@ public partial class SettingsEditor
     public string StatsRetentionDaysLabel => Texts.T("stats.settings.retentionDays");
     public string StatsPersistIntervalMinutesLabel => Texts.T("stats.settings.persistInterval");
     public string StatsMaxSourcesLabel => Texts.T("stats.settings.maxSources");
+    public string StatsErrorHistoryEntriesLabel => Texts.T("stats.settings.errorHistory");
     public string PerfSampleIntervalMsLabel => Texts.T("perf.settings.sampleInterval");
     public string PerfBackgroundIntervalSecondsLabel => Texts.T("perf.settings.backgroundInterval");
     public string PerfRecordInBackgroundLabel => Texts.T("perf.settings.recordInBackground");
@@ -135,6 +137,8 @@ public partial class SettingsEditor
         + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsPersistIntervalMinutes);
     public string StatsMaxSourcesHint => Texts.T("stats.settings.maxSourcesHint", Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum)
         + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsMaxSources);
+    public string StatsErrorHistoryEntriesHint => Texts.T("stats.settings.errorHistoryHint", Config.StatsErrorHistoryEntriesMinimum, Config.StatsErrorHistoryEntriesMaximum)
+        + " " + Texts.T("settings.booruList.default", ResetDefaults.Values.StatsErrorHistoryEntries);
     public string PerfSampleIntervalMsHint => Texts.T("perf.settings.sampleInterval.hint") + " "
         + DefaultAndRange(ResetDefaults.Values.PerfSampleIntervalMs, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum);
     public string PerfBackgroundIntervalSecondsHint => Texts.T("perf.settings.backgroundInterval.hint",
@@ -158,6 +162,7 @@ public partial class SettingsEditor
     public string StatsRetentionDaysHelp => StatisticsHelp(nameof(StatsRetentionDaysInput), "stats.settings.unitDays", StatsRetentionDaysHint, StatsRetentionDaysReason);
     public string StatsPersistIntervalMinutesHelp => StatisticsHelp(nameof(StatsPersistIntervalMinutesInput), "settings.unitMinutes", StatsPersistIntervalMinutesHint, StatsPersistIntervalMinutesReason);
     public string StatsMaxSourcesHelp => StatisticsHelp(nameof(StatsMaxSourcesInput), "stats.settings.unitSources", StatsMaxSourcesHint, null);
+    public string StatsErrorHistoryEntriesHelp => StatisticsHelp(nameof(StatsErrorHistoryEntriesInput), "stats.settings.unitErrors", StatsErrorHistoryEntriesHint, null);
     public string PerfSampleIntervalMsHelp => StatisticsHelp(nameof(PerfSampleIntervalMsInput), "stats.settings.unitMs", PerfSampleIntervalMsHint + " " + Texts.T("perf.settings.sampleInterval.help"), null);
     public string PerfBackgroundIntervalSecondsHelp => StatisticsHelp(nameof(PerfBackgroundIntervalSecondsInput),
         "settings.unitSeconds", PerfBackgroundIntervalSecondsHint, null);
@@ -170,7 +175,7 @@ public partial class SettingsEditor
     private static readonly string[] StatisticsHelpProperties =
     {
         nameof(StatsSampleIntervalMsHelp), nameof(StatsHistorySamplesHelp), nameof(StatsBackgroundIntervalMsHelp),
-        nameof(StatsRetentionDaysHelp), nameof(StatsPersistIntervalMinutesHelp), nameof(StatsMaxSourcesHelp),
+        nameof(StatsRetentionDaysHelp), nameof(StatsPersistIntervalMinutesHelp), nameof(StatsMaxSourcesHelp), nameof(StatsErrorHistoryEntriesHelp),
         nameof(PerfBackgroundIntervalSecondsHelp),
         nameof(PerfGraphMinutesHelp), nameof(PerfSampleIntervalMsHelp), nameof(PerfHistorySamplesHelp), nameof(PerfExportMinutesHelp), nameof(PerfUnattributedReadThresholdMiBHelp), nameof(PerfUnattributedReadMinutesHelp)
     };
@@ -184,10 +189,10 @@ public partial class SettingsEditor
         nameof(PerfGraphMinutesLabel), nameof(PerfGraphMinutesHint),
         nameof(PerfGraphOneMinuteLabel), nameof(PerfGraphSixMinutesLabel), nameof(PerfGraphThirtyMinutesLabel),
         nameof(StatsSampleIntervalMsLabel), nameof(StatsHistorySamplesLabel), nameof(StatsBackgroundIntervalMsLabel), nameof(StatsTrayTooltipLabel),
-        nameof(StatsTrayMenuLabel), nameof(StatsPersistLabel), nameof(StatsRetentionDaysLabel), nameof(StatsPersistIntervalMinutesLabel), nameof(StatsMaxSourcesLabel),
+        nameof(StatsTrayMenuLabel), nameof(StatsPersistLabel), nameof(StatsRetentionDaysLabel), nameof(StatsPersistIntervalMinutesLabel), nameof(StatsMaxSourcesLabel), nameof(StatsErrorHistoryEntriesLabel),
         nameof(PerfSampleIntervalMsLabel), nameof(PerfHistorySamplesLabel), nameof(PerfExportMinutesLabel), nameof(PerfUnattributedReadThresholdMiBLabel), nameof(PerfUnattributedReadMinutesLabel),
         nameof(StatsSampleIntervalMsHint), nameof(StatsHistorySamplesHint), nameof(StatsBackgroundIntervalMsHint), nameof(StatsTrayTooltipHint),
-        nameof(StatsTrayMenuHint), nameof(StatsPersistHint), nameof(StatsRetentionDaysHint), nameof(StatsPersistIntervalMinutesHint), nameof(StatsMaxSourcesHint),
+        nameof(StatsTrayMenuHint), nameof(StatsPersistHint), nameof(StatsRetentionDaysHint), nameof(StatsPersistIntervalMinutesHint), nameof(StatsMaxSourcesHint), nameof(StatsErrorHistoryEntriesHint),
         nameof(PerfSampleIntervalMsHint), nameof(PerfHistorySamplesHint), nameof(PerfExportMinutesHint), nameof(PerfUnattributedReadThresholdMiBHint), nameof(PerfUnattributedReadMinutesHint),
         nameof(StatsRetentionDaysReason), nameof(StatsPersistIntervalMinutesReason), nameof(StatsBackgroundIntervalMsReason)
     };
@@ -223,6 +228,7 @@ public partial class SettingsEditor
         StatsRetentionDays = config.StatsRetentionDays;
         StatsPersistIntervalMinutes = config.StatsPersistIntervalMinutes;
         StatsMaxSources = config.StatsMaxSources;
+        StatsErrorHistoryEntries = config.StatsErrorHistoryEntries;
         PerfSampleIntervalMs = config.PerfSampleIntervalMs;
         PerfBackgroundIntervalSeconds = config.PerfBackgroundIntervalSeconds;
         PerfRecordInBackground = config.PerfRecordInBackground;
@@ -238,6 +244,7 @@ public partial class SettingsEditor
         ResetNumber(StatsRetentionDaysInput, StatsRetentionDays.Value);
         ResetNumber(StatsPersistIntervalMinutesInput, StatsPersistIntervalMinutes.Value);
         ResetNumber(StatsMaxSourcesInput, StatsMaxSources.Value);
+        ResetNumber(StatsErrorHistoryEntriesInput, StatsErrorHistoryEntries.Value);
         ResetNumber(PerfSampleIntervalMsInput, PerfSampleIntervalMs.Value);
         ResetNumber(PerfBackgroundIntervalSecondsInput, PerfBackgroundIntervalSeconds.Value);
         ResetNumber(PerfHistorySamplesInput, PerfHistorySamples.Value);
@@ -260,6 +267,7 @@ public partial class SettingsEditor
         candidate.StatsRetentionDays = StatisticsNumber(StatsRetentionDays, StatsRetentionDaysLabel, Config.StatsRetentionDaysMinimum, Config.StatsRetentionDaysMaximum, StatsRetentionDaysEnabled, saved.StatsRetentionDays);
         candidate.StatsPersistIntervalMinutes = StatisticsNumber(StatsPersistIntervalMinutes, StatsPersistIntervalMinutesLabel, Config.StatsPersistIntervalMinutesMinimum, Config.StatsPersistIntervalMinutesMaximum, StatsPersistIntervalMinutesEnabled, saved.StatsPersistIntervalMinutes);
         candidate.StatsMaxSources = GetInteger(StatsMaxSources, StatsMaxSourcesLabel, Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum);
+        candidate.StatsErrorHistoryEntries = GetInteger(StatsErrorHistoryEntries, StatsErrorHistoryEntriesLabel, Config.StatsErrorHistoryEntriesMinimum, Config.StatsErrorHistoryEntriesMaximum);
         candidate.PerfSampleIntervalMs = GetInteger(PerfSampleIntervalMs, PerfSampleIntervalMsLabel, Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum);
         candidate.PerfBackgroundIntervalSeconds = GetInteger(PerfBackgroundIntervalSeconds, PerfBackgroundIntervalSecondsLabel,
             Config.PerfBackgroundIntervalSecondsMinimum, Config.PerfBackgroundIntervalSecondsMaximum);
@@ -298,6 +306,8 @@ public partial class SettingsEditor
             Config.StatsPersistIntervalMinutesMinimum, Config.StatsPersistIntervalMinutesMaximum, true);
         yield return (StatsMaxSourcesInput, StatsMaxSources, StatsMaxSourcesLabel, Texts.T("stats.settings.unitSources"),
             Config.StatsMaxSourcesMinimum, Config.StatsMaxSourcesMaximum, true);
+        yield return (StatsErrorHistoryEntriesInput, StatsErrorHistoryEntries, StatsErrorHistoryEntriesLabel, Texts.T("stats.settings.unitErrors"),
+            Config.StatsErrorHistoryEntriesMinimum, Config.StatsErrorHistoryEntriesMaximum, true);
         yield return (PerfSampleIntervalMsInput, PerfSampleIntervalMs, PerfSampleIntervalMsLabel, Texts.T("stats.settings.unitMs"),
             Config.PerfSampleIntervalMsMinimum, Config.PerfSampleIntervalMsMaximum, true);
         yield return (PerfBackgroundIntervalSecondsInput, PerfBackgroundIntervalSeconds, PerfBackgroundIntervalSecondsLabel,

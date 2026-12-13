@@ -153,7 +153,7 @@ public partial class DiagnosticsPage
         }
     }
 
-    private bool IsCurrentDiagnostic(DiagnosticEntry frozen) => _entries.Any(entry =>
+    private bool IsCurrentDiagnostic(DiagnosticEntry frozen) => FilterableEntries.Any(entry =>
         entry.Key == frozen.Key && entry.Target == frozen.Target && entry.ResourceId == frozen.ResourceId);
 
     private void OpenFrozenDiagnostic(DiagnosticEntry frozen)

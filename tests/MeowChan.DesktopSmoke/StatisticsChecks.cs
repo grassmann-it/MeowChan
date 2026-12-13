@@ -70,6 +70,7 @@ internal static class StatisticsChecks
     private static async Task GenerateTrafficAsync(CancellationToken stop)
     {
         SourceCounters first = TransferMeter.For(Fixture), second = TransferMeter.For(SecondFixture);
+        using HttpMessageInvoker transport = new(new MeteringHandler(new StatusSourceCaptures.FailedTransport()));
         for (long tick = 0; !stop.IsCancellationRequested; tick++)
         {
             double wave = 0.5 + 0.5 * Math.Sin(tick / 7.0);
@@ -80,7 +81,7 @@ internal static class StatisticsChecks
             if (tick % 9 == 0) Interlocked.Add(ref first.DiskRead, 220_000);
             Interlocked.Increment(ref first.Requests);
             if (tick % 3 == 0) Interlocked.Increment(ref second.Requests);
-            if (tick % 41 == 7) Interlocked.Increment(ref second.Errors);
+            if (tick % 41 == 7) await StatusSourceCaptures.RecordHttpFailuresAsync(transport, SecondFixture, 1);
             try { await Task.Delay(200, stop); } catch (OperationCanceledException) { return; }
         }
     }
@@ -562,6 +563,9 @@ internal static class StatisticsChecks
         link.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.Enter });
         await Program.WaitUntilAsync(() => window.DiagnosticsSegmentShown && window.DiagnosticsPageHost.Content is DiagnosticsPage { SourceFilter: SecondFixture, ProblemsOnly: true },
             () => "segment " + window.StatusSegmentSelected + ", filter " + (window.DiagnosticsPageHost.Content as DiagnosticsPage)?.SourceFilter);
+        var diagnostics = (DiagnosticsPage)window.DiagnosticsPageHost.Content!;
+        Require(diagnostics.FindControl<DataGrid>("DiagnosticsGrid")!.ItemsSource!.Cast<DiagnosticEntry>().Count()
+            == int.Parse(row.Errors, Texts.Culture), "The keyboard link did not display exactly the counted errors.");
         // Back to the statistics for what follows.
         await OpenPageAsync(window, byGraphClick: false);
     }

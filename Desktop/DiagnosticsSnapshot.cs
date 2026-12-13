@@ -7,17 +7,19 @@ namespace MeowChan.Desktop;
 
 internal enum DiagnosticTargetKind { Thread, Board }
 internal sealed record DiagnosticTarget(DiagnosticTargetKind Kind, long WatchId);
-internal enum DiagnosticKind { Information, Check, Media, Capture, Selection, PendingWork, Request, Storage }
+internal enum DiagnosticKind { Information, Check, Media, Capture, Selection, PendingWork, Request, Storage, TransportFailure }
 internal sealed record DiagnosticEntry(string Key, string Category, string Resource, string Summary,
     string Details, DiagnosticTarget? Target, string? DownloadTargetPath = null)
 {
     public ResourceId? ResourceId { get; init; }
+    internal string? TransportSourceId { get; init; }
+    internal string? SourceId => ResourceId?.Source ?? TransportSourceId;
     public string? OriginalFailureMessage { get; init; }
     public DiagnosticKind Kind { get; init; }
     public bool CheckAlso { get; init; }
     public bool NeedsStorageConfirmation { get; init; }
     public bool IsProblem => Kind is DiagnosticKind.Check or DiagnosticKind.Media or DiagnosticKind.Capture
-        or DiagnosticKind.Selection or DiagnosticKind.Storage;
+        or DiagnosticKind.Selection or DiagnosticKind.Storage or DiagnosticKind.TransportFailure;
 }
 
 /// <summary>Current state only: no invented timestamps or history, and no URL-based action targets.</summary>

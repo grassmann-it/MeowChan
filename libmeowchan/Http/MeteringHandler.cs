@@ -64,7 +64,7 @@ internal sealed class MeteringHandler : DelegatingHandler
 
     private static HttpResponseMessage Complete(HttpRequestMessage request, HttpResponseMessage response, SourceCounters counters)
     {
-        if ((int)response.StatusCode >= 400) Interlocked.Increment(ref counters.Errors);
+        if ((int)response.StatusCode >= 400) counters.RecordFailure(TransferFailureKind.HttpStatus, response.StatusCode);
         if (request.Method != HttpMethod.Head) response.Content = new MeteringContent(response.Content, counters);
         return response;
     }
@@ -72,7 +72,7 @@ internal sealed class MeteringHandler : DelegatingHandler
     /// <summary>Exception filter: counts the failure and never handles it.</summary>
     private static bool NoteFailure(Exception exception, SourceCounters counters)
     {
-        if (exception is not OperationCanceledException) Interlocked.Increment(ref counters.Errors);
+        if (exception is not OperationCanceledException) counters.RecordFailure(TransferFailureKind.Request);
         return false;
     }
 
@@ -308,7 +308,7 @@ internal sealed class MeteringHandler : DelegatingHandler
         {
             // One failed body is one error, however many reads observe it. Cancellation is not a failure.
             if (exception is not OperationCanceledException && Interlocked.Exchange(ref _failed, 1) == 0)
-                Interlocked.Increment(ref _counters.Errors);
+                _counters.RecordFailure(TransferFailureKind.ResponseBody);
             return false;
         }
 

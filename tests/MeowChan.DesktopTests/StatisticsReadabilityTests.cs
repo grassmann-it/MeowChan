@@ -4,6 +4,7 @@ using System.Xml.Linq;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Stats;
+using MeowChan.Http;
 
 namespace MeowChan.DesktopTests;
 
@@ -161,45 +162,95 @@ public sealed class StatisticsReadabilityTests : IDisposable
         Assert.Equal(expected, Texts.Count("stats.col.retained", days));
     }
 
-    // An error count leads to the diagnostics only where there is somewhere to go: a counted error on a source the diagnostics
-    // know by id, or the total. The collective rows (other, local files, unknown) are no source id.
     [Theory]
-    [InlineData("4chan", false, 3, true)]
-    [InlineData("4chan", false, 0, false)]
-    [InlineData("", true, 3, true)]
-    [InlineData("", true, 0, false)]
-    [InlineData("other", false, 3, false)]
-    [InlineData("local", false, 3, false)]
-    [InlineData("unknown", false, 3, false)]
-    public void TheErrorCountOpensTheDiagnosticsOnlyForASourceOrTheTotal(string key, bool total, long errors, bool canOpen)
+    [InlineData("4chan", false, 3, 3, true)]
+    [InlineData("e926", false, 4, 4, true)]
+    [InlineData("4chan", false, 3, 2, false)]
+    [InlineData("e926", false, 2, 0, false)]
+    [InlineData("4chan", false, 0, 0, false)]
+    [InlineData("", true, 3, 3, true)]
+    [InlineData("", true, 3, 1, false)]
+    [InlineData("", true, 0, 0, false)]
+    [InlineData("other", false, 3, 3, false)]
+    [InlineData("local", false, 3, 3, false)]
+    [InlineData("unknown", false, 3, 3, false)]
+    public void TheErrorCountOpensDiagnosticsOnlyWithCompleteRecords(string key, bool total, long errors, int retained, bool canOpen)
     {
-        Texts.SetLanguage("en");
-        StatisticsRow row = new(new IoStatsRowText(key, total, total ? "Total" : "Name", "0 B/s", "0 B", "0 B", "0 B", "0 B", "0 B", "0", errors.ToString(), errors));
+        StatisticsRow row = new(new IoStatsRowText(key, total, total ? "Total" : "Name",
+            "0 B/s", "0 B", "0 B", "0 B", "0 B", "0 B", "0", errors.ToString(), errors, Failures: Failures(key, retained)));
         Assert.Equal(canOpen, row.CanOpenDiagnostics);
         Assert.Equal(total ? null : key, row.DiagnosticsSourceId);
+        Assert.Equal(errors == 0 ? "" : errors.ToString(), row.ErrorDisplay);
         Assert.Equal(total ? "Show all errors in Diagnostics" : "Show the errors of Name in Diagnostics", row.ErrorsLinkText);
     }
 
     [Fact]
     public void TheErrorLinkAppearsAndGoesWhenTheCountChangesAndFollowsTheLanguage()
     {
-        Texts.SetLanguage("en");
         IoStatsRowText none = new("4chan", false, "4chan", "0 B/s", "0 B", "0 B", "0 B", "0 B", "0 B", "0", "0");
         StatisticsRow row = new(none);
         List<string?> changed = [];
         row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
-        row.Update(none with { Errors = "2", ErrorCount = 2 });
+        row.Update(none with { Errors = "2", ErrorCount = 2, Failures = Failures("4chan", 2) });
         Assert.True(row.CanOpenDiagnostics);
         Assert.Contains(nameof(StatisticsRow.CanOpenDiagnostics), changed);
         changed.Clear();
-        row.Update(none with { Errors = "3", ErrorCount = 3 });
-        Assert.DoesNotContain(nameof(StatisticsRow.CanOpenDiagnostics), changed); // already true: nothing to announce
+        IoStatsRowText three = none with { Errors = "3", ErrorCount = 3, Failures = Failures("4chan", 3) };
+        row.Update(three);
+        Assert.DoesNotContain(nameof(StatisticsRow.CanOpenDiagnostics), changed);
         Texts.SetLanguage("de");
-        row.Update(none with { Errors = "3", ErrorCount = 3 });
+        row.Update(three);
         Assert.Equal("Fehler von 4chan in der Diagnose zeigen", row.ErrorsLinkText);
         row.Update(none);
         Assert.False(row.CanOpenDiagnostics);
     }
+
+    [Fact]
+    public void TheErrorHistoryUsesTheSampledSessionAndLosesLinksWhenDetailsAreEvicted()
+    {
+        SourceRegistry registry = new(8);
+        using IoStatsHub hub = new(new TransferMeterSource(registry), options: IoStatsOptions.Default with { ErrorHistoryEntries = 2 });
+        SourceCounters chan = registry.For("4chan");
+        SourceCounters booru = registry.For("e926");
+        chan.RecordFailure(TransferFailureKind.Request);
+        chan.RecordFailure(TransferFailureKind.ResponseBody);
+        booru.RecordFailure(TransferFailureKind.HttpStatus, System.Net.HttpStatusCode.ServiceUnavailable);
+
+        IoStatsSnapshot before = hub.Snapshot();
+        Assert.Equal(3, before.Total.Session.Errors);
+        Assert.Equal(2, before.SessionFailures.Count);
+        Assert.False(new StatisticsRow(IoStatsRows.Build(before).Single(row => row.Key == "4chan")).CanOpenDiagnostics);
+        Assert.True(new StatisticsRow(IoStatsRows.Build(before).Single(row => row.Key == "e926")).CanOpenDiagnostics);
+        Assert.False(new StatisticsRow(IoStatsRows.Build(before).Last()).CanOpenDiagnostics);
+
+        Assert.True(hub.Reset());
+        Assert.Empty(hub.Snapshot().SessionFailures);
+        chan.RecordFailure(TransferFailureKind.Request);
+        IoStatsSnapshot after = hub.Snapshot();
+        Assert.Equal(1, after.Total.Session.Errors);
+        Assert.Equal(3, Assert.Single(after.SessionFailures).Number);
+        Assert.True(new StatisticsRow(IoStatsRows.Build(after).Last()).CanOpenDiagnostics);
+    }
+
+    [Fact]
+    public void OnlySourcesWithNoActivityInAnyWindowAreIdle()
+    {
+        IoStatsSnapshot snapshot = new()
+        {
+            Sources =
+            [
+                new("idle", default, default, default, default),
+                new("upload", IoCounts.Zero with { NetUp = 1 }, default, default, default),
+                new("today", default, IoCounts.Zero with { Requests = 1 }, default, default),
+                new("retained", default, default, IoCounts.Zero with { Errors = 1 }, default),
+                new("rate", default, default, default, IoRates.Zero with { DiskRead = 1 })
+            ]
+        };
+        Assert.Equal("idle", Assert.Single(IoStatsRows.Build(snapshot).Where(row => !row.HasActivity)).Key);
+    }
+
+    private static TransferFailure[] Failures(string key, int count) =>
+        Enumerable.Range(1, count).Select(number => new TransferFailure(key, number, default, TransferFailureKind.Request, null)).ToArray();
 
     [Fact]
     public void TheStatisticsPageHasNoActivityLineNoHeaderNoteAndResetSitsInTheHistoryBar()
@@ -228,8 +279,9 @@ public sealed class StatisticsReadabilityTests : IDisposable
         XElement list = Named(page, "StatisticsCompactList");
         XElement expander = Assert.Single(list.Descendants(), e => e.Name.LocalName == "Expander");
         Assert.Contains(expander.Descendants(), e => (string?)e.Attribute("Text") == "{Binding Details}");
-        foreach (string property in new[] { "Name", "Now", "Session", "Errors" })
-            Assert.Contains(expander.Descendants(), e => (string?)e.Attribute("Text") == "{Binding " + property + "}");
+        XElement header = Assert.Single(expander.Elements(), e => e.Name.LocalName == "Expander.Header");
+        foreach (string property in new[] { "Name", "Now", "Session", "ErrorDisplay" })
+            Assert.Contains(header.Descendants(), e => (string?)e.Attribute("Text") == "{Binding " + property + "}");
         Assert.Equal(9, Named(page, "StatisticsGrid").Descendants().Count(e => e.Name.LocalName == "DataGridTemplateColumn"));
         Assert.Equal("Disabled", (string?)Named(page, "StatisticsScroll").Attribute("HorizontalScrollBarVisibility"));
     }
@@ -334,7 +386,10 @@ public sealed class StatisticsReadabilityTests : IDisposable
             Assert.Equal("Center", (string?)Named(page, halfName).Attribute("VerticalAlignment"));
 
         XElement empty = Named(page, "HistoryEmpty");
-        XElement emptySurface = empty.Parent!;
+        XElement emptyState = empty.Parent!;
+        Assert.Equal("WorkspaceEmptyState", emptyState.Name.LocalName);
+        Assert.Equal("clock", (string?)emptyState.Attribute("IconRole"));
+        XElement emptySurface = emptyState.Parent!;
         Assert.Equal("Border", emptySurface.Name.LocalName);
         Assert.Equal("{DynamicResource Workspace.Panel}", (string?)emptySurface.Attribute("Background"));
         Assert.Equal("{DynamicResource Workspace.Shape.Radius.Control}", (string?)emptySurface.Attribute("CornerRadius"));

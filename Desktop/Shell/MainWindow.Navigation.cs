@@ -845,6 +845,7 @@ public partial class MainWindow
         if (page != WorkspacePage.Status)
         {
             _statisticsPage?.Deactivate();
+            _diagnosticsPage?.LeaveStatisticsFailures();
             _performancePage?.Deactivate();
         }
         if (page != WorkspacePage.Settings)

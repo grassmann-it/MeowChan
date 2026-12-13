@@ -128,7 +128,8 @@ public partial class DiagnosticsPage
         (_diagnosticSourceId != null ? 1 : 0)
         + (string.IsNullOrWhiteSpace(this.FindControl<TextBox>("DiagnosticTextFilter")!.Text) ? 0 : 1)
         + (this.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked == true ? 1 : 0)
-        + (this.FindControl<CheckBox>("DiagnosticIncludeWaiting")!.IsChecked == true ? 1 : 0);
+        + (this.FindControl<CheckBox>("DiagnosticIncludeWaiting")!.IsChecked == true ? 1 : 0)
+        + (_statisticsFailures != null ? 1 : 0);
 
     private void ApplyWorkViewPresence(bool viewChanged)
     {

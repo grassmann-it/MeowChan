@@ -68,7 +68,7 @@ public partial class DiagnosticsPage
     {
         ComboBox sources = this.FindControl<ComboBox>("DiagnosticSourceFilter")!;
         DiagnosticSourceChoice[] choices = new[] { new DiagnosticSourceChoice(null, Texts.T("diagnostics.allSources")) }
-            .Concat(_entries.Select(entry => entry.ResourceId?.Source).Where(id => id != null).Cast<string>()
+            .Concat(FilterableEntries.Select(entry => entry.SourceId).Where(id => id != null).Cast<string>()
                 .Concat(_diagnosticSourceId == null ? Array.Empty<string>() : new[] { _diagnosticSourceId })
                 .Distinct(StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal)
                 .Select(id => new DiagnosticSourceChoice(id, id))).ToArray();
@@ -95,16 +95,27 @@ public partial class DiagnosticsPage
         OnDiagnosticFilterStateChanged();
     }
 
-    private void OnClearDiagnosticFilters(object? sender, RoutedEventArgs e)
+    private void OnClearDiagnosticFilters(object? sender, RoutedEventArgs e) => ClearDiagnosticFilters();
+
+    private void ClearDiagnosticFilters()
     {
+        _statisticsFailures = null;
+        LocalizeStatisticsFailures();
+        ResetDiagnosticFilters(null, problemsOnly: false);
+    }
+
+    private void ResetDiagnosticFilters(string? sourceId, bool problemsOnly)
+    {
+        _diagnosticSourceId = sourceId;
+        RefreshDiagnosticSources();
         _refreshingDiagnosticFilters = true;
         try
         {
-            _diagnosticSourceId = null;
             this.FindControl<TextBox>("DiagnosticTextFilter")!.Text = string.Empty;
-            this.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked = false;
+            this.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked = problemsOnly;
             this.FindControl<CheckBox>("DiagnosticIncludeWaiting")!.IsChecked = false;
-            this.FindControl<ComboBox>("DiagnosticSourceFilter")!.SelectedIndex = 0;
+            ComboBox sources = this.FindControl<ComboBox>("DiagnosticSourceFilter")!;
+            sources.SelectedItem = sources.ItemsSource!.Cast<DiagnosticSourceChoice>().First(choice => choice.SourceId == sourceId);
         }
         finally { _refreshingDiagnosticFilters = false; }
         ApplyDiagnosticFilters(); RefreshSelection();
@@ -116,7 +127,7 @@ public partial class DiagnosticsPage
         string? query = this.FindControl<TextBox>("DiagnosticTextFilter")!.Text;
         bool problems = this.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked == true;
         bool includeWaiting = this.FindControl<CheckBox>("DiagnosticIncludeWaiting")!.IsChecked == true;
-        DiagnosticEntry[] matching = _entries.Where(entry =>
+        DiagnosticEntry[] matching = FilterableEntries.Where(entry =>
             DiagnosticRetryScope.Matches(entry, _diagnosticSourceId, query, problems, includeWaiting)
             || (problems && IsStartupErrorEntry(entry) && DiagnosticRetryScope.Matches(entry, _diagnosticSourceId, query, false, includeWaiting))).ToArray();
         DiagnosticEntry[] visible = matching.Where(IsPrimaryDiagnosticEntry).ToArray();
@@ -167,7 +178,7 @@ public partial class DiagnosticsPage
         WorkspaceEmptyState empty = this.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
         empty.IsVisible = _visibleDiagnostics.Count == 0;
         if (!empty.IsVisible) return;
-        bool filtered = _entries.Any(IsPrimaryDiagnosticEntry);
+        bool filtered = FilterableEntries.Any(IsPrimaryDiagnosticEntry);
         empty.Show(Texts.T(filtered ? "diagnostics.noMatch" : "diagnostics.empty"),
             title: Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.diagnostics.title"));
     }
@@ -265,7 +276,8 @@ public partial class DiagnosticsPage
         TextBlock summary = this.FindControl<TextBlock>("DiagnosticFilterSummary")!;
         summary.IsVisible = ActiveDiagnosticFilterCount > 0 || _visibleDiagnostics.Count > 0;
         summary.Text = summary.IsVisible
-            ? Texts.T("diagnostics.filterCount", _visibleDiagnostics.Count, _entries.Count(IsPrimaryDiagnosticEntry), selected.Length)
+            ? (_statisticsFailures != null ? Texts.T("diagnostics.transport.scope") + " · " : string.Empty)
+                + Texts.T("diagnostics.filterCount", _visibleDiagnostics.Count, FilterableEntries.Count(IsPrimaryDiagnosticEntry), selected.Length)
                 + " · " + Texts.Count("diagnostics.retryableTargets", filteredCount)
             : string.Empty;
     }

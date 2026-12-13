@@ -1,8 +1,9 @@
-using System;
+using System.Collections.Generic;
 using System.Linq;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop.Stats;
+using MeowChan.Http;
 
 namespace MeowChan;
 
@@ -25,13 +26,9 @@ public partial class MainWindow
         _statusPage?.AttachStatistics(_statisticsPage); // the statistics segment of the Status page
     }
 
-    // An error count of the statistics table leads to the diagnostics segment: the source's problems (the source filter set,
-    // "Only problems" on), or for the total row every source's. Where the window cannot navigate, nothing changes.
-    private void OnStatisticsDiagnosticsRequested(string? sourceId)
+    private void OnStatisticsDiagnosticsRequested(string? sourceId, IReadOnlyList<TransferFailure> failures)
     {
-        if (!ShowStatus(StatusSegment.Diagnostics, sourceId)) return;
-        _diagnosticsPage?.FilterSource(sourceId); // null clears an earlier source choice
-        _diagnosticsPage?.SetProblemsOnly(true);
+        if (ShowStatus(StatusSegment.Diagnostics)) _diagnosticsPage?.ShowStatisticsFailures(sourceId, failures);
     }
 
     // The display name of a source id for the table; null for ids no provider announces (they show as written).

@@ -48,6 +48,8 @@ internal sealed class TransferMeterSource : IIoCounterSource
     internal TransferMeterSource(SourceRegistry registry)
         => _registry = registry ?? throw new ArgumentNullException(nameof(registry));
 
+    internal TransferFailureHistory Failures => _registry.Failures;
+
     public void Read(List<IoCounterReading> into)
     {
         foreach (KeyValuePair<string, SourceCounters> pair in _registry.SamplingSources)

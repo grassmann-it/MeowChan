@@ -5,7 +5,7 @@ using MeowChan.Desktop.Stats;
 
 namespace MeowChan.DesktopTests;
 
-/// <summary>The nine network and disk statistics settings: defaults, bounds, copies, save and reload at the largest values.</summary>
+/// <summary>The ten network and disk statistics settings: defaults, bounds, copies, save and reload at the largest values.</summary>
 public sealed class IoStatsSettingsTests
 {
     // Property, default, minimum, maximum.
@@ -17,6 +17,7 @@ public sealed class IoStatsSettingsTests
         (nameof(Config.StatsRetentionDays), 30, 1, 365),
         (nameof(Config.StatsPersistIntervalMinutes), 5, 1, 60),
         (nameof(Config.StatsMaxSources), 64, 8, 256),
+        (nameof(Config.StatsErrorHistoryEntries), 256, 1, 4096),
     };
 
     private static readonly string[] Booleans = [nameof(Config.StatsTrayTooltip), nameof(Config.StatsTrayMenu), nameof(Config.StatsPersist)];
@@ -67,9 +68,9 @@ public sealed class IoStatsSettingsTests
     {
         IoStatsOptions options = IoStatsOptions.FromConfig(new Config());
         Assert.Equal(IoStatsOptions.Default, options);
-        Assert.Equal((1000, 120, 5000, true, true, true, 30, 5, 64), (options.SampleIntervalMs, options.HistorySamples,
+        Assert.Equal((1000, 120, 5000, true, true, true, 30, 5, 64, 256), (options.SampleIntervalMs, options.HistorySamples,
             options.BackgroundIntervalMs, options.TrayTooltip, options.TrayMenu, options.Persist, options.RetentionDays,
-            options.PersistIntervalMinutes, options.MaxSources));
+            options.PersistIntervalMinutes, options.MaxSources, options.ErrorHistoryEntries));
     }
 
     [Fact]

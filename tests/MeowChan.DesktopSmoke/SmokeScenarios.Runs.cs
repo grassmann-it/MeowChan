@@ -354,6 +354,10 @@ internal static partial class SmokeScenarios
         {
             Configure = config => { config.WorkspaceMode = "Advanced"; config.StatsSampleIntervalMs = StatisticsChecks.SampleIntervalMs; }
         },
+        ["statistics-source-errors"] = new(SmokeStage.AfterCommandRefresh, StatusSourceCaptures.RunAsync)
+        {
+            Configure = config => { config.WorkspaceMode = "Advanced"; config.StatsSampleIntervalMs = Config.StatsSampleIntervalMsMaximum; }
+        },
         ["status-deep-links"] = new(SmokeStage.AfterCommandRefresh, mainWindow => StatusDeepLinkChecks.RunAsync(mainWindow)),
         ["context-menus-header"] = new(SmokeStage.AfterCommandRefresh, mainWindow => ContextMenusHeaderChecks.RunAsync(mainWindow))
         {
