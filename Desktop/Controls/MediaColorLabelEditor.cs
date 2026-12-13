@@ -201,10 +201,15 @@ internal sealed class MediaColorLabelEditor : Button
         return _dockChoices;
     }
 
-    internal void Configure(Func<bool>? available, bool known, string? color, Func<string?, Task>? write)
+    internal void Configure(Func<bool>? available, bool known, string? color, Func<string?, Task>? write,
+        Func<Task<bool>>? verify = null)
     {
         _available = available;
-        _write = write;
+        _write = write == null || verify == null ? write : async value =>
+        {
+            if (await verify() && available?.Invoke() == true && this.IsAttachedToVisualTree() && IsEffectivelyVisible)
+                await write(value);
+        };
         _color = color;
         _known = known;
         IsVisible = available != null;

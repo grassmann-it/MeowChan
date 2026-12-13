@@ -65,18 +65,26 @@ public sealed class ReaderMediaPanelDecisionTests
                 var verify = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 string target = "position 0 revision 1";
                 int writes = 0;
-                var label = SectionLabels.Create(sidebar, null, () => target == "position 0 revision 1",
-                    _ => verify.Task, _ => { writes++; return Task.CompletedTask; });
+                var label = new MediaColorLabelEditor();
+                label.UseDotOnly();
+                bool verificationStarted = false;
+                label.Configure(() => target == "position 0 revision 1", known: true, color: null,
+                    write: _ => { writes++; return Task.CompletedTask; },
+                    verify: () => { verificationStarted = true; return verify.Task; });
                 sidebar.SetSectionTagTarget(() => target == "position 0 revision 1", "blue");
                 var count = bar.GetVisualDescendants().OfType<TextBlock>().Single(child => child.Name == "SectionPrivacyStageTagCount");
                 var dot = bar.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single(child => child.Name == "SectionPrivacyStageColorLabel");
                 await BooruTestSupport.WaitAsync(() => count.Text == "1" && dot.StrokeThickness == 0, "the first occurrence's indicators");
-                // The gallery still uses the editable swatches. Keep the write guard under test independently of the read-only dock.
+                // The gallery's color menu shares the guarded write with the dot in the Post tab.
                 labelHost.Content = label;
                 ContextGestures.Settle(window);
                 Assert.True(label.IsAttachedToVisualTree());
-                var choice = label.GetVisualDescendants().OfType<ToggleButton>().First();
-                choice.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var menu = Assert.IsType<MenuFlyout>(label.Flyout);
+                menu.ShowAt(label);
+                Assert.True(menu.IsOpen);
+                var choice = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaPanelColorLabelBlue");
+                choice.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.True(verificationStarted);
                 target = "position 1 revision 2";
                 Show("post 42", target);
                 verify.SetResult(true);

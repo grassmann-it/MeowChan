@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -168,17 +169,19 @@ internal sealed partial class GalleryViewer
             long association = AssociationRevision;
             bool Current() => generation == _contextGeneration && association == AssociationRevision
                 && ReferenceEquals(entry, _entry) && PostContextVisible && CanExposeGallerySections && CanRequestFavorite;
-            _postLabel.Configure(Current, _hasPresentedDetails || ReadMediaDetails == null, _labelColor, async color =>
+            _postLabel.Configure(Current, _hasPresentedDetails || ReadMediaDetails == null, _labelColor,
+                color => { LabelSetRequested?.Invoke(entry, color); return Task.CompletedTask; }, VerifyAsync);
+
+            async Task<bool> VerifyAsync()
             {
-                if (!Current()) return;
                 try
                 {
                     await using var stream = await GallerySidebarOriginal.OpenAsync(entry, _sessionCancellation);
-                    if (Current()) LabelSetRequested?.Invoke(entry, color);
+                    return true;
                 }
                 catch (Exception error) when (error is System.IO.IOException or UnauthorizedAccessException
-                    || error is OperationCanceledException && _sessionCancellation.IsCancellationRequested) { }
-            });
+                    || error is OperationCanceledException && _sessionCancellation.IsCancellationRequested) { return false; }
+            }
         }
         RefreshPostDecision();
         return _postDecisionSection!;
