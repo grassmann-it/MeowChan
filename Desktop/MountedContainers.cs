@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using MeowChan.Desktop.Controls;
+using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
 
@@ -18,6 +19,20 @@ internal sealed class MountedContainers(Action<Control> add, Action<Control> rem
     private readonly Stack<Entry> _spare = new();
 
     internal (int Bound, int Spare) Counts => (_bound.Count, _spare.Count);
+    internal (int First, int Last) IndexBounds
+    {
+        get
+        {
+            if (_bound.Count == 0) return (-1, -1);
+            int first = int.MaxValue, last = int.MinValue;
+            foreach (int index in _bound.Keys)
+            {
+                if (index < first) first = index;
+                if (index > last) last = index;
+            }
+            return (first, last);
+        }
+    }
     internal Dictionary<int, Entry>.ValueCollection Values => _bound.Values;
     internal Control? At(int index) => _bound.TryGetValue(index, out Entry entry) ? entry.Control : null;
 
@@ -103,6 +118,103 @@ internal sealed class MountedContainers(Action<Control> add, Action<Control> rem
         foreach (var position in retained) _bound.Add(position.To, position.Entry);
         foreach (var (entry, from, to) in retained)
             if (from != to) owner.ItemContainerGenerator.ItemContainerIndexChanged(entry.Control, from, to);
+    }
+
+    internal void RebindKeepView(MountedListBox owner, IScrollAnchorProvider? anchors, IReadOnlyList<object?> items, int previousCount)
+    {
+        if (_bound.Count == 0 || items.Count == 0)
+        {
+            foreach (var (index, entry) in _bound.ToArray())
+                Recycle(index, entry, owner, anchors, rebind: true);
+            return;
+        }
+
+        int delta = items.Count - previousCount;
+        var current = _bound.OrderBy(pair => pair.Key).ToArray();
+        var claimed = new HashSet<int>();
+        var matched = new List<(Entry Entry, int From, int To, MediaLibraryTileRow OldRow, MediaLibraryTileRow NewRow)>(current.Length);
+        List<(int OldIndex, Entry Entry, MediaLibraryTileRow OldRow, MediaLibraryTileKey Key)>? unresolved = null;
+
+        static bool TryMatchAt(IReadOnlyList<object?> list, int candidate, MediaLibraryTileKey targetKey,
+            HashSet<int> used, out MediaLibraryTileRow matchedRow)
+        {
+            if ((uint)candidate < (uint)list.Count && !used.Contains(candidate)
+                && list[candidate] is MediaLibraryTileRow candidateRow
+                && MediaLibraryTileKey.Of(candidateRow.Tile) == targetKey)
+            {
+                used.Add(candidate);
+                matchedRow = candidateRow;
+                return true;
+            }
+            matchedRow = null!;
+            return false;
+        }
+
+        foreach (var (oldIndex, entry) in current)
+        {
+            if (entry.Control.DataContext is not MediaLibraryTileRow oldRow)
+            {
+                Recycle(oldIndex, entry, owner, anchors, rebind: true);
+                continue;
+            }
+            MediaLibraryTileKey key = MediaLibraryTileKey.Of(oldRow.Tile);
+            if (TryMatchAt(items, oldIndex, key, claimed, out var sameIndexRow))
+            {
+                matched.Add((entry, oldIndex, oldIndex, oldRow, sameIndexRow));
+            }
+            else if (delta != 0 && TryMatchAt(items, oldIndex + delta, key, claimed, out var shiftedRow))
+            {
+                matched.Add((entry, oldIndex, oldIndex + delta, oldRow, shiftedRow));
+            }
+            else
+            {
+                (unresolved ??= new()).Add((oldIndex, entry, oldRow, key));
+            }
+        }
+
+        if (unresolved is { Count: > 0 })
+        {
+            var needed = new Dictionary<MediaLibraryTileKey, Queue<int>>();
+            foreach (var pending in unresolved)
+                if (!needed.ContainsKey(pending.Key))
+                    needed.Add(pending.Key, new Queue<int>());
+            int remaining = needed.Count;
+            for (int i = 0; i < items.Count && remaining > 0; i++)
+            {
+                if (claimed.Contains(i) || items[i] is not MediaLibraryTileRow candidate) continue;
+                MediaLibraryTileKey candidateKey = MediaLibraryTileKey.Of(candidate.Tile);
+                if (needed.TryGetValue(candidateKey, out Queue<int>? positions))
+                {
+                    positions.Enqueue(i);
+                    if (positions.Count == 1) remaining--;
+                }
+            }
+            foreach (var (oldIndex, entry, oldRow, key) in unresolved)
+            {
+                if (needed.TryGetValue(key, out Queue<int>? positions) && positions.TryDequeue(out int nextIndex)
+                    && claimed.Add(nextIndex) && items[nextIndex] is MediaLibraryTileRow nextRow)
+                {
+                    matched.Add((entry, oldIndex, nextIndex, oldRow, nextRow));
+                }
+                else
+                {
+                    Recycle(oldIndex, entry, owner, anchors, rebind: true);
+                }
+            }
+        }
+
+        _bound.Clear();
+        foreach (var item in matched)
+        {
+            _bound.Add(item.To, item.Entry);
+            if (item.Entry.Control is ListBoxItem listItem)
+                listItem.ClearValue(ListBoxItem.IsSelectedProperty);
+            if (!ReferenceEquals(item.OldRow, item.NewRow))
+                RecycledListContent.RebindInPlace(item.Entry.Control, item.NewRow);
+        }
+        foreach (var item in matched)
+            if (item.From != item.To)
+                owner.ItemContainerGenerator.ItemContainerIndexChanged(item.Entry.Control, item.From, item.To);
     }
 
     internal void Reset(MountedListBox owner, IScrollAnchorProvider? anchors, int reserve)

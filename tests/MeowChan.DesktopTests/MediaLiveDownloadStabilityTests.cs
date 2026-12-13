@@ -1,0 +1,400 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using MeowChan.Archive;
+using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
+using MeowChan.Gallery;
+using MeowChan.Persistence;
+using MeowChan.Tags;
+
+namespace MeowChan.DesktopTests;
+
+[Collection("Avalonia global state")]
+public sealed class MediaLiveDownloadStabilityTests
+{
+    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(20);
+
+    [Fact]
+    public void FilteredGridKeepsMountedTilesAndPositionsWithoutPartialStagingOrMatchesFlickerOnLiveDownloads() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+            string profile = Path.Combine(root, "profile");
+            string downloads = Path.Combine(root, "downloads");
+            Directory.CreateDirectory(profile);
+            Directory.CreateDirectory(downloads);
+
+            ResourceId activeThread = ArchiveCleanupFixtures.Id("100");
+            List<(string Name, byte Seed)> threadFiles = Enumerable.Range(1, 32)
+                .Select(i => ($"cat-{i:D2}.bmp", (byte)i))
+                .ToList();
+            await CaptureThreadAsync(profile, downloads, activeThread, threadFiles);
+
+            using CancellationTokenSource lifetime = new(Deadline);
+            ArchiveIndexSession index = CreateIndex(profile, downloads, lifetime.Token);
+            await index.RefreshAsync().WaitAsync(Deadline);
+
+            MediaPage page = new(token => ArchiveReader.OpenAsync(profile, token), profileDirectory: profile)
+            {
+                ArchiveIndex = index,
+                IsAvailable = true
+            };
+            Window window = new()
+            {
+                Width = 1280, Height = 820, Content = page, ShowInTaskbar = false,
+                Classes = { MotionPolicy.OffClass }
+            };
+
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await page.ActivateAsync().WaitAsync(Deadline);
+                await page.PresentTask.WaitAsync(Deadline);
+                ContextGestures.Settle(window);
+
+                // Apply an active filter ("cat-") as in Promo-Probe P3.
+                page.NameFilter.Text = "cat-";
+                page.NameFilter.FlushQuery();
+                await page.PresentTask.WaitAsync(Deadline);
+                ContextGestures.Settle(window);
+
+                Assert.Equal(32, page.ShownEntries.Count);
+                page.Grid.SelectedIndex = 5;
+                ContextGestures.Settle(window);
+
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return VisibleTileContainers(page.Grid).Count >= 16
+                        && VisibleTileViews(page.Grid).All(tile => tile.HasThumbnail);
+                }, "initial filtered viewport thumbnails");
+
+                List<ListBoxItem> initialVisible = VisibleTileContainers(page.Grid);
+                int baselineVisibleCount = initialVisible.Count;
+                Assert.True(baselineVisibleCount >= 16, $"Expected full viewport >= 16 tiles, got {baselineVisibleCount}.");
+
+                Dictionary<MediaLibraryTileKey, (ListBoxItem Container, Point Position)> beforeByKey = initialVisible
+                    .ToDictionary(
+                        item => MediaLibraryTileKey.Of(((MediaLibraryTileRow)item.DataContext!).Tile),
+                        item => (item, item.TranslatePoint(default, page.Grid)!.Value));
+                MediaLibraryTileKey selectedKey = MediaLibraryTileKey.Of(page.Tiles[5]);
+                double selectedTopBefore = beforeByKey[selectedKey].Position.Y;
+
+                TextBlock matchesScope = Find<TextBlock>(page, "MediaMatchesScope");
+                string updatingMatchesText = Texts.T("media.matches.updating");
+                int minObservedVisibleTiles = int.MaxValue;
+                bool sawUpdatingMatchesFlicker = false;
+                void ObserveLayout(object? sender, EventArgs e)
+                {
+                    int currentVisible = VisibleTileContainers(page.Grid).Count;
+                    if (currentVisible < minObservedVisibleTiles)
+                        minObservedVisibleTiles = currentVisible;
+                    if (matchesScope.Text == updatingMatchesText)
+                        sawUpdatingMatchesFlicker = true;
+                }
+
+                page.Grid.LayoutUpdated += ObserveLayout;
+                try
+                {
+                    // 1. Live download of a non-matching file into the same active thread (increments ThreadRevision).
+                    threadFiles.Add(("dog-extra-1.bmp", 101));
+                    await CaptureThreadAsync(profile, downloads, activeThread, threadFiles);
+                    index.MarkDirty([activeThread]);
+                    await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
+                    page.ArchiveIndexChanged(index.Current, visible: true);
+                    await page.BuildTask.WaitAsync(Deadline);
+                    await page.PresentTask.WaitAsync(Deadline);
+                    ContextGestures.Settle(window);
+
+                    Assert.Equal(32, page.ShownEntries.Count);
+                    Assert.True(minObservedVisibleTiles >= baselineVisibleCount,
+                        $"Visible tile count flickered down to {minObservedVisibleTiles} (baseline {baselineVisibleCount}).");
+                    Assert.False(sawUpdatingMatchesFlicker);
+
+                    foreach (ListBoxItem item in VisibleTileContainers(page.Grid))
+                    {
+                        MediaLibraryTileKey key = MediaLibraryTileKey.Of(((MediaLibraryTileRow)item.DataContext!).Tile);
+                        Assert.True(beforeByKey.TryGetValue(key, out var prior));
+                        Assert.Same(prior.Container, item);
+                        Point now = item.TranslatePoint(default, page.Grid)!.Value;
+                        Assert.InRange(Math.Abs(now.X - prior.Position.X), 0, 0.5);
+                        Assert.InRange(Math.Abs(now.Y - prior.Position.Y), 0, 0.5);
+                        MediaLibraryTileView view = Assert.IsType<MediaLibraryTileView>(item.Content);
+                        Assert.True(view.HasThumbnail);
+                        Assert.True(view.KeptThumbnailRebinds >= 1);
+                    }
+
+                    // 2. Live downloads of new matching files into the active thread: inserted incrementally without dropping containers.
+                    threadFiles.Add(("cat-33.bmp", 102));
+                    await CaptureThreadAsync(profile, downloads, activeThread, threadFiles);
+                    index.MarkDirty([activeThread]);
+                    await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
+                    page.ArchiveIndexChanged(index.Current, visible: true);
+                    await page.BuildTask.WaitAsync(Deadline);
+                    await page.PresentTask.WaitAsync(Deadline);
+                    ContextGestures.Settle(window);
+
+                    threadFiles.Add(("cat-34.bmp", 103));
+                    await CaptureThreadAsync(profile, downloads, activeThread, threadFiles);
+                    index.MarkDirty([activeThread]);
+                    await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
+                    page.ArchiveIndexChanged(index.Current, visible: true);
+                    await page.BuildTask.WaitAsync(Deadline);
+                    await page.PresentTask.WaitAsync(Deadline);
+                    ContextGestures.Settle(window);
+
+                    Assert.Equal(34, page.ShownEntries.Count);
+                    Assert.True(minObservedVisibleTiles >= baselineVisibleCount,
+                        $"Visible tile count dropped to {minObservedVisibleTiles} during incremental inserts (baseline {baselineVisibleCount}).");
+                    Assert.False(sawUpdatingMatchesFlicker);
+
+                    // Surviving visible tiles kept their exact mounted ListBoxItem instances and kept the selected anchor stable.
+                    List<ListBoxItem> afterVisible = VisibleTileContainers(page.Grid);
+                    int preservedContainers = 0;
+                    foreach (ListBoxItem item in afterVisible)
+                    {
+                        MediaLibraryTileKey key = MediaLibraryTileKey.Of(((MediaLibraryTileRow)item.DataContext!).Tile);
+                        if (beforeByKey.TryGetValue(key, out var prior))
+                        {
+                            Assert.Same(prior.Container, item);
+                            preservedContainers++;
+                        }
+                    }
+                    Assert.True(preservedContainers >= baselineVisibleCount - 4,
+                        $"Expected surviving visible containers to stay mounted in place, preserved {preservedContainers} of {baselineVisibleCount}.");
+
+                    ListBoxItem anchoredAfter = afterVisible.Single(item =>
+                        MediaLibraryTileKey.Of(((MediaLibraryTileRow)item.DataContext!).Tile) == selectedKey);
+                    double selectedTopAfter = anchoredAfter.TranslatePoint(default, page.Grid)!.Value.Y;
+                    Assert.InRange(Math.Abs(selectedTopAfter - selectedTopBefore), 0, 1.0);
+                }
+                finally
+                {
+                    page.Grid.LayoutUpdated -= ObserveLayout;
+                }
+            }
+            finally
+            {
+                page.EndLifetime();
+                window.Close();
+                lifetime.Cancel();
+                try { await index.DrainAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (OperationCanceledException) { }
+            }
+        });
+
+    [Fact]
+    public void SidebarAutomaticSectionsStayStableAcrossLiveThreadUpdatesAndReactOnlyToMediumChange() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory temp = new();
+            string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+            string profile = Path.Combine(root, "profile");
+            string downloads = Path.Combine(root, "downloads");
+            Directory.CreateDirectory(profile);
+            Directory.CreateDirectory(downloads);
+
+            ResourceId activeThread = ArchiveCleanupFixtures.Id("200");
+            List<(string Name, byte Seed)> threadFiles =
+            [
+                ("cat-first.bmp", 11),
+                ("cat-second.bmp", 22)
+            ];
+            await CaptureThreadAsync(profile, downloads, activeThread, threadFiles, postHtml: "Opening cat general post text");
+
+            using CancellationTokenSource lifetime = new(Deadline);
+            ArchiveIndexSession index = CreateIndex(profile, downloads, lifetime.Token);
+            await index.RefreshAsync().WaitAsync(Deadline);
+
+            PrivateTagStoreSnapshot tags;
+            using (ProfileLease lease = ProfileLease.Acquire(profile))
+                tags = new PrivateTagStore(profile, lease).ReadSnapshot();
+
+            MediaPage page = new(token => ArchiveReader.OpenAsync(profile, token), profileDirectory: profile)
+            {
+                ArchiveIndex = index,
+                IsAvailable = true,
+                ReadUserData = () => new MediaLibraryUserData(tags, [], []),
+                OpenGallery = (_, _) => Task.CompletedTask,
+                ShowInThread = _ => Task.CompletedTask,
+                ReadPanelPost = (_, _) => { }
+            };
+            page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 420 }, save: false);
+            page.RestorePanelSections(new MediaSectionPreferences { InfoVisible = true, AutoExpand = true });
+
+            Window window = new()
+            {
+                Width = 1440, Height = 960, Content = page, ShowInTaskbar = false,
+                Classes = { MotionPolicy.OffClass }
+            };
+
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                await page.ActivateAsync().WaitAsync(Deadline);
+                await page.PresentTask.WaitAsync(Deadline);
+                ContextGestures.Settle(window);
+
+                page.Grid.SelectedIndex = 0;
+                ContextGestures.Settle(window);
+
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return page.Panel is { CanExposeStageSections: true, IsReadingMetadata: false }
+                        && page.PostDock is { HasPost: true, IsExpanded: true } dock
+                        && dock.Read.IsEffectivelyVisible && dock.Read.IsEffectivelyEnabled;
+                }, "initial automatic sidebar sections and Read in thread button");
+                ContextGestures.Settle(window);
+
+                MediaStagePostSection postDock = Assert.IsType<MediaStagePostSection>(page.PostDock);
+                MediaStageLayout stage = Assert.IsType<MediaStageLayout>(postDock.Child);
+                Dictionary<MediaInfoSectionKind, bool> initialStates = stage.Sections.Sections
+                    .ToDictionary(section => section.Kind, section => section.Expanded);
+                Assert.True(initialStates[MediaInfoSectionKind.Post]);
+                Assert.True(initialStates[MediaInfoSectionKind.File]);
+
+                Point readOriginBefore = postDock.Read.TranslatePoint(default, page)!.Value;
+                int sectionFlips = 0;
+                int readDisabledFrames = 0;
+                double maxReadShiftY = 0;
+                void ObserveSidebarLayout(object? sender, EventArgs e)
+                {
+                    foreach (MediaInfoSection section in stage.Sections.Sections)
+                        if (initialStates.TryGetValue(section.Kind, out bool expected) && section.Expanded != expected)
+                            sectionFlips++;
+                    if (!postDock.IsExpanded || !postDock.Read.IsEffectivelyVisible || !postDock.Read.IsEffectivelyEnabled)
+                        readDisabledFrames++;
+                    else if (postDock.Read.TranslatePoint(default, page) is { } origin)
+                        maxReadShiftY = Math.Max(maxReadShiftY, Math.Abs(origin.Y - readOriginBefore.Y));
+                }
+
+                page.LayoutUpdated += ObserveSidebarLayout;
+                try
+                {
+                    // Two consecutive live file arrivals in the SAME thread (incrementing ThreadRevision on the selected medium's thread).
+                    threadFiles.Add(("cat-third.bmp", 33));
+                    await CaptureThreadAsync(profile, downloads, activeThread, threadFiles, postHtml: "Opening cat general post text");
+                    index.MarkDirty([activeThread]);
+                    await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
+                    page.ArchiveIndexChanged(index.Current, visible: true);
+                    await page.BuildTask.WaitAsync(Deadline);
+                    await page.PresentTask.WaitAsync(Deadline);
+                    ContextGestures.Settle(window);
+
+                    threadFiles.Add(("cat-fourth.bmp", 44));
+                    await CaptureThreadAsync(profile, downloads, activeThread, threadFiles, postHtml: "Opening cat general post text");
+                    index.MarkDirty([activeThread]);
+                    await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
+                    page.ArchiveIndexChanged(index.Current, visible: true);
+                    await page.BuildTask.WaitAsync(Deadline);
+                    await page.PresentTask.WaitAsync(Deadline);
+                    ContextGestures.Settle(window);
+
+                    Assert.Equal(0, sectionFlips);
+                    Assert.Equal(0, readDisabledFrames);
+                    Assert.InRange(maxReadShiftY, 0, 1.0);
+                }
+                finally
+                {
+                    page.LayoutUpdated -= ObserveSidebarLayout;
+                }
+
+                // Selecting a genuinely different medium updates the sidebar target cleanly.
+                string previousMediumName = page.PanelRow!.Entry.Name!;
+                page.Grid.SelectedIndex = 0;
+                ContextGestures.Settle(window);
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return page.PanelRow?.Entry.Name != previousMediumName
+                        && page.Panel is { CanExposeStageSections: true, IsReadingMetadata: false };
+                }, "sidebar switch on actual medium change");
+            }
+            finally
+            {
+                page.EndLifetime();
+                window.Close();
+                lifetime.Cancel();
+                try { await index.DrainAsync().WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (OperationCanceledException) { }
+            }
+        });
+
+    private static List<ListBoxItem> VisibleTileContainers(ListBox grid) =>
+        grid.GetRealizedContainers()
+            .OfType<ListBoxItem>()
+            .Where(item => item.IsEffectivelyVisible
+                && item.DataContext is MediaLibraryTileRow
+                && item.Bounds.Height > 0
+                && item.TranslatePoint(default, grid) is { } pt
+                && pt.Y + item.Bounds.Height > 0
+                && pt.Y < grid.Bounds.Height)
+            .ToList();
+
+    private static IEnumerable<MediaLibraryTileView> VisibleTileViews(ListBox grid) =>
+        VisibleTileContainers(grid).Select(item => item.Content).OfType<MediaLibraryTileView>();
+
+    private static ArchiveIndexSession CreateIndex(string profile, string mediaRoot, CancellationToken lifetime) =>
+        new(profile, token => ArchiveReader.OpenAsync(profile, token), () => mediaRoot,
+            () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
+                MediaLibraryIndexCache.DefaultThreadLimit), lifetime);
+
+    private static async Task CaptureThreadAsync(string profile, string downloads, ResourceId thread,
+        IReadOnlyList<(string Name, byte Seed)> files, string? postHtml = null)
+    {
+        string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
+        ArchiveCleanupFixtures.Asset[] assets = files.Select((item, idx) =>
+            new ArchiveCleanupFixtures.Asset("media-" + idx, "original", item.Name, item.Name, CreateBmp(item.Seed))).ToArray();
+        await ArchiveCleanupFixtures.AssetsAsync(directory, assets);
+
+        List<CapturedPost> posts = new(files.Count);
+        for (int i = 0; i < files.Count; i++)
+        {
+            string fileName = files[i].Name;
+            string path = Path.Combine(directory, fileName);
+            string postId = (1000 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            posts.Add(new CapturedPost(postId, i + 1,
+                postHtml != null ? PostFieldPresence.Attachments | PostFieldPresence.Html : PostFieldPresence.Attachments,
+                Html: postHtml,
+                Attachments:
+                [
+                    new(0, "media-" + i, Url: "https://offline.invalid/" + fileName,
+                        OriginalFileName: fileName, PlannedPath: path, ExpectedSize: 58)
+                ]));
+        }
+
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
+        await catalog.CaptureAsync(new(thread, "https://offline.invalid/" + thread.Thread,
+            "Cat General", ThreadSourceState.Active, DateTimeOffset.UnixEpoch.AddMinutes(files.Count), directory, posts));
+    }
+
+    private static byte[] CreateBmp(byte seed)
+    {
+        byte[] bmp = Convert.FromHexString(
+            "424D3A00000000000000360000002800000001000000010000000100180000000000040000000000000000000000000000000000000000000000");
+        bmp[54] = seed;
+        return bmp;
+    }
+
+    private static T Find<T>(Control parent, string id) where T : Control =>
+        Assert.Single(parent.GetVisualDescendants().OfType<T>(),
+            control => control.Name == id || AutomationProperties.GetAutomationId(control) == id);
+}

@@ -4808,6 +4808,8 @@
     "media.empty": "Aún no hay medios guardados.",
     "media.notReady": "Los medios se pueden mostrar cuando la sesión esté lista.",
     "archive.index.updating": "Actualizando el índice del archivo y los medios…",
+    "archive.index.updatingShort": "Actualizando el índice…",
+    "archive.index.updatingPercent": "Actualizando el índice · {0} %",
     "media.cache.loading": "Cargando el índice guardado del archivo y los medios…",
     "media.cache.nearLimit": "El índice de medios guardado ocupa {0} de su límite de {1} («{2}» en {3}).",
     "media.cache.overLimit": "El índice de medios supera el límite de escritura de {0}. Si ya había un índice guardado, seguirá disponible. Aumente «{1}» en {2}.",

@@ -84,6 +84,12 @@ public sealed partial class MediaPage : UserControl
     {
         Name = "MediaIndexState", Classes = { "workspace-empty-icon-state" }, IconRole = "clock", IsVisible = false
     };
+    private readonly ProgressBar _indexProgressBar = new()
+    {
+        Name = "MediaIndexProgressBar", Height = 2, MinHeight = 0,
+        HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Top,
+        IsHitTestVisible = false, IsVisible = false
+    };
     private readonly StackPanel _headerBody = new() { Spacing = 8 };
     private readonly StackPanel _secondToolbar = new()
     {
@@ -95,9 +101,12 @@ public sealed partial class MediaPage : UserControl
     private IReadOnlyList<MediaLibraryEntry> _shown = Array.Empty<MediaLibraryEntry>();
     private IReadOnlyList<MediaLibraryTile> _tiles = Array.Empty<MediaLibraryTile>();
     private MediaLibraryProgress? _progress;
+    private volatile MediaLibraryProgress? _archiveProgress;
+    private int _archiveProgressPosted;
     private CancellationTokenSource? _building;
     private bool _validatingIndex;
     private bool IndexActionsBlocked => _archiveCachePreview || _shownArchiveCachePreview || (_building != null && !_validatingIndex);
+    internal bool IsIndexBlockingActions => IndexActionsBlocked;
     // The saved index is read once per page, off the UI thread; while it loads the status says so.
     private bool _cacheTried;
     private bool _loadingCache;
@@ -172,7 +181,18 @@ public sealed partial class MediaPage : UserControl
     internal ContextMenu? MediaMenu => _mediaMenuPresenter.Menu;
     internal MediaMenuSession? MediaMenuSession => _mediaMenuPresenter.Session;
     internal Task BuildTask { get; private set; } = Task.CompletedTask;
-    internal ArchiveIndexSession? ArchiveIndex { get; init; }
+    private ArchiveIndexSession? _archiveIndex;
+    internal ArchiveIndexSession? ArchiveIndex
+    {
+        get => _archiveIndex;
+        init
+        {
+            if (_archiveIndex != null) _archiveIndex.ProgressChanged -= OnArchiveIndexProgressChanged;
+            _archiveIndex = value;
+            _archiveProgress = value?.Progress;
+            if (value != null && !_lifetime.IsCancellationRequested) value.ProgressChanged += OnArchiveIndexProgressChanged;
+        }
+    }
     private WeakReference<MediaLibrarySnapshot>? _archiveIndexShown;
     private bool _archiveCachePreview;
     private bool _shownArchiveCachePreview;
@@ -320,7 +340,8 @@ public sealed partial class MediaPage : UserControl
         AutomationProperties.SetHeadingLevel(_mediaAccessibleHeading, 1);
         _retryIndex.Click += (_, _) => BuildTask = BuildAsync(force: true);
         CommandBindings.EnsureIconBeforeText(_retryIndex, "refresh-cw");
-        body.Children.Add(_grid); body.Children.Add(_emptyState); body.Children.Add(_indexState);
+        AutomationProperties.SetAutomationId(_indexProgressBar, _indexProgressBar.Name);
+        body.Children.Add(_grid); body.Children.Add(_emptyState); body.Children.Add(_indexState); body.Children.Add(_indexProgressBar);
         InstallFocus(body); // M4: the rows the focus mode hides are grouped, its row takes their place (MediaPage.Focus.cs)
         Border surface = new() { Name = "MediaGridSurface", Child = body, [!MarginProperty] = new DynamicResourceExtension("Workspace.Inset.WorkArea"), Classes = { "workspace-section-flush", "workspace-pane" } };
         Control bodyRow = WrapWithTagSidebar(surface); // MP4: the tag list of the Booru mode left of the grid (MediaPage.BooruMode.cs)
@@ -495,12 +516,35 @@ public sealed partial class MediaPage : UserControl
         else if (visible) UpdateStatusText();
     }
 
+    private bool CanValidateInBackground(bool force, bool refresh) =>
+        (refresh || ArchiveIndex != null || !force) && _snapshot != null && !_archiveCachePreview;
+
+    private MediaLibraryProgress? EffectiveProgress => _progress ?? _archiveProgress;
+
+    internal static int FormatProgressPercent(MediaLibraryProgress progress) =>
+        progress.ThreadsTotal <= 0 ? 0
+            : Math.Clamp((int)Math.Round(100.0 * Math.Min(progress.ThreadsDone, progress.ThreadsTotal) / progress.ThreadsTotal), 0, 100);
+
+    private void OnArchiveIndexProgressChanged(MediaLibraryProgress? progress)
+    {
+        _archiveProgress = progress;
+        if (_lifetime.IsCancellationRequested || Interlocked.Exchange(ref _archiveProgressPosted, 1) != 0) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            Interlocked.Exchange(ref _archiveProgressPosted, 0);
+            if (_lifetime.IsCancellationRequested || _deferSetupPending) return;
+            UpdateStatusText();
+            if (_indexState.IsVisible) UpdateIndexStateText();
+        }, DispatcherPriority.Background);
+    }
+
     internal void ShowEarlyArchiveTiles(MediaLibrarySnapshot first, bool fromCache = false)
     {
         using var phase = PerformanceDiagnostics.Measure("media.page.dataCallback.firstTiles");
         if (_building == null || _snapshot != null || _lifetime.IsCancellationRequested) return;
         SetSnapshot(first, providerEntries: 0);
         _archiveCachePreview = fromCache;
+        if (!fromCache) _validatingIndex = CanValidateInBackground(force: false, refresh: false);
         Present(keepView: true, background: false);
     }
 
@@ -511,25 +555,40 @@ public sealed partial class MediaPage : UserControl
         _building?.Cancel();
         CancellationTokenSource building = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
         _building = building;
-        _validatingIndex = (refresh || ArchiveIndex != null) && _snapshot?.Complete == true;
-        _loadingCache = false;
+        ArchiveIndexSession? archive = ArchiveIndex;
+        if (!force && _snapshot == null && archive?.Current is { } warmCurrent && _manifests.HasNoReservationsWithoutIo)
+        {
+            SetSnapshot(warmCurrent);
+            _archiveIndexShown = new(warmCurrent);
+            _cacheWrite = archive.CacheWrite;
+            _validatingIndex = CanValidateInBackground(force, refresh);
+            Present(keepView: true, background: warmCurrent.Entries.Count >= BackgroundPresentEntries);
+        }
+        _validatingIndex = CanValidateInBackground(force, refresh);
+        _loadingCache = (archive != null && (_snapshot == null || _archiveCachePreview))
+            || (!force && _snapshot == null && _cacheFile != null && !_cacheTried);
         _failed = false;
         _manifests.Invalidate(); // Files may have changed: earlier manifest views must prove their file identity again.
-        Progress<MediaLibraryProgress> posted = new(value => { if (ReferenceEquals(_building, building)) { _progress = value; UpdateStatusText(); } });
+        Progress<MediaLibraryProgress> posted = new(value =>
+        {
+            if (!ReferenceEquals(_building, building)) return;
+            _progress = value;
+            UpdateStatusText();
+            if (_indexState.IsVisible) UpdateIndexStateText();
+        });
         // The build reports once per thread; the status line needs at most a few updates per second (and the last one).
         ThrottledProgress<MediaLibraryProgress> progress = new(posted, ProgressInterval, value => value.ThreadsDone >= value.ThreadsTotal);
         UpdateStatus();
         try
         {
             MediaLibrarySnapshot? loaded = null;
-            ArchiveIndexSession? archive = ArchiveIndex;
             if (archive != null && (_snapshot == null || _archiveCachePreview))
             {
                 _loadingCache = true;
                 UpdateStatusText();
                 try
                 {
-                    if (!force && _snapshot == null && CanShowCachedPreview())
+                    if (!force && _snapshot == null && archive.Current == null && CanShowCachedPreview())
                     {
                         var (preview, display) = await Task.Run(async () =>
                         {
@@ -570,7 +629,7 @@ public sealed partial class MediaPage : UserControl
                 Present(boundaryChanged: true);
             }
             if (archive?.FirstTiles is { } first) ShowEarlyArchiveTiles(first);
-            if (archive != null && _snapshot is { Complete: false })
+            if (archive != null && (_archiveCachePreview || ReferenceEquals(_snapshot, archive.FirstTiles)))
                 await PresentTask.WaitAsync(building.Token);
             if (loaded != null && (_snapshot == null || _archiveCachePreview))
             {
@@ -579,20 +638,20 @@ public sealed partial class MediaPage : UserControl
                     MediaLibrarySnapshot display = await _manifests.ForCachedDisplayAsync(loaded, building.Token).ConfigureAwait(false);
                     return (display, CountProviderEntries(display));
                 }, building.Token);
-                bool canValidateInBackground = (refresh || archive != null) && visible.Complete;
                 bool replacesPreview = _archiveCachePreview;
                 using (PerformanceDiagnostics.Measure("media.page.dataCallback.cached"))
                 {
                     if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
                     SetSnapshot(visible, providerEntries);
+                    bool canValidateInBackground = CanValidateInBackground(force, refresh);
                     _validatingIndex = canValidateInBackground && !replacesPreview;
-                    Present(keepView: true, background: archive != null);
+                    Present(keepView: true, background: archive != null && visible.Entries.Count >= BackgroundPresentEntries);
                 }
                 if (replacesPreview)
                 {
                     await PresentTask.WaitAsync(building.Token);
                     if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return;
-                    _validatingIndex = canValidateInBackground;
+                    _validatingIndex = CanValidateInBackground(force, refresh);
                     UpdateStatus();
                 }
             }
@@ -698,6 +757,7 @@ public sealed partial class MediaPage : UserControl
                 using var callback = PerformanceDiagnostics.Measure("media.page.dataCallback.firstTiles");
                 if (!ReferenceEquals(_building, building) || building.IsCancellationRequested) return Task.CompletedTask;
                 SetSnapshot(first, providerEntries: 0);
+                _validatingIndex = CanValidateInBackground(force, refresh);
                 Present(keepView: true, background: false);
                 return PresentTask;
             }, DispatcherPriority.Background, building.Token);
@@ -1248,13 +1308,23 @@ public sealed partial class MediaPage : UserControl
         _unfiltered = result.Unfiltered;
         _breakdownCounts = result.Breakdown;
         _breakdownText = input.SearchText ?? string.Empty;
-        if (keep != null) HandOverThumbnails();
+        MediaTilePanel? keepViewPanel = keep != null && _grid.IsEffectivelyVisible ? TilePanel() : null;
+        int previousRowCount = (_grid.ItemsSource as IReadOnlyCollection<MediaLibraryTileRow>)?.Count ?? 0;
+        if (keep != null && keepViewPanel == null) HandOverThumbnails();
         _restoring = true;
         try
         {
             using var bindPhase = PerformanceDiagnostics.Measure("media.present.bind", revision: revision);
-            using (PerformanceDiagnostics.Measure("media.grid.itemsSource", revision: revision))
-                _grid.ItemsSource = result.Rows;
+            keepViewPanel?.BeginKeepViewSwap(previousRowCount);
+            try
+            {
+                using (PerformanceDiagnostics.Measure("media.grid.itemsSource", revision: revision))
+                    _grid.ItemsSource = result.Rows;
+            }
+            finally
+            {
+                keepViewPanel?.EndKeepViewSwap();
+            }
             if (allRequested) _grid.Selection.SelectAll();
             else SelectIndexes(restored);
             if (keep != null)
@@ -1281,8 +1351,9 @@ public sealed partial class MediaPage : UserControl
         // With no results the grid owns the empty state and the reset action. Keep the dock preference for when results return.
         if (_panelHasItems != ShowPanelEmptyState) ApplyLayoutPlan();
         SyncPanelToRows(keepReply: input.KeepView);
-        // The data refresh replaced the tile containers. Keep the keyboard in the grid if it owned focus.
-        if (focusedTile is { } key) QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
+        // If a recycled container lost keyboard focus, restore focus to the matching or visible tile.
+        if (focusedTile is { } key && CaptureTileFocus() != key)
+            QueueVisibleTileFocus(key, NavigationMethod.Unspecified);
     }
 
     private bool AlreadyAtKeptTop(ViewKeep keep) =>
@@ -1323,7 +1394,9 @@ public sealed partial class MediaPage : UserControl
         _empty.Text = boundaryEmpty ? MediaLibraryCatalog.ContentBoundaryCount(_boundaryHidden)
             : Texts.T(namedSearch ? "emptyState.downloads.searchDescription" : _filterActive ? "media.filter.noMatch" : "media.empty");
         // A refused filter explains itself above the grid; the grid stays empty.
-        bool showEmpty = _snapshot != null && _shown.Count == 0 && !_managedMatches.IsVisible && _building == null && !_filterFailed && !_presentPending;
+        bool showEmpty = _snapshot != null && _shown.Count == 0 && !_managedMatches.IsVisible
+            && (_building == null || (!IndexActionsBlocked && _filterActive))
+            && !_filterFailed && !_presentPending;
         _emptyState.Title = !showEmpty ? null
             : boundaryEmpty ? Texts.T("media.title")
             : namedSearch ? Texts.T("emptyState.media.noQueryMatches", name)
@@ -1339,8 +1412,7 @@ public sealed partial class MediaPage : UserControl
         {
             _indexState.IsError = firstIndexFailed;
             _retryIndex.Content = Texts.T("media.refresh");
-            _indexState.Show(Texts.T(firstIndexFailed ? "media.failed" : _loadingCache ? "media.cache.loading"
-                : _building != null ? "archive.index.updating" : "media.notReady"), firstIndexFailed ? _retryIndex : null);
+            UpdateIndexStateText(firstIndexFailed);
         }
         // An empty library points to Downloads and Archive; a filter that matches nothing offers to reset it (C3).
         _emptyActions.IsVisible = showEmpty;
@@ -1397,17 +1469,72 @@ public sealed partial class MediaPage : UserControl
         if (_snapshot == null && _building == null && !_failed && !_available) parts.Add(Texts.T("media.notReady"));
         if (CacheLimitNote() is { } note) parts.Add(note);
         _status.Text = string.Join(" · ", parts);
+        MediaLibraryProgress? activeProgress = EffectiveProgress;
         string? progressTip = _loadingCache ? Texts.T("media.cache.loading")
-            : _progress is { ThreadsTotal: > 0 } progress
+            : activeProgress is { ThreadsTotal: > 0 } progress
                 ? Texts.Count("media.indexing", progress.ThreadsTotal, progress.ThreadsDone, progress.ThreadsTotal)
                 : _building != null ? Texts.T("archive.index.updating") : null;
         if (progressTip != null) parts.Add(progressTip);
         ToolTip.SetTip(_status, parts.Count == 0 ? null : string.Join(" · ", parts));
         string refreshTip = Texts.T("media.refresh");
         ToolTip.SetTip(_refresh, progressTip == null ? refreshTip : refreshTip + "\n" + progressTip);
+        UpdateSubtleIndexProgress(activeProgress);
         UpdateMediaHeaderContext();
         UpdateStatusAttention(); // MP5: a status line the layout left out still shows what is not a count
         RefreshFocusRow();
+    }
+
+    private void UpdateIndexStateText(bool? firstIndexFailedOverride = null)
+    {
+        bool firstIndexFailed = firstIndexFailedOverride ?? (_shown.Count == 0 && _failed);
+        string message = firstIndexFailed ? Texts.T("media.failed")
+            : _loadingCache ? Texts.T("media.cache.loading")
+            : EffectiveProgress is { ThreadsTotal: > 0 } progress
+                ? Texts.T("archive.index.updatingPercent", FormatProgressPercent(progress).ToString(Texts.Culture))
+            : _building != null ? Texts.T("archive.index.updating")
+            : Texts.T("media.notReady");
+        _indexState.Show(message, firstIndexFailed ? _retryIndex : null);
+    }
+
+    private void UpdateSubtleIndexProgress(MediaLibraryProgress? activeProgress)
+    {
+        bool showSubtle = _snapshot != null && (_building != null || _loadingCache || activeProgress != null);
+        if (!showSubtle)
+        {
+            _indexProgressBar.IsIndeterminate = false;
+            _indexProgressBar.IsVisible = false;
+            UpdateIndexProgressContext(null);
+            return;
+        }
+
+        string caption = activeProgress is { ThreadsTotal: > 0 } progress
+            ? Texts.T("archive.index.updatingPercent", FormatProgressPercent(progress).ToString(Texts.Culture))
+            : Texts.T("archive.index.updatingShort");
+        UpdateIndexProgressContext(caption);
+
+        if (activeProgress is { ThreadsTotal: > 0 } determinate)
+        {
+            _indexProgressBar.IsIndeterminate = false;
+            _indexProgressBar.Minimum = 0;
+            _indexProgressBar.Maximum = determinate.ThreadsTotal;
+            _indexProgressBar.Value = Math.Clamp(determinate.ThreadsDone, 0, determinate.ThreadsTotal);
+            _indexProgressBar.Opacity = 1.0;
+        }
+        else if (MeowChan.Desktop.Motion.MotionPolicy.IsFull
+            && TopLevel.GetTopLevel(this)?.Classes.Contains(MeowChan.Desktop.Motion.MotionPolicy.OffClass) != true)
+        {
+            _indexProgressBar.IsIndeterminate = true;
+            _indexProgressBar.Opacity = 0.75;
+        }
+        else
+        {
+            _indexProgressBar.IsIndeterminate = false;
+            _indexProgressBar.Minimum = 0;
+            _indexProgressBar.Maximum = 100;
+            _indexProgressBar.Value = 100;
+            _indexProgressBar.Opacity = 0.35;
+        }
+        _indexProgressBar.IsVisible = true;
     }
 
     // The saved index has a write limit (a setting); near it and above it the page says so instead of silently rebuilding.
@@ -2471,6 +2598,7 @@ public sealed partial class MediaPage : UserControl
         _building?.Cancel();
         _presenting?.Cancel();
         EndBooruModeLifetime();
+        if (_archiveIndex != null) _archiveIndex.ProgressChanged -= OnArchiveIndexProgressChanged;
         Texts.Changed -= OnLanguageChanged;
         _occurrences?.Close();
         CloseSizeOverview();

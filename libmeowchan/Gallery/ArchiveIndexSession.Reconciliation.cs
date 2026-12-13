@@ -170,45 +170,78 @@ internal sealed partial class ArchiveIndexSession
             if (affected.Count != 0)
             {
                 cpuStart = null;
-                await using ArchiveReader reader = await _openReader(_lifetime).ConfigureAwait(false);
-                var blocks = projection.ById.ToBuilder();
-                foreach (ResourceId[] ids in affected.Chunk(BatchSize))
+                bool trackBatchProgress = affected.Count >= 4;
+                int batchDone = 0, batchReused = 0;
+                long lastProgressTick = 0;
+                try
                 {
-                    var inputs = await reader.ReadMediaIndexThreadsAsync(ids, _lifetime).ConfigureAwait(false);
-                    Interlocked.Add(ref _pointThreads, ids.Length);
-                    HashSet<ResourceId> missing = new(ids);
-                    foreach (var (summary, directories) in inputs)
+                    if (trackBatchProgress) ReportProgress(new(0, affected.Count, 0));
+                    await using ArchiveReader reader = await _openReader(_lifetime).ConfigureAwait(false);
+                    var blocks = projection.ById.ToBuilder();
+                    foreach (ResourceId[] ids in affected.Chunk(BatchSize))
                     {
-                        missing.Remove(summary.Id);
-                        ArchiveThreadBlock? prior = projection.ById.GetValueOrDefault(summary.Id);
-                        if (prior is { State: { } state } && prior.Summary == summary
-                            && state.Manifests.Select(manifest => manifest.Directory).SequenceEqual(directories, StringComparer.Ordinal)
-                            && MediaLibraryIndexBuilder.ManifestsUnchanged(state, _manifests, _lifetime))
+                        var inputs = await reader.ReadMediaIndexThreadsAsync(ids, _lifetime).ConfigureAwait(false);
+                        Interlocked.Add(ref _pointThreads, ids.Length);
+                        HashSet<ResourceId> missing = new(ids);
+                        foreach (var (summary, directories) in inputs)
                         {
-                            _blockRetries.Remove(summary.Id);
-                            continue;
-                        }
+                            missing.Remove(summary.Id);
+                            ArchiveThreadBlock? prior = projection.ById.GetValueOrDefault(summary.Id);
+                            if (prior is { State: { } state } && prior.Summary == summary
+                                && state.Manifests.Select(manifest => manifest.Directory).SequenceEqual(directories, StringComparer.Ordinal)
+                                && MediaLibraryIndexBuilder.ManifestsUnchanged(state, _manifests, _lifetime))
+                            {
+                                _blockRetries.Remove(summary.Id);
+                                batchDone++;
+                                batchReused++;
+                                ReportBatchProgress();
+                                continue;
+                            }
 
-                        Interlocked.Increment(ref _deltaThreads);
-                        var updated = await ReadBlockAsync(reader, summary, prior).ConfigureAwait(false);
-                        if (updated == null)
-                        {
-                            missing.Add(summary.Id);
-                            continue;
+                            Interlocked.Increment(ref _deltaThreads);
+                            var updated = await ReadBlockAsync(reader, summary, prior).ConfigureAwait(false);
+                            batchDone++;
+                            if (updated == null)
+                            {
+                                missing.Add(summary.Id);
+                                ReportBatchProgress();
+                                continue;
+                            }
+                            blocks[summary.Id] = updated;
+                            if (ReferenceEquals(updated, prior))
+                            {
+                                batchReused++;
+                                DelayBlockRetry(summary.Id);
+                            }
+                            else _blockRetries.Remove(summary.Id);
+                            ReportBatchProgress();
                         }
-                        blocks[summary.Id] = updated;
-                        if (ReferenceEquals(updated, prior)) DelayBlockRetry(summary.Id);
-                        else _blockRetries.Remove(summary.Id);
+                        foreach (ResourceId id in missing)
+                        {
+                            blocks.Remove(id);
+                            _blockRetries.Remove(id);
+                        }
                     }
-                    foreach (ResourceId id in missing)
-                    {
-                        blocks.Remove(id);
-                        _blockRetries.Remove(id);
-                    }
+
+                    var updatedBlocks = blocks.ToImmutable();
+                    if (!ReferenceEquals(updatedBlocks, projection.ById)) next = new(updatedBlocks);
+                }
+                finally
+                {
+                    if (trackBatchProgress) ReportProgress(null);
                 }
 
-                var updatedBlocks = blocks.ToImmutable();
-                if (!ReferenceEquals(updatedBlocks, projection.ById)) next = new(updatedBlocks);
+                void ReportBatchProgress()
+                {
+                    if (!trackBatchProgress) return;
+                    long now = Stopwatch.GetTimestamp();
+                    if (batchDone == 1 || batchDone >= affected.Count || lastProgressTick == 0
+                        || Stopwatch.GetElapsedTime(lastProgressTick, now) >= TimeSpan.FromMilliseconds(100))
+                    {
+                        lastProgressTick = now;
+                        ReportProgress(new(Math.Min(batchDone, affected.Count), affected.Count, batchReused));
+                    }
+                }
             }
 
             _lifetime.ThrowIfCancellationRequested();

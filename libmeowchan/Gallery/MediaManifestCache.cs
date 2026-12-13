@@ -54,6 +54,10 @@ internal sealed class MediaManifestCache
 
     internal LegacyTrashReservations? Reservations => _reservations?.Value;
 
+    internal bool HasNoReservationsWithoutIo => _profileDirectory == null
+        || _reservations is { IsValueCreated: true, Value.IsEmpty: true }
+        || !File.Exists(Path.Combine(_profileDirectory, LegacyTrashStore.FileName));
+
     internal bool MayReuseDirectory(string? directory) => string.IsNullOrEmpty(directory)
         || _reservations?.Value.ContainsDirectory(directory) != true;
 

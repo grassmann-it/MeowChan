@@ -70,7 +70,7 @@ public partial class MainWindow
             DecisionForEntries = DecisionForMediaEntries,
             ReadBooruCatalog = _session.ReadBooruCatalog,
             ReadUserData = ReadMediaLibraryUserData,
-            ReadIndexEntries = () => _archiveIndex?.Current?.Entries,
+            ReadIndexEntries = () => _archiveIndex?.CachedOrCurrentEntries,
             ReadThreadTitleOptions = CurrentMediaPostReadingOptions,
             AllowsThreadTitle = AllowsInspectorThread,
             OpenGallery = OpenTaggingEntriesGalleryAsync,
@@ -222,8 +222,22 @@ public partial class MainWindow
         }, "tagging.activate");
     }
 
-    private Task WarmArchiveIndexForTaggingAsync() => _taggingPage?.HasLegacyArchiveOccurrences == true
-        ? WarmArchiveIndexAsync() : Task.CompletedTask;
+    private async Task WarmArchiveIndexForTaggingAsync()
+    {
+        if (_isClosing || _taggingPage?.HasLegacyArchiveOccurrences != true || _archiveIndex is not { Current: null } index) return;
+        try
+        {
+            if (await index.ReadAsync(_archiveIndexLifetime.Token) != null)
+            {
+                if (!_isClosing && _selectedPage == WorkspacePage.Tagging && !ShellHiddenNow)
+                    _taggingPage?.ArchiveIndexChanged();
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (_archiveIndexLifetime.IsCancellationRequested) { return; }
+        catch (Exception error) when (ArchiveIndexCache.IsCacheError(error)) { }
+        await WarmArchiveIndexAsync();
+    }
 
     private void AddToTaggingQueueFromPage()
     {

@@ -45,11 +45,11 @@ public sealed partial class MediaPage
     private int _stampOmittedTiles;
     internal int StampScopeTotal => _tiles.Count + _stampOmittedTiles;
     private bool MatchQueryPending => _presentedQueryVersion != _queryVersion || _breakdownText != (_nameFilter.Text ?? string.Empty);
-    private bool MatchProjectionPending => _building != null || _presentPending || MatchQueryPending;
+    private bool MatchProjectionPending => IndexActionsBlocked || (_presentPending && !_presentPendingKeepsView) || MatchQueryPending;
     private bool MatchProjectionReady => !MatchQueryPending && MatchProjectionReadyForQuery(SoundFilterActive);
 
     private bool MatchProjectionReadyForQuery(bool soundFilterActive) =>
-        _building == null && !_presentPending && _presentedQueryVersion == _queryVersion
+        !IndexActionsBlocked && !(_presentPending && !_presentPendingKeepsView) && _presentedQueryVersion == _queryVersion
         && !_filterFailed && !(soundFilterActive && _audioProgress != null);
 
     private void InvalidateMatchQuery()
@@ -65,8 +65,10 @@ public sealed partial class MediaPage
     private Control BuildMediaStampFeedback()
     {
         _matchScopeSlot.Child = _stampScope;
+        _indexProgressSlot.Child = _indexProgress;
         _statusContext.Children.Add(_matchScopeSlot);
-        foreach (Control control in new Control[] { _selStamp, _stampUndo, _stampStatus, _stampScope, _stampAsk, _stampQuestion, _stampYes, _stampNo })
+        _statusContext.Children.Add(_indexProgressSlot);
+        foreach (Control control in new Control[] { _selStamp, _stampUndo, _stampStatus, _stampScope, _indexProgress, _stampAsk, _stampQuestion, _stampYes, _stampNo })
             AutomationProperties.SetAutomationId(control, control.Name);
         AutomationProperties.SetLiveSetting(_stampStatus, AutomationLiveSetting.Polite);
         AutomationProperties.SetLiveSetting(_stampQuestion, AutomationLiveSetting.Polite);
@@ -136,7 +138,7 @@ public sealed partial class MediaPage
         _stampHasTags = stampTags > 0;
         SetStampAction(_selStamp, QuickTagCommands.StampApply, stampLabel, selectionReason ?? (stampTags == 0 ? empty : null));
         // The status already shows the result count. Show the tag scope when some matches cannot be tagged.
-        if (_building == null && !_filterFailed && TagServices != null && _taggableTiles.Length < StampScopeTotal)
+        if (!IndexActionsBlocked && !_filterFailed && TagServices != null && _taggableTiles.Length < StampScopeTotal)
         {
             string pendingScope = Texts.T("media.matches.updating");
             UpdateMatchContext(scopeReady ? taggableScope : pendingScope, scopeReady ? pendingScope : taggableScope);
@@ -179,7 +181,7 @@ public sealed partial class MediaPage
     {
         if (_lifetime.IsCancellationRequested || _selectionBusy || loaded?.State != PrivateTagLoadState.Ready)
             return Texts.T("media.selection.reason.unavailable");
-        return (all ? !MatchProjectionReady : _building != null || MatchQueryPending || (_presentPending && !_presentPendingKeepsView))
+        return (all ? !MatchProjectionReady : IndexActionsBlocked || MatchQueryPending || (_presentPending && !_presentPendingKeepsView))
             ? Texts.T("media.selection.reason.building") : null;
     }
 

@@ -4590,6 +4590,8 @@
     "media.empty": "아직 저장된 미디어가 없습니다.",
     "media.notReady": "세션이 준비되면 미디어를 표시할 수 있습니다.",
     "archive.index.updating": "보관함 및 미디어 색인 업데이트 중…",
+    "archive.index.updatingShort": "색인 업데이트 중…",
+    "archive.index.updatingPercent": "색인 업데이트 중 · {0}%",
     "media.cache.loading": "저장된 보관함 및 미디어 색인 불러오는 중…",
     "media.cache.nearLimit": "저장된 미디어 인덱스가 한도 {1} 중 {0}을(를) 사용합니다({3}의 “{2}”).",
     "media.cache.overLimit": "미디어 색인이 쓰기 한도 {0}을(를) 초과합니다. 이전에 저장한 색인은 계속 사용할 수 있습니다. {2}에서 “{1}”을(를) 늘리세요.",

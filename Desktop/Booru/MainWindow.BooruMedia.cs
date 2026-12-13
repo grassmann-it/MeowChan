@@ -150,7 +150,11 @@ public partial class MainWindow
         try
         {
             Activate();
-            await page.ActivateAsync().ConfigureAwait(true);
+            if (page.IsIndexBlockingActions
+                || MediaPage.SavedBooruOriginalAvailability(page.Snapshot, identity) != MediaPage.BooruOriginalAvailability.Present)
+                await page.ActivateAsync().ConfigureAwait(true);
+            else
+                _ = page.ActivateAsync();
             // User edits win even when the old workbench remains alive behind the Media page.
             if (!Current() || !interactionCurrent()) return Cancelled();
             bool shown = await page.ShowBooruPostAsync(identity, Current, cancelNotice).ConfigureAwait(true);

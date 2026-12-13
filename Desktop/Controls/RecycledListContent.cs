@@ -20,6 +20,14 @@ internal static class RecycledListContent
         item.DataContext = null;
     }
 
+    internal static bool RebindInPlace(Control container, object? row)
+    {
+        if (container is not ListBoxItem item || !Views.TryGetValue(item, out View? view)) return false;
+        if (!ReferenceEquals(view.Content.DataContext, row)) view.Content.DataContext = row;
+        if (!ReferenceEquals(item.DataContext, row)) item.DataContext = row;
+        return true;
+    }
+
     internal static void Install(ListBox list, Action<Control>? prepare = null, Func<bool>? enabled = null)
     {
         list.PreparingContainer += (_, e) =>

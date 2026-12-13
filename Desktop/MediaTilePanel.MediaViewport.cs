@@ -29,8 +29,29 @@ public sealed partial class MediaTilePanel
         ? null : ItemsControl as MountedListBox;
 
     private bool _keyedUpdate, _keyedItemsChanged;
+    private bool _keepViewSwap, _keepViewSwapChanged;
+    private int _keepViewPreviousCount;
 
     internal void BeginKeyedUpdate() => _keyedUpdate = true;
+
+    internal void BeginKeepViewSwap(int previousCount)
+    {
+        _keepViewSwap = true;
+        _keepViewSwapChanged = false;
+        _keepViewPreviousCount = previousCount;
+    }
+
+    internal void EndKeepViewSwap()
+    {
+        _keepViewSwap = false;
+        if (!_keepViewSwapChanged) return;
+        _keepViewSwapChanged = false;
+        if (MountedOwner is not { } owner) return;
+        _mounted.RebindKeepView(owner, _scrollAnchors, Items, _keepViewPreviousCount);
+        (_mountedFirst, _mountedLast) = _mounted.IndexBounds;
+        _focusedOutsideViewport = null;
+        InvalidateMeasure();
+    }
 
     internal void EndKeyedUpdate()
     {
@@ -152,7 +173,7 @@ public sealed partial class MediaTilePanel
         _mounted.Reset(owner, _scrollAnchors, reserve);
         _mountedFirst = _mountedLast = -1;
         _focusedOutsideViewport = null;
-        _initialViewportReady = false;
+        _initialViewportReady = _initialViewportReady && Items.Count > 0 && reserve > 0;
     }
 
     protected override void OnItemsControlChanged(ItemsControl? oldValue)

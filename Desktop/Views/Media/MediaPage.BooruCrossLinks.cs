@@ -33,7 +33,7 @@ public sealed partial class MediaPage
     internal static BooruOriginalAvailability SavedBooruOriginalAvailability(MediaLibrarySnapshot? snapshot, string postId)
         => SavedBooruOriginalAvailability(snapshot, BooruPostKey.FromLegacy(BooruMediaIdentity.Source, postId));
 
-    private static BooruOriginalAvailability SavedBooruOriginalAvailability(MediaLibrarySnapshot? snapshot, BooruPostKey identity)
+    internal static BooruOriginalAvailability SavedBooruOriginalAvailability(MediaLibrarySnapshot? snapshot, BooruPostKey identity)
     {
         if (snapshot == null) return BooruOriginalAvailability.Unavailable;
         if (snapshot.Entries.Any(entry => IsSavedBooruEntry(entry, identity))) return BooruOriginalAvailability.Present;
@@ -79,9 +79,14 @@ public sealed partial class MediaPage
             while (Current())
             {
                 Task build = BuildTask;
-                await build.ConfigureAwait(true);
-                if (!Current()) break;
-                if (!ReferenceEquals(build, BuildTask) || _building != null) continue;
+                bool alreadyPresent = !IndexActionsBlocked
+                    && SavedBooruOriginalAvailability(_snapshot, identity) == BooruOriginalAvailability.Present;
+                if (!alreadyPresent)
+                {
+                    await build.ConfigureAwait(true);
+                    if (!Current()) break;
+                    if (!ReferenceEquals(build, BuildTask) || _building != null) continue;
+                }
 
                 string missing = Texts.T("booru.crossLinks.missingLocal", postId);
                 BooruOriginalAvailability available = SavedBooruOriginalAvailability(_snapshot, identity);
