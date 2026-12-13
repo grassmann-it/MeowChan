@@ -12,6 +12,8 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Downloader;
+using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopTests;
 
@@ -99,6 +101,18 @@ public sealed class ThreadStatusHeaderTests
                 Assert.Equal(compact ? "12 / 64" : Texts.T("reader.status.saving", 12, 64), reader.Label);
                 Assert.Equal(reader.Presentation!.AutomationName, AutomationProperties.GetName(reader.MenuButton));
                 Capture(window, $"reader-status-laden-{width}", language, light);
+
+                // D55: once all 64 of 64 media are saved, the header returns to idle instead of sticking on "Saving 64 of 64".
+                Publish(watching with
+                {
+                    Snapshot = watching.Snapshot with
+                    {
+                        Activity = ThreadActivity.Downloading,
+                        Downloads = new DownloadCounts(0, 1)
+                    }
+                });
+                Assert.Equal(ThreadStatusKind.Watching, reader.Presentation?.Kind);
+                Assert.Equal(Texts.T("reader.status.watching"), reader.Label);
 
                 Publish(failed);
                 Assert.Equal(ThreadStatusKind.MediaFailed, reader.Presentation?.Kind);

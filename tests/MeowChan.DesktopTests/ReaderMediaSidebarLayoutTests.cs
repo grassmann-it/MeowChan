@@ -17,6 +17,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
@@ -959,5 +960,74 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.Equal(emptyCard, view.Card.Bounds);
         }
         finally { window.Close(); }
+    });
+
+    [Fact]
+    public void LargeReaderSplitterUsesSingleHandleDockGapAndPostScrollGutter() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchivePage page = Page();
+        page.IsReadable = true;
+        page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
+        {
+            ReaderMediaSidebar = true,
+            ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,
+            ReaderMediaSidebarSide = Config.ReaderMediaSidebarSideRight,
+            ReaderMediaSidebarWidth = 480
+        }));
+
+        ResourceId threadId = new("4chan", "an", "5179475");
+        ArchivedThreadView view = new(
+            new ArchiveThreadSummary(threadId, "https://boards.4chan.org/an/thread/5179475", "Splitter gutter test", "",
+                ThreadSourceState.Archived, true, DateTimeOffset.UnixEpoch, null, 2, 1),
+            [
+                new CapturedPost("5179475", 0, PostFieldPresence.All, Html: "OP body", Author: "anon",
+                    Attachments: [new CapturedAttachment(0, "m0", OriginalFileName: "cat.jpg")]),
+                new CapturedPost("5179476", 1, PostFieldPresence.All, Html: "Reply body", Author: "anon")
+            ],
+            decimalPostOrder: true);
+
+        ContentControl host = new();
+        Window window = new() { Content = new Grid { Children = { page, host } }, Width = 1920, Height = 1080 };
+        try
+        {
+            window.Show();
+            await page.LoadThreadAsync(view.Summary.Id, true, view);
+            await page.MediaLoadTask;
+            page.HostLargeReader(host, () => page.IsVisible = false, () => page.SetReaderScope([threadId]));
+            ContextGestures.Settle(window);
+
+            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+            PanelResizeGrip splitter = Assert.IsType<PanelResizeGrip>(page.MediaSidebarResizeGrip);
+            ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
+            ReaderPostScrollContentPresenter presenter = Assert.Single(posts.GetVisualDescendants().OfType<ReaderPostScrollContentPresenter>());
+
+            Assert.Equal(PanelResizeGrip.DockGap, ReaderMediaSidebarRules.SplitterWidth);
+            Assert.Equal(0, ReaderMediaSidebarRules.Gaps(largeReader: true));
+            Assert.Equal(0, ReaderMediaSidebarRules.Gaps(largeReader: false));
+            Assert.True(splitter.DrawHandleOnly);
+            Assert.Equal(PanelResizeGrip.DockGap, splitter.Bounds.Width, precision: 1);
+            Assert.Equal(default, sidebar.BorderThickness);
+            Assert.Equal(new Thickness(0, 0, 10, 0), presenter.Margin);
+
+            // Handle sits centered inside DockGap with >= 8 DIP clear space on both sides (posts scrollbar <-> handle <-> sidebar).
+            Rect handle = PanelResizeGrip.HandleBounds(splitter.Bounds.Size, splitter.Orientation);
+            double postsRight = posts.TranslatePoint(new Point(posts.Bounds.Width, 0), window)!.Value.X;
+            double splitterLeft = splitter.TranslatePoint(default, window)!.Value.X;
+            double sidebarLeft = sidebar.TranslatePoint(default, window)!.Value.X;
+            Assert.True(splitterLeft + handle.Left - postsRight >= PanelResizeGrip.Gutter - 0.5);
+            Assert.True(sidebarLeft - (splitterLeft + handle.Right) >= PanelResizeGrip.Gutter - 0.5);
+        }
+        finally
+        {
+            if (host.Content is Control hosted)
+            {
+                host.Content = null;
+                page.AttachReader(hosted);
+            }
+            window.Content = null;
+            window.Close();
+            page.EndLifetime();
+        }
     });
 }

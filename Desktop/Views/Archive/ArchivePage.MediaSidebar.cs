@@ -229,7 +229,7 @@ public partial class ArchivePage
             Name = "ReaderMediaSidebarSplitter", Width = ReaderMediaSidebarRules.SplitterWidth,
             Orientation = Avalonia.Layout.Orientation.Vertical,
             ResizeDirection = GridResizeDirection.Columns, ResizeBehavior = GridResizeBehavior.PreviousAndNext,
-            Background = Avalonia.Media.Brushes.Transparent,
+            DrawHandleOnly = true, Background = Avalonia.Media.Brushes.Transparent,
             ShowsPreview = false, IsVisible = false
         };
         void RefreshSplitterText(object? sender, EventArgs e)
@@ -251,6 +251,12 @@ public partial class ArchivePage
             if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
                 && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
             {
+                if (_largeReader)
+                {
+                    if (TryDismissOverlay(e.Source)) { e.Handled = true; return; }
+                    if (CloseReaderRequested != null) { e.Handled = true; CloseReaderRequested.Invoke(); }
+                    return;
+                }
                 e.Handled = true;
                 FocusSelectedPostOrList();
             }
@@ -340,10 +346,25 @@ public partial class ArchivePage
             {
                 if (!e.Handled && !ShortcutService.IsCapturing && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
                     && CommandRouter.IsRoutingContextActive(sidebar, e.Source)
-                    && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen)
+                    && !IsReaderDialogOpen && !IsExternalLinkDialogOpen && !IsQuotePreviewOpen && !SidebarQuotePreview.IsOpen
+                    && !MediaStageBar.IsPositionEditor(e.Source))
                 {
+                    if (sidebar.InvalidateTagEditor() || sidebar.TryDismissFlyout())
+                    {
+                        e.Handled = true;
+                        return;
+                    }
+                    if (_largeReader)
+                    {
+                        if (CloseReaderRequested != null)
+                        {
+                            e.Handled = true;
+                            CloseReaderRequested.Invoke();
+                        }
+                        return;
+                    }
                     e.Handled = true;
-                    if (!sidebar.InvalidateTagEditor()) FocusSelectedPostOrList();
+                    FocusSelectedPostOrList();
                     return;
                 }
                 OnReaderViewKeyDown(sidebar, e);
@@ -712,7 +733,7 @@ public partial class ArchivePage
             }
             if (large)
             {
-                pane.Margin = new Thickness(pane.Margin.Left, 0, pane.Margin.Right, atTop ? WorkspacePageGrid.TopInset : 0);
+                pane.Margin = new Thickness(WorkspaceMetrics.Space16, 0, WorkspaceMetrics.Space16, atTop ? WorkspacePageGrid.TopInset : 0);
                 Grid.SetRow(pane, tracks.Content);
             }
             else
@@ -752,7 +773,11 @@ public partial class ArchivePage
             if (large)
             {
                 if (host.RowDefinitions.Count > 0) host.RowDefinitions.Clear();
-                pane.Margin = new Thickness(pane.Margin.Left, 0, pane.Margin.Right, WorkspacePageGrid.TopInset);
+                pane.Margin = new Thickness(
+                    onSide && !_mediaSidebarRight ? 0 : WorkspaceMetrics.Space16,
+                    0,
+                    onSide && _mediaSidebarRight ? 0 : WorkspaceMetrics.Space16,
+                    WorkspacePageGrid.TopInset);
                 Grid.SetRow(pane, 0);
                 Grid.SetRowSpan(pane, 1);
             }
@@ -793,9 +818,8 @@ public partial class ArchivePage
                 columns[1].Width = onSide ? new GridLength(ReaderMediaSidebarRules.SplitterWidth + gaps) : new GridLength(0);
                 splitter.Margin = new Thickness(gaps / 2, 0);
             }
-            // In the large reader the sidebar's border faces the posts; in the archive view it is a card of its own.
-            double edge = DesignTokenContract.PhysicalHairlineDip(TopLevel.GetTopLevel(sidebar)?.RenderScaling ?? 1);
-            sidebar.BorderThickness = large ? new Thickness(_mediaSidebarRight ? edge : 0, 0, _mediaSidebarRight ? 0 : edge, 0) : default;
+            // D33/D56: the DockGap handle separates the reader from the sidebar without a duplicate hairline border.
+            sidebar.BorderThickness = default;
         }
         _mediaSidebarAtBottom = atBottom;
         _mediaSidebarAtTop = atTop;

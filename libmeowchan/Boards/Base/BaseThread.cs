@@ -1168,11 +1168,13 @@ public abstract partial class BaseThread : IThread, ICheckRequestSource
             failuresChanged = _destinationFailures.TryGetValue(mediaIdentifier, out Dictionary<string, FailureInfo>? failures)
                 && failures.Remove(destinationKey);
             if (failuresChanged) RefreshMediaFailureLocked(mediaIdentifier);
-            if (!mediaChanged && !failuresChanged) return;
+            bool allCompleted = CompletedCountLocked >= _totalMediaCount - (_content?.Snapshot.ExcludedMedia ?? 0);
+            if (!mediaChanged && !failuresChanged && !(_activity == ThreadActivity.Downloading && _mediaFailures.Count == 0 && allCompleted))
+                return;
             ThreadActivity nextStatus = _activity;
             if (_mediaFailures.Count > 0) nextStatus = ThreadActivity.Error;
             else if (_activity == ThreadActivity.SourceUnavailable) nextStatus = _activity; // The source state outranks saved media.
-            else if (CompletedCountLocked >= _totalMediaCount - (_content?.Snapshot.ExcludedMedia ?? 0)) nextStatus = ThreadActivity.Finished;
+            else if (allCompleted) nextStatus = ThreadActivity.Finished;
             else if (failuresChanged && _activity == ThreadActivity.Error) nextStatus = ThreadActivity.Downloading;
             statusChanged = _activity != nextStatus;
             _activity = nextStatus;

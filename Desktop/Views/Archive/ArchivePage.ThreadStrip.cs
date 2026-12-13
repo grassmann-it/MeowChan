@@ -375,6 +375,13 @@ public partial class ArchivePage
             _stripPageTrigger.Focus();
     }
 
+    private bool DismissThreadStripFlyout()
+    {
+        if (_stripSearchFlyout is { IsOpen: true }) { _stripSearchFlyout.Hide(); return true; }
+        if (_stripPage.Flyout is { IsOpen: true } pageFlyout) { pageFlyout.Hide(); return true; }
+        return false;
+    }
+
     private void StepStripPage(int delta)
     {
         int pages = Math.Max(1, ResultsPageCount(_listTotal, _archivePageSize));

@@ -15,6 +15,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Gallery;
 using MeowChan.Storage;
@@ -38,15 +39,15 @@ internal static partial class ReaderMediaSidebarRules
     internal const int PlaceholderDelayMs = 100;
     /// <summary>The posts keep at least this width beside the sidebar.</summary>
     internal const double PostsMinimumWidth = ReaderDisplayPreferences.ContentWidthMinimum;
-    internal const double SplitterWidth = 6;
+    internal const double SplitterWidth = PanelResizeGrip.DockGap;
     internal const double MaximumReaderWidthFraction = 0.55;
     private const double WidthHysteresis = 32;
 
     /// <summary>
-    /// The archive view keeps a gap of this width on each side of the splitter beside the posts card (as the archive split does between
-    /// the thread list and the reader); the large reader's frame has none. Layout constant.
+    /// D33: <see cref="SplitterWidth"/> already carries <see cref="PanelResizeGrip.DockGap"/> (8 DIP gutter on each side of the
+    /// centered 2 DIP handle), so neither view adds extra track margins around the splitter.
     /// </summary>
-    internal const double ArchiveViewGap = 6;
+    internal const double ArchiveViewGap = 0;
 
     /// <summary>
     /// Switched on for this view: the large reader shows the sidebar when it is on (Large reader only or Always), the archive view only

@@ -2442,7 +2442,12 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="ToggleButton.filter-toggle:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.filter-toggle:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.filter-toggle:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="ToggleButton.filter-toggle:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
@@ -2459,7 +2464,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Raised}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="ToggleButton.filter-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.filter-toggle:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.filter-toggle:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" /><Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <!-- D51: Flat, square filter bar for Downloads -> Posts (Astra design: 2 DIP accent underline, quiet tabular counts, frameless ghost actions). -->
     <Style Selector="Border.posts-filter-bar-host">
@@ -2901,7 +2906,12 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="ToggleButton.media-control:checked /template/ ContentPresenter#PART_ContentPresenter, Button.media-control:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.media-control:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.media-control:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
+    </Style>
+    <Style Selector="Button.media-control:pressed /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.media-control:pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
@@ -3673,7 +3683,11 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="ursa|ToolBar > Button:not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > ToggleButton:not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > ToggleButton:not(.toolbar-toggle):not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):checked /template/ ContentPresenter#PART_ContentPresenter, :is(Button).bar-flat:not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter, :is(Button).bar-flat:not(:in-overflow).popup-open /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > SplitButton:not(:in-overflow) /template/ Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ursa|ToolBar > ToggleButton:not(.toolbar-toggle):not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
+    <Style Selector="ursa|ToolBar > Button:not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > ToggleButton:not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > ToggleButton:not(.toolbar-toggle):not(.filter-toggle):not(.bar-button):not(.primary):not(.help-round):not(.segment):not(.media-control):not(:in-overflow):checked:pointerover /template/ ContentPresenter#PART_ContentPresenter, :is(Button).bar-flat:not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter, :is(Button).bar-flat:not(:in-overflow).popup-open /template/ ContentPresenter#PART_ContentPresenter, ursa|ToolBar > SplitButton:not(:in-overflow) /template/ Button:pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" /><Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
@@ -3698,7 +3712,16 @@
                      :is(Button).bar-label-compact:not(:in-overflow) controls|IconLabel > TextBlock">
         <Setter Property="IsVisible" Value="False" />
     </Style>
-    <!-- Sidebar switches keep the toolbar's checked colors inside their joined segment frame. -->
+    <!-- D56: sidebar and toolbar switches show active fill at rest without an outer border; borders appear only on hover/press (and keyboard focus uses FocusAdorner). -->
+    <Style Selector="ToggleButton.sidebar-toggle">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:not(:checked):not(:pointerover):not(:pressed):not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
+    </Style>
     <Style Selector="ToggleButton.toolbar-toggle.filter-toggle">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
@@ -3711,14 +3734,32 @@
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow) /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow):pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.sidebar-toggle:checked:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ToolbarToggleSurface}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.ToolbarToggleForeground}" />
+    </Style>
+    <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow):pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow):pressed /template/ ContentPresenter#PART_ContentPresenter,
-                     ToggleButton.sidebar-toggle:checked:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
                      ToggleButton.sidebar-toggle:checked:not(:disabled):pointerover /template/ ContentPresenter#PART_ContentPresenter,
                      ToggleButton.sidebar-toggle:checked:not(:disabled):pressed /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.ToolbarToggleSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.ToolbarToggleForeground}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.sidebar-toggle:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.sidebar-toggle:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+    </Style>
+    <Style Selector="ToggleButton.sidebar-toggle:checked:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.sidebar-toggle:checked:pointerover:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     ToggleButton.sidebar-toggle:checked:pressed:disabled /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.ToolbarToggleSurface}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
     </Style>
     <Style Selector="ToggleButton.toolbar-toggle:checked:not(.segment):not(:disabled):not(:in-overflow) TextBlock:not(.chip-label),
                      ToggleButton.sidebar-toggle:checked:not(:disabled) TextBlock">

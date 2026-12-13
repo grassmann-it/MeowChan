@@ -722,6 +722,23 @@ internal sealed partial class ReaderMediaSidebar
         _infoBar.ShowExpansion(open, docked);
     }
 
+    internal bool TryDismissFlyout()
+    {
+        if (FactsFlyout.IsOpen) { FactsFlyout.Hide(); return true; }
+        if (_settingsMenu.IsOpen) { _settingsMenu.Hide(); return true; }
+        if (ColorLabelEditor?.Flyout is MenuFlyout { IsOpen: true } colorMenu) { colorMenu.Hide(); return true; }
+        if (StageBar?.DirectColorEditor?.Flyout is MenuFlyout { IsOpen: true } stageColorMenu) { stageColorMenu.Hide(); return true; }
+        if (_hoverPopup.IsOpen) { _hoverPopup.IsOpen = false; return true; }
+        if (TopLevel.GetTopLevel(this)?.OpenedPopups.FirstOrDefault(p =>
+            p.IsOpen && p.Child is not ToolTip && p.PlacementTarget is Control anchor
+            && (InBar(this, anchor) || InBar(_hoverSurface, anchor))) is { } popup)
+        {
+            popup.IsOpen = false;
+            return true;
+        }
+        return false;
+    }
+
     private bool HasBarPopup(bool includeToolTips = false) => _cancelTagEditor != null || _settingsMenu.IsOpen || FactsFlyout.IsOpen
         || ColorLabelEditor?.Flyout is MenuFlyout { IsOpen: true } || TopLevel.GetTopLevel(this)?.OpenedPopups.Any(p =>
         p != _hoverPopup && (includeToolTips || p.Child is not ToolTip) && p.PlacementTarget is Control anchor &&

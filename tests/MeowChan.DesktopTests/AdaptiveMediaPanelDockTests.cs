@@ -1684,13 +1684,17 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.Equal(AdaptiveMediaDockRules.BottomHeightDefault + (int)AdaptiveMediaDockRules.KeyStep, saved.ReaderMediaSidebarDockHeight);
                 Assert.Equal(560, saved.ReaderMediaSidebarWidth);
 
-                // Escape inside bottom-docked sidebar returns focus to posts without closing the sidebar.
+                // Escape inside bottom-docked sidebar: embedded Archive returns focus to posts;
+                // Large Reader (D55) exits the reader regardless of focus without turning off the sidebar.
+                int closeRequests = 0;
+                page.CloseReaderRequested = () => closeRequests++;
                 Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
                 KeyEventArgs esc = new() { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, Source = sidebar.Frame };
                 sidebar.Frame.RaiseEvent(esc);
                 Assert.True(esc.Handled);
                 Assert.True(page.IsMediaSidebarShown && page.IsMediaSidebarAtBottom);
-                Assert.True(posts.IsKeyboardFocusWithin);
+                if (largeReader) Assert.Equal(1, closeRequests);
+                else Assert.True(posts.IsKeyboardFocusWithin);
 
                 // 480 DIP height: 1920 & 1280 -> Side; 950 & 640 -> Hidden (height insufficient).
                 foreach ((int width, bool expectShown) in new[] { (1920, true), (1280, true), (950, false), (640, false) })
