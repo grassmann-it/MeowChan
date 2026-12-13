@@ -452,6 +452,140 @@ public sealed class ArchiveHtmlExportTests
     }
 
     [Fact]
+    public void HasMissingMediaPathsEvaluatesMediaInventoriesByOrdinalPath()
+    {
+        static ArchiveExportFile Entry(string path) => new(path, 1, "0");
+
+        CountingEnumerable<ArchiveExportFile> emptyNext = new(Array.Empty<ArchiveExportFile>());
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(Array.Empty<ArchiveExportFile>(), emptyNext, out int emptyLookups));
+        Assert.Equal(0, emptyNext.Enumerated);
+        Assert.Equal(0, emptyLookups);
+
+        CountingEnumerable<ArchiveExportFile> populatedNext = new([Entry("media/a.png")]);
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(Array.Empty<ArchiveExportFile>(), populatedNext, out int emptyOldLookups));
+        Assert.Equal(0, populatedNext.Enumerated);
+        Assert.Equal(0, emptyOldLookups);
+
+        Assert.True(ArchiveExportReplacement.HasMissingMediaPaths([Entry("media/a.png")], Array.Empty<ArchiveExportFile>(), out int missingFromEmptyLookups));
+        Assert.Equal(1, missingFromEmptyLookups);
+
+        ArchiveExportFile[] identical = [Entry("index.html"), Entry("media/a.png"), Entry("media/b.webm")];
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(identical, identical, out int identicalLookups));
+        Assert.Equal(2, identicalLookups);
+
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(
+            [Entry("media/a.png"), Entry("media/b.webm"), Entry("index.html")],
+            [Entry("style.css"), Entry("media/b.webm"), Entry("media/a.png")],
+            out int reorderedLookups));
+        Assert.Equal(2, reorderedLookups);
+
+        CountingEnumerable<ArchiveExportFile> incompleteCurrent = new([Entry("media/a.png"), Entry("media/b.webm"), Entry("media/c.jpg")]);
+        CountingEnumerable<ArchiveExportFile> incompleteNext = new([Entry("media/a.png"), Entry("media/c.jpg")]);
+        Assert.True(ArchiveExportReplacement.HasMissingMediaPaths(incompleteCurrent, incompleteNext, out int incompleteLookups));
+        Assert.Equal(2, incompleteCurrent.Enumerated);
+        Assert.Equal(2, incompleteNext.Enumerated);
+        Assert.Equal(2, incompleteLookups);
+
+        Assert.True(ArchiveExportReplacement.HasMissingMediaPaths([Entry("media/a.png")], [Entry("media/A.png")], out int caseLookups));
+        Assert.Equal(1, caseLookups);
+        Assert.True(ArchiveExportReplacement.HasMissingMediaPaths([Entry("media/a.png")], [Entry("MEDIA/a.png")], out int prefixCaseLookups));
+        Assert.Equal(1, prefixCaseLookups);
+
+        CountingEnumerable<ArchiveExportFile> nonMediaNext = new([Entry("index.html")]);
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(
+            [Entry("index.html"), Entry("style.css"), Entry("threads/1.html")],
+            nonMediaNext,
+            out int nonMediaLookups));
+        Assert.Equal(0, nonMediaNext.Enumerated);
+        Assert.Equal(0, nonMediaLookups);
+
+        Assert.False(ArchiveExportReplacement.HasMissingMediaPaths(
+            [Entry("index.html"), Entry("style.css"), Entry("media/a.png")],
+            [Entry("index.html"), Entry("media/a.png")],
+            out int mixedNonMediaLookups));
+        Assert.Equal(1, mixedNonMediaLookups);
+    }
+
+    [Theory]
+    [InlineData(1_000)]
+    [InlineData(10_000)]
+    public void HasMissingMediaPathsUsesLinearPassInsteadOfQuadraticScan(int count)
+    {
+        ArchiveExportFile[] current = Enumerable.Range(0, count)
+            .Select(index => new ArchiveExportFile($"media/{index:D5}.bin", 1, "0"))
+            .ToArray();
+        ArchiveExportFile[] next = Enumerable.Range(0, count)
+            .Select(index => new ArchiveExportFile($"media/{index:D5}.bin", 1, "0"))
+            .ToArray();
+
+        long referenceComparisons = 0;
+        bool referenceMissing = current.Any(old =>
+            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
+            !next.Any(file =>
+            {
+                referenceComparisons++;
+                return string.Equals(file.Path, old.Path, StringComparison.Ordinal);
+            }));
+
+        CountingEnumerable<ArchiveExportFile> countedCurrent = new(current);
+        CountingEnumerable<ArchiveExportFile> countedNext = new(next);
+        bool helperMissing = ArchiveExportReplacement.HasMissingMediaPaths(countedCurrent, countedNext, out int lookupCount);
+
+        Assert.False(referenceMissing);
+        Assert.Equal(referenceMissing, helperMissing);
+        Assert.Equal((long)count * (count + 1) / 2, referenceComparisons);
+        Assert.Equal(count, countedCurrent.Enumerated);
+        Assert.Equal(count, countedNext.Enumerated);
+        Assert.Equal(count, lookupCount);
+
+        ArchiveExportFile[] missingFirstNext = next[1..];
+        bool referenceMissingFirst = current.Any(old =>
+            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
+            !missingFirstNext.Any(file => file.Path == old.Path));
+        CountingEnumerable<ArchiveExportFile> countedMissingCurrent = new(current);
+        CountingEnumerable<ArchiveExportFile> countedMissingNext = new(missingFirstNext);
+        bool helperMissingFirst = ArchiveExportReplacement.HasMissingMediaPaths(countedMissingCurrent, countedMissingNext, out int missingLookups);
+
+        Assert.True(referenceMissingFirst);
+        Assert.Equal(referenceMissingFirst, helperMissingFirst);
+        Assert.Equal(1, countedMissingCurrent.Enumerated);
+        Assert.Equal(count - 1, countedMissingNext.Enumerated);
+        Assert.Equal(1, missingLookups);
+
+        ArchiveExportFile[] nonMediaCurrent = Enumerable.Range(0, count)
+            .Select(index => new ArchiveExportFile($"pages/{index:D5}.html", 1, "0"))
+            .ToArray();
+        bool referenceNonMedia = nonMediaCurrent.Any(old =>
+            old.Path.StartsWith("media/", StringComparison.Ordinal) &&
+            !next.Any(file => file.Path == old.Path));
+        CountingEnumerable<ArchiveExportFile> countedNonMediaCurrent = new(nonMediaCurrent);
+        CountingEnumerable<ArchiveExportFile> countedUnusedNext = new(next);
+        bool helperNonMedia = ArchiveExportReplacement.HasMissingMediaPaths(countedNonMediaCurrent, countedUnusedNext, out int nonMediaLookups);
+
+        Assert.False(referenceNonMedia);
+        Assert.Equal(referenceNonMedia, helperNonMedia);
+        Assert.Equal(count, countedNonMediaCurrent.Enumerated);
+        Assert.Equal(0, countedUnusedNext.Enumerated);
+        Assert.Equal(0, nonMediaLookups);
+    }
+
+    private sealed class CountingEnumerable<T>(IEnumerable<T> items) : IEnumerable<T>
+    {
+        public int Enumerated { get; private set; }
+
+        public IEnumerator<T> GetEnumerator()
+        {
+            foreach (T item in items)
+            {
+                Enumerated++;
+                yield return item;
+            }
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
     public async Task ReplacementKeepsBackupWhenOnePostLosesItsLinkToTheSameImage()
     {
         using TempDirectory directory = new();
