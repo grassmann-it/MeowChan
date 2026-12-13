@@ -36,8 +36,6 @@ public partial class MainWindow
     {
         if (InspectorSplitCurrent is { } post && InspectorSplitIsCurrent(post))
             PresentInspectorTags(InspectorSplitMedia, post, () => InspectorSplitIsCurrent(post));
-        if (_inspectorStagedEntry is { } media && InspectorMediaStage is { } view && InspectorStageIsCurrent(media))
-            PresentInspectorTags(view, media, () => InspectorStageIsCurrent(media));
     }
 
     private void PresentInspectorTags(ReaderMediaSidebar view, GalleryEntry entry, Func<bool> current)

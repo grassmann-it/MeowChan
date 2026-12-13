@@ -32,7 +32,8 @@ public partial class MainWindow
     private Button? _inspectorStageRate, _inspectorStageGallery, _inspectorStageMore;
     private ArchiveFavoriteButton? _inspectorStageFavorite;
     private (int Index, int Count)? _lastInspectorMediaPosition;
-    private MediaInfoSection? _inspectorMediaPostSection;
+    private ScrollViewer? _inspectorStagePost;
+    private GalleryEntry? _inspectorStagePostEntry;
     private ContextMenuHost? _inspectorStageMenu;
     private readonly MiddleClickTracker _inspectorStageMiddleClick = new();
     private readonly WheelSteps _inspectorStageWheel = new();
@@ -374,10 +375,16 @@ public partial class MainWindow
         view.LocalPictureExposureChanged = () =>
         {
             PresentInspectorStageBar();
+            UpdateInspectorStagePost();
             if (view.IsLocalPictureExposed) PlayInspectorStageVideo();
         };
 
-        MediaStageBar navigation = new("InspectorStageBar") { Step = StepInspectorStage };
+        MediaStageBar navigation = new("InspectorStageBar")
+        {
+            Step = StepInspectorStage, KeepFullPosition = true,
+            CompactNavigation = true
+        };
+        navigation.Position.TextTrimming = Avalonia.Media.TextTrimming.None;
         Button rate = new() { Name = "InspectorStageRateAndTag", Content = CommandBindings.Icon("media.rating.edit") };
         AutomationProperties.SetAutomationId(rate, rate.Name);
         rate.Click += (_, _) =>
@@ -407,12 +414,28 @@ public partial class MainWindow
         _inspectorStageFavorite = favorite;
         _inspectorStageGallery = gallery;
         _inspectorStageMore = more;
-        _inspectorMediaPostSection = view.CreatePostSection();
-        MediaStageLayout content = view.PlaceStageSections(view, navigation, _inspectorMediaPostSection, horizontalInfo: true);
-        ConfigureInspectorSections(view, posts: false);
+        var post = new ScrollViewer
+        {
+            Name = "InspectorStagePost", Width = DockStageMetrics.InfoColumnMinimum,
+            Margin = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8, 0, WorkspaceMetrics.Space8),
+            IsVisible = false, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+        _inspectorStagePost = post;
+        AutomationProperties.SetAutomationId(post, post.Name);
+        var content = new Grid
+        {
+            ColumnDefinitions = new("*,Auto"), RowDefinitions = new("*,Auto"),
+            Children = { view, post, navigation }
+        };
+        Grid.SetColumn(post, 1);
+        Grid.SetRow(navigation, 1);
+        Grid.SetColumnSpan(navigation, 2);
+        content.SizeChanged += (_, e) => { if (e.WidthChanged) UpdateInspectorStagePost(); };
         navigation.BindPositionJump(content, number => StepInspectorStage(number - 1 - InspectorMediaGrid.PreviewIndex),
-            source => !view.IsInlineTagSource(source) && !view.IsStageSectionSource(source));
-        bool InStage(object? source) => !view.IsInlineTagSource(source) && !view.IsStageSectionSource(source)
+            source => !FromPost(source));
+        bool FromPost(object? source) => source is Visual visual
+            && (ReferenceEquals(post, visual) || post.IsVisualAncestorOf(visual));
+        bool InStage(object? source) => !FromPost(source)
             && source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
         _inspectorStageMenu = ContextMenuHost.ForMedia(content, () => BuildInspectorStageMenu(view),
             resolveOrigin: () => view, acceptSource: InStage, allowItemControls: true, openOnPress: InStage, allowNativeContext: true);
@@ -487,11 +510,45 @@ public partial class MainWindow
                 ? () => InspectorStageIsCurrent(entry) ? ExternalLauncher.OpenAsync(uri.AbsoluteUri) : Task.CompletedTask
                 : null), entry.Post?.PostId);
             view.SetBottomVideoEntry(key, entry);
-            PresentInspectorSections(view, _inspectorMediaPostSection, entry, () => InspectorStageIsCurrent(entry));
+            UpdateInspectorStagePost();
             PresentInspectorStageBar();
             QueueInspectorStageUpdate();
         }
         PresentInspectorMediaPosition();
+    }
+
+    private void UpdateInspectorStagePost()
+    {
+        if (_inspectorStagePost is not { } surface) return;
+        GalleryEntry? entry = _inspectorStagedEntry;
+        if (entry?.Post is not { } post || InspectorMediaStage is not { IsLocalPictureExposed: true } view
+            || view.IsShowingStalePicture || !InspectorStageIsCurrent(entry)
+            || InspectorMediaStageHost.Bounds.Width < DockStageMetrics.StageHorizontalMinimumWidth)
+        {
+            _inspectorStagePostEntry = null;
+            surface.Content = null;
+            surface.IsVisible = false;
+            return;
+        }
+        if (ReferenceEquals(entry, _inspectorStagePostEntry)) return;
+        _inspectorStagePostEntry = entry;
+        string body = InspectorPostProjection.VisibleText(post.Html, ReaderSettingsPreferences.Spoilers(_config));
+        Control? replies = CachedInspectorReplies(entry, post,
+            () => InspectorStageIsCurrent(entry) && view.IsLocalPictureExposed && !view.IsShowingStalePicture);
+        if (string.IsNullOrWhiteSpace(body) && replies == null)
+        {
+            surface.Content = null;
+            surface.IsVisible = false;
+            return;
+        }
+        var content = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
+        if (!string.IsNullOrWhiteSpace(body))
+            content.Children.Add(new SelectableTextBlock { Text = body, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                Classes = { "workspace-post-body" } });
+        if (replies != null) content.Children.Add(replies);
+        surface.Content = content;
+        surface.Offset = default;
+        surface.IsVisible = true;
     }
 
     private void PresentInspectorStageBar()
@@ -583,6 +640,7 @@ public partial class MainWindow
     {
         if (MediaStageBar.IsPositionEditor(e.Source)) return;
         if (e.Handled || ShortcutService.IsCapturing || InspectorMediaStage?.IsInlineTagSource(e.Source) == true
+            || e.Source is Visual source && _inspectorStagePost?.IsVisualAncestorOf(source) == true
             || _inspectorStagedEntry is not { } entry || !InspectorStageIsCurrent(entry)) return;
         if (_inspectorStageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
         if (e.KeyModifiers == KeyModifiers.None && (e.Key is Key.Enter or Key.Space)
@@ -743,6 +801,7 @@ public partial class MainWindow
         InspectorMediaStage?.BindLocalPicture(null);
         PresentInspectorStageBar();
         _inspectorStageBar?.SetPosition(0, 0, null);
+        UpdateInspectorStagePost();
     }
 
     private void StopInspectorMediaStage()

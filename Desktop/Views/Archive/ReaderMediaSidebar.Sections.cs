@@ -144,10 +144,10 @@ internal sealed partial class ReaderMediaSidebar
     internal void SetAutomaticSections(bool enabled) => _sections?.SetAutomatic(enabled);
     internal bool InfoVisible => _sectionLayout != null
         ? _sectionLayout.InfoChecked
-        : _sections?.InfoVisible ?? _sectionPreferences.InfoVisible;
+        : _sections?.InfoVisible ?? FactsFlyout.IsOpen;
     internal void ToggleInfoPanel()
     {
-        if (_isBottomDock && _horizontalStageInfo) ToggleDetails();
+        if (_sections == null || _isBottomDock && _horizontalStageInfo) ToggleDetails();
         else _sections?.ToggleInfo();
     }
 

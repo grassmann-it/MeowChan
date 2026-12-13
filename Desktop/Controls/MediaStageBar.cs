@@ -51,6 +51,7 @@ internal sealed class MediaStageBar : Panel
     private double _lastPositionWidth;
     private const double TagActionWidth = 48;
     internal bool FocusLabel { get; set; }
+    internal bool KeepFullPosition { get; init; }
     private Button? _colorButton;
     private MediaInfoSections? _details;
     private Action? _toggleDetails;
@@ -703,7 +704,15 @@ internal sealed class MediaStageBar : Panel
             _overflow.Add(slot);
             actions -= SlotWidth(slot, starWidth);
         }
-        positionWidth = Math.Min(positionWidth, Math.Max(0, width - NavigationWidth - actions - LeftGroupGap(gap)));
+        if (KeepFullPosition)
+        {
+            foreach (MediaStageSlot slot in new[] { MediaStageSlot.Rating, MediaStageSlot.Favorite })
+            {
+                if (NavigationWidth + positionWidth + actions + LeftGroupGap(gap) <= width) break;
+                if (IsOffered(slot) && _overflow.Add(slot)) actions -= SlotWidth(slot, starWidth);
+            }
+        }
+        else positionWidth = Math.Min(positionWidth, Math.Max(0, width - NavigationWidth - actions - LeftGroupGap(gap)));
         double x = Inset;
         Previous.Arrange(new Rect(x, top, NavigationButtonWidth, Control));
         x += NavigationButtonWidth;
