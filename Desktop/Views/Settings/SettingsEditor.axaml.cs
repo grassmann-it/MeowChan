@@ -600,6 +600,7 @@ namespace MeowChan
             ResetNumber(VideoVolumeInput, VideoVolume);
             InitializeWorkViews();
             InitializeModifiedRows();
+            InitializeSettingsTopics();
             // Attaching the editor should only style and mount the category that is shown.
             DetachInactiveCategories();
             _draftReady = true;
@@ -735,23 +736,7 @@ namespace MeowChan
             SelectCategoryContaining(target);
             if (SettingsConditional.HiddenRowsAround(target).Count > 0)
                 _conditionalReveal.Reveal(target);
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (_isClosed) return;
-                NumericUpDown? numeric = target as NumericUpDown;
-                string? rawDraft = numeric?.Text;
-                for (var parent = target.Parent; parent != null; parent = parent.Parent)
-                    if (parent is Expander expander) expander.IsExpanded = true;
-                TopLevel.GetTopLevel(target)?.UpdateLayout();
-                numeric?.ApplyTemplate();
-                if (numeric != null && numeric.Text != rawDraft)
-                    numeric.SetCurrentValue(NumericUpDown.TextProperty, rawDraft);
-                (target.Parent as Control ?? target).BringIntoView();
-                if (numeric != null)
-                    numeric.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(text => text.Name == "PART_TextBox")?.Focus(NavigationMethod.Tab);
-                else target.Focus(NavigationMethod.Tab);
-                VisibleFieldError(target)?.BringIntoView();
-            }, DispatcherPriority.Loaded);
+            QueueInvalidFieldFocus(target);
             return true;
         }
 
@@ -1324,6 +1309,8 @@ namespace MeowChan
             _rowTarget?.Detach();
             _rowMenu?.Dispose();
             EndModifiedRowsLifetime();
+            EndSettingsTopics();
+            _searchGroups.Detach();
             DownloadDestinationValidator.Shared.CleanupFailed -= OnDestinationCleanupFailed;
             SettingsDownloadsPage.PropertyChanged -= OnSectionResetPagePropertyChanged;
             SettingsWorkerBudgetsPage.PropertyChanged -= OnSectionResetPagePropertyChanged;

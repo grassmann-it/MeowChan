@@ -86,7 +86,12 @@ public partial class SettingsEditor
         if (id == "settings.booru-accounts") RefreshBooruAccounts();
         // A regular category entry is not WV12 Details: leave no stale diff, page or text restriction behind.
         if (id == "settings.workviews" && resetWorkViewOverview) _workViewOverview?.SetDifferenceFilter(null);
-        if (changed) SettingsScrollViewer.Offset = default;
+        if (changed)
+        {
+            _searchJumpRevision++;
+            _errorRevealRevision++;
+            SettingsScrollViewer.Offset = default;
+        }
         ApplyActiveCategoryLayoutIfNeeded();
         RefreshModifiedFilterOnCategoryChanged();
     }
@@ -224,7 +229,12 @@ public partial class SettingsEditor
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
         _sectionNavigation = new SectionNavigationController(SettingsScrollViewer, () => !_isClosed && IsEditable);
-        _sectionNavigation.Navigating += () => { _suppressPassiveErrorReveal = true; _errorRevealRevision++; };
+        _sectionNavigation.Navigating += () =>
+        {
+            _suppressPassiveErrorReveal = true;
+            _errorRevealRevision++;
+            _searchJumpRevision++;
+        };
         SettingsSections.Connect(_sectionNavigation);
         RefreshSectionNavigation();
         AttachedToVisualTree += (_, _) => RefreshSectionNavigation();
@@ -385,6 +395,6 @@ public partial class SettingsEditor
 
         // The form starts at the scroll target while focus goes to the heading above the viewport.
         SectionDescriptor PinnedSection(string id, string title, Control heading) =>
-            new(id, title, () => SettingsContent, () => SelectCategory(id), () => heading);
+            new(id, title, () => SettingsContent, () => EnterSection(id), () => heading);
     }
 }

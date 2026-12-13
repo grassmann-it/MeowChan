@@ -107,71 +107,108 @@ internal sealed class SettingsSearchSession
     internal void Commit(SettingsSearchHit hit) => _committed(hit);
 }
 
-/// <summary>
-/// The groups a search commit opened. They close again with the end of the search (cleared query, page left) unless the user
-/// changed a value in them meanwhile: then the group stays as the user left it. A group the user had already opened is never
-/// recorded and so never closed.
-/// </summary>
+/// <summary>Combines the editor's manual choice with temporary search and filter requests.</summary>
 internal sealed class SettingsSearchGroups
 {
-    private readonly HashSet<Expander> _opened = new();
+    private sealed class State(bool expanded)
+    {
+        internal bool Base = expanded;
+        internal bool Search;
+        internal bool Filter;
+        internal bool? FilterChoice;
+    }
 
-    internal int OpenedCount => _opened.Count;
+    private readonly Dictionary<Expander, State> _states = new();
+    private bool _applying;
 
-    internal bool IsOpenedBySearch(Expander group) => _opened.Contains(group);
+    internal int OpenedCount => _states.Values.Count(state => state.Search && !state.Base);
+    internal bool IsOpenedBySearch(Expander group) =>
+        _states.TryGetValue(group, out State? state) && state.Search && !state.Base;
 
-    /// <summary>
-    /// Unfolds <paramref name="groups"/> for a commit. Groups an earlier commit opened and this one does not need close first.
-    /// </summary>
     internal void Open(IReadOnlyList<Expander> groups)
     {
-        if (_opened.Count > 0)
+        foreach (Expander group in groups) GetState(group);
+        var needed = new HashSet<Expander>(groups);
+        foreach (var (group, state) in _states)
         {
-            var needed = new HashSet<Expander>(groups);
-            foreach (Expander group in _opened.ToArray())
-                if (!needed.Contains(group)) { Forget(group); group.IsExpanded = false; }
-        }
-        foreach (Expander group in groups)
-        {
-            if (group.IsExpanded) continue;
-            group.IsExpanded = true;
-            _opened.Add(group);
-            group.PropertyChanged += OnGroupChanged;
+            state.Search = needed.Contains(group);
+            Apply(group, state);
         }
     }
 
-    // After the search opens a group, an explicit toggle gives ownership back to
-    // the person. Closing and reopening it must not leave it in the search ledger.
-    private void OnGroupChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    internal void SetFilter(IReadOnlySet<Expander> groups)
     {
-        if (e.Property == Expander.IsExpandedProperty && sender is Expander group) Forget(group);
+        foreach (Expander group in groups) GetState(group);
+        foreach (var (group, state) in _states)
+        {
+            bool needed = groups.Contains(group);
+            if (needed != state.Filter) state.FilterChoice = null;
+            state.Filter = needed;
+            Apply(group, state);
+        }
     }
 
-    private void Forget(Expander group)
+    internal void SetBase(Expander group, bool expanded)
     {
-        _opened.Remove(group);
-        group.PropertyChanged -= OnGroupChanged;
+        State state = GetState(group);
+        state.Base = expanded;
+        state.FilterChoice = null;
+        Apply(group, state);
     }
 
-    /// <summary>The user changed a value inside these groups (the source's expander ancestors): they stay open for good.</summary>
     internal void NoteEdited(IEnumerable<Expander> containing)
     {
-        if (_opened.Count == 0) return;
-        foreach (Expander group in containing) Forget(group);
+        foreach (Expander group in containing)
+            if (IsOpenedBySearch(group)) SetBase(group, true);
     }
 
-    /// <summary>The end of the search: every group it opened and the user did not edit folds again. Returns how many closed.</summary>
     internal int Release()
     {
         int closed = 0;
-        foreach (Expander group in _opened.ToArray())
+        foreach (var (group, state) in _states)
         {
-            Forget(group);
-            if (!group.IsExpanded) continue;
-            group.IsExpanded = false;
-            closed++;
+            if (!state.Search) continue;
+            bool expanded = group.IsExpanded;
+            state.Search = false;
+            Apply(group, state);
+            if (expanded && !group.IsExpanded) closed++;
         }
-        _opened.Clear();
         return closed;
+    }
+
+    internal void Detach()
+    {
+        foreach (Expander group in _states.Keys) group.PropertyChanged -= OnGroupChanged;
+        _states.Clear();
+    }
+
+    private State GetState(Expander group)
+    {
+        if (_states.TryGetValue(group, out State? state)) return state;
+        state = new(group.IsExpanded);
+        _states.Add(group, state);
+        group.PropertyChanged += OnGroupChanged;
+        return state;
+    }
+
+    private void OnGroupChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (_applying || e.Property != Expander.IsExpandedProperty || sender is not Expander group) return;
+        State state = _states[group];
+        if (state.Filter) state.FilterChoice = group.IsExpanded;
+        else
+        {
+            state.Base = group.IsExpanded;
+            state.Search = false;
+        }
+    }
+
+    private void Apply(Expander group, State state)
+    {
+        bool expanded = state.FilterChoice ?? (state.Base || state.Search || state.Filter);
+        if (expanded == group.IsExpanded) return;
+        _applying = true;
+        try { group.SetCurrentValue(Expander.IsExpandedProperty, expanded); }
+        finally { _applying = false; }
     }
 }

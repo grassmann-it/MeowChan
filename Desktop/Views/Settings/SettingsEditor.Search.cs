@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -556,12 +557,16 @@ public partial class SettingsEditor
         long jump = ++_searchJumpRevision;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosed || jump != _searchJumpRevision) return;
+            if (_isClosed || !IsVisible || jump != _searchJumpRevision || _selectedCategoryId != target.CategoryId) return;
             Reveal();
+            TopLevel? owner = TopLevel.GetTopLevel(target.Element);
+            IInputElement? focused = owner?.FocusManager?.GetFocusedElement();
             long revision = _searchMarkRevision;
             Dispatcher.UIThread.Post(() =>
             {
-                if (_isClosed || _searchMarkRevision != revision) return;
+                if (_isClosed || jump != _searchJumpRevision || _searchMarkRevision != revision
+                    || _selectedCategoryId != target.CategoryId || !target.Element.IsEffectivelyVisible
+                    || !ReferenceEquals(owner?.FocusManager?.GetFocusedElement(), focused)) return;
                 target.Element.BringIntoView();
                 if (temporaryHighlight)
                     ArmTemporaryHighlightClear(target.Element, revision);
@@ -695,6 +700,9 @@ public partial class SettingsEditor
         Control? input = page?.GetSelfAndLogicalDescendants().OfType<Control>()
             .FirstOrDefault(control => IsSettingInput(control) && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
         if (input != null) input.Focus(method);
+        else if (page?.GetVisualDescendants().OfType<ToggleButton>()
+            .FirstOrDefault(button => button.Name == "ExpanderHeader" && button.IsEffectivelyVisible) is { } header)
+            header.Focus(method);
         else OpenSectionNavigation();
     }
 
@@ -865,6 +873,18 @@ public partial class SettingsEditor
                 last = new SearchEntryBuilder { Element = heading, CategoryId = categoryId, Expanders = expanders, Label = text,
                     Group = pageHeading ? SettingsTitle : pageTitle, Key = heading.Name == "LimitsFolderSourcesHeading" ? "FolderSourceLimits" : null };
                 output.Add(last);
+                continue;
+            }
+            if (child is Expander topic && topic.Content is Panel topicBody && _settingsTopics.TryGetValue(topic, out var registration))
+            {
+                string title = TopicTitle(registration);
+                var path = expanders.Append(topic).ToArray();
+                var entry = new SearchEntryBuilder { Element = topic, CategoryId = categoryId, Group = group,
+                    Label = title, Key = registration.Id, Expanders = path };
+                output.Add(entry);
+                ScanFlow(topicBody.Children, categoryId, pageTitle, pageTitle + Texts.BreadcrumbSeparator + title,
+                    path, output, pageRoot: false, entry);
+                last = null;
                 continue;
             }
             if (child is Expander expander && expander.Content is Panel inner && IsComposite(inner))

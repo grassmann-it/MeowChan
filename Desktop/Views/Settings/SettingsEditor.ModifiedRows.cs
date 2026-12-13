@@ -62,7 +62,6 @@ public partial class SettingsEditor
     private readonly List<ModifiedRowSlot> _modifiedRows = new();
     private readonly Dictionary<Control, ModifiedRowSlot[]> _modifiedRowsByContainer = new();
     private readonly Dictionary<Control, IDisposable> _modifiedFilterHidden = new();
-    private readonly Dictionary<Expander, bool> _modifiedSavedExpanders = new();
     private readonly List<(Control Control, EventHandler<AvaloniaPropertyChangedEventArgs> Handler)> _modifiedInputSubscriptions = new();
     private ToggleButton? _modifiedOnlyToggle;
     private ToggleButton? _modifiedOnlyWidthReserve;
@@ -393,15 +392,8 @@ public partial class SettingsEditor
         bool active = _modifiedOnlyToggle.IsChecked == true;
         if (active == _modifiedFilterActive) return;
         _modifiedFilterActive = active;
-        if (active)
-        {
-            CaptureExpanderStates();
-            RefreshModifiedRows();
-        }
-        else
-        {
-            ReleaseModifiedFilter();
-        }
+        if (active) RefreshModifiedRows();
+        else ReleaseModifiedFilter();
     }
 
     private void RefreshModifiedFilterOnCategoryChanged()
@@ -426,20 +418,10 @@ public partial class SettingsEditor
         _modifiedOnlyToggle.IsChecked = active;
     }
 
-    private void CaptureExpanderStates()
-    {
-        _modifiedSavedExpanders.Clear();
-        foreach ((string id, Control page) in CategoryPages())
-        {
-            if (id == "settings.workviews" || page is ShortcutEditor) continue;
-            foreach (Expander expander in page.GetSelfAndLogicalDescendants().OfType<Expander>())
-                _modifiedSavedExpanders.TryAdd(expander, expander.IsExpanded);
-        }
-    }
-
     private void ApplyModifiedFilter()
     {
         if (_isClosed || !_modifiedFilterActive) return;
+        var requiredGroups = new HashSet<Expander>();
         bool currentPageHasModified = false;
         bool currentPageIsFiltered = false;
 
@@ -460,7 +442,7 @@ public partial class SettingsEditor
                 continue;
             }
             if (page is not Panel panel) continue;
-            bool any = FilterPanel(panel, isPageRoot: true);
+            bool any = FilterPanel(panel, requiredGroups, isPageRoot: true);
             if (isCurrent)
             {
                 currentPageIsFiltered = true;
@@ -468,11 +450,12 @@ public partial class SettingsEditor
             }
         }
 
+        _searchGroups.SetFilter(requiredGroups);
         if (_modifiedEmptyState != null)
             _modifiedEmptyState.IsVisible = currentPageIsFiltered && !currentPageHasModified;
     }
 
-    private bool FilterPanel(Panel panel, bool isPageRoot)
+    private bool FilterPanel(Panel panel, HashSet<Expander> requiredGroups, bool isPageRoot)
     {
         bool anyModified = false;
         List<Control> panelHeaderControls = new();
@@ -547,14 +530,13 @@ public partial class SettingsEditor
 
                 bool expanderHasModified = false;
                 if (expander.Content is Panel innerPanel)
-                    expanderHasModified = FilterPanel(innerPanel, isPageRoot: false);
+                    expanderHasModified = FilterPanel(innerPanel, requiredGroups, isPageRoot: false);
 
                 if (expanderHasModified)
                 {
-                    _modifiedSavedExpanders.TryAdd(expander, expander.IsExpanded);
+                    requiredGroups.Add(expander);
                     UnhideFromFilter(expander);
                     if (expander.Content is Panel innerContent) UnhideFromFilter(innerContent);
-                    expander.IsExpanded = true;
                     anyModified = true;
                     if (!selfContainedGroup) currentGroupHasModified = true;
                 }
@@ -573,7 +555,7 @@ public partial class SettingsEditor
                     && firstGrid.Classes.Contains("settings-group-header");
                 if (startsWithGroupHeader) FlushSubgroup();
 
-                bool nestedHasModified = FilterPanel(nestedPanel, isPageRoot: false);
+                bool nestedHasModified = FilterPanel(nestedPanel, requiredGroups, isPageRoot: false);
                 if (nestedHasModified)
                 {
                     UnhideFromFilter(nestedPanel);
@@ -626,6 +608,7 @@ public partial class SettingsEditor
     private void HideForFilter(Control control)
     {
         if (_modifiedFilterHidden.ContainsKey(control)) return;
+        if (control.IsKeyboardFocusWithin) _modifiedOnlyToggle?.Focus();
         if (control.SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation) is { } handle)
             _modifiedFilterHidden[control] = handle;
     }
@@ -653,12 +636,7 @@ public partial class SettingsEditor
                 if (control.IsVisible != expected) control.IsVisible = expected;
             }
         }
-        foreach ((Expander expander, bool wasExpanded) in _modifiedSavedExpanders.ToArray())
-        {
-            if (expander.IsExpanded != wasExpanded)
-                expander.IsExpanded = wasExpanded;
-        }
-        _modifiedSavedExpanders.Clear();
+        _searchGroups.SetFilter(new HashSet<Expander>());
         if (_modifiedEmptyState != null)
             _modifiedEmptyState.IsVisible = false;
     }

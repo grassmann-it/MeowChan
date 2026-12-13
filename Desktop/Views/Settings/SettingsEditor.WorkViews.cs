@@ -132,15 +132,16 @@ public partial class SettingsEditor
         {
             structure |= SetFlat(slot, SettingsGroupRules.IsFlat(slot.Id, view));
             bool nonDefault = SettingsGroupRules.IsNonDefault(ChangedCount(slot), HasGroupError(slot));
-            WorkViewPresenter.ApplyExpander(slot.Expander, view, viewChanged, nonDefault);
+            if (viewChanged || nonDefault)
+                _searchGroups.SetBase(slot.Expander, WorkViewPolicy.Resolve(slot.Id, view, nonDefault) != Presence.Collapsed);
             slot.LastChanged = ChangedCount(slot);
             slot.HadError = HasGroupError(slot);
         }
         foreach (GroupSlot slot in _technicalSlots ?? [])
         {
             bool nonDefault = SettingsGroupRules.IsNonDefault(ChangedCount(slot), HasGroupError(slot));
-            if (viewChanged) slot.Expander.IsExpanded = SettingsGroupRules.IsTechnicalGroupOpen(view) || nonDefault;
-            else if (nonDefault) slot.Expander.IsExpanded = true;
+            if (viewChanged) _searchGroups.SetBase(slot.Expander, SettingsGroupRules.IsTechnicalGroupOpen(view) || nonDefault);
+            else if (nonDefault) _searchGroups.SetBase(slot.Expander, true);
             slot.LastChanged = ChangedCount(slot);
             slot.HadError = HasGroupError(slot);
         }
@@ -257,7 +258,8 @@ public partial class SettingsEditor
         {
             int changed = ChangedCount(slot);
             bool error = HasGroupError(slot);
-            if (SettingsGroupRules.ShouldOpen(slot.LastChanged, changed, slot.HadError, error)) slot.Expander.IsExpanded = true;
+            if (SettingsGroupRules.ShouldOpen(slot.LastChanged, changed, slot.HadError, error))
+                OpenSettingsPath(slot.Expander);
             slot.LastChanged = changed;
             slot.HadError = error;
         }

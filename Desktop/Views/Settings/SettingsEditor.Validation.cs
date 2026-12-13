@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using MeowChan.Desktop;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Localization;
@@ -610,30 +611,34 @@ public partial class SettingsEditor
         SetStatusMessage("settings.unsaved");
         if (!focusError) return false;
         Control first = _firstInvalidInput;
+        if (IsModifiedFilterActive && IsHiddenByModifiedFilter(first)) SetModifiedFilterActive(false);
         SelectCategoryContaining(first);
         if (SettingsConditional.HiddenRowsAround(first).Count > 0) _conditionalReveal.Reveal(first);
+        QueueInvalidFieldFocus(first);
+        return false;
+    }
+
+    private void QueueInvalidFieldFocus(Control field)
+    {
+        OpenSettingsPath(field);
+        long revision = ++_errorRevealRevision;
+        long searchRevision = ++_searchJumpRevision;
+        string category = _selectedCategoryId;
+        NumericUpDown? numeric = field as NumericUpDown;
+        string? rawDraft = numeric?.Text;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_isClosed || _firstInvalidInput != first) return;
-            // A collapsed group can defer initialization/styling until this expansion.
-            // NumericUpDown's Initialized/format handlers force Value->Text, so retain
-            // the rejected draft across that first materialization before focusing it.
-            NumericUpDown? numeric = first as NumericUpDown;
-            string? rawDraft = numeric?.Text;
-            for (var parent = first.Parent; parent != null; parent = parent.Parent)
-                if (parent is Expander expander) expander.IsExpanded = true;
-            TopLevel.GetTopLevel(first)?.UpdateLayout();
+            if (_isClosed || revision != _errorRevealRevision || searchRevision != _searchJumpRevision
+                || category != _selectedCategoryId || !field.IsEffectivelyVisible) return;
+            TopLevel.GetTopLevel(field)?.UpdateLayout();
             numeric?.ApplyTemplate();
             if (numeric != null && numeric.Text != rawDraft)
                 numeric.SetCurrentValue(NumericUpDown.TextProperty, rawDraft);
-            (first.Parent as Control ?? first).BringIntoView();
-            // Avoid the artificial root->PART_TextBox LostFocus commit.
+            (field.Parent as Control ?? field).BringIntoView();
             if (numeric != null)
-                numeric.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(text => text.Name == "PART_TextBox")?.Focus();
-            else first.Focus();
-            // Focusing scrolls the input itself into view; the error line must win when both cannot fit.
-            VisibleFieldError(first)?.BringIntoView();
+                numeric.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(text => text.Name == "PART_TextBox")?.Focus(NavigationMethod.Tab);
+            else field.Focus(NavigationMethod.Tab);
+            VisibleFieldError(field)?.BringIntoView();
         }, DispatcherPriority.Loaded);
-        return false;
     }
 }
