@@ -207,13 +207,16 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
     [Theory]
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
+    [InlineData(ThreadPreviewPlacement.Top)]
     public void TheReadingLayoutResizesAndOnlyItsPostsTabShowsTheSplitGrip(ThreadPreviewPlacement placement) => RunWithGrid(async fixture =>
     {
         using DockLayoutCycleProbe cycles = new();
         MainWindow window = fixture.Window;
         Config config = window.SessionHost.Config;
         config.ThreadPreviewPlacement = placement;
-        if (placement == ThreadPreviewPlacement.Bottom)
+        bool horizontal = placement is ThreadPreviewPlacement.Bottom or ThreadPreviewPlacement.Top;
+        int previousStackedPercent = config.InspectorStageStackedPercent;
+        if (horizontal)
         {
             config.DownloadsDetailsDockSize = DetailsDockSize.Custom;
             config.DownloadsDetailsDockHeight = 440;
@@ -256,38 +259,37 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Assert.Equal(placement == ThreadPreviewPlacement.Bottom ? 2 : 0, Grid.GetRow(inspector));
         Grid media = fixture.Find<Grid>("InspectorSplitPane");
         Grid postsHost = fixture.Find<Grid>("InspectorPostListHost");
-        AssertStageAbovePosts();
-        bool bottom = placement == ThreadPreviewPlacement.Bottom;
-        int startPercent = 100 - config.InspectorStagePercent(bottom, stacked: true);
-        double available = recent.Bounds.Height - grip.Bounds.Height;
+        AssertStageGeometry();
+        int startPercent = 100 - config.InspectorStagePercent(horizontal, stacked: !horizontal);
+        double available = horizontal ? recent.Bounds.Width - grip.Bounds.Width : recent.Bounds.Height - grip.Bounds.Height;
 
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
-        Point end = start + new Vector(0, -available * .06);
+        Point end = start + (horizontal ? new Vector(available * .06, 0) : new Vector(0, -available * .06));
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
         Assert.Equal(startPercent + 6, config.InspectorSplitPostsPercent);
-        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(bottom, stacked: true));
-        AssertStageAbovePosts();
+        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(horizontal, stacked: !horizontal));
+        AssertStageGeometry();
         window.MouseUp(end, MouseButton.Left);
         await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(bottom, stacked: true));
+        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(horizontal, stacked: !horizontal));
 
         Assert.True(grip.Focus());
         int before = config.InspectorSplitPostsPercent;
-        PressGripKey(Key.Down);
+        PressGripKey(horizontal ? Key.Left : Key.Down);
         Assert.True(config.InspectorSplitPostsPercent < before);
-        PressGripKey(Key.Up);
+        PressGripKey(horizontal ? Key.Right : Key.Up);
         Assert.Equal(before, config.InspectorSplitPostsPercent);
         foreach ((Key key, int expected) in new[]
                  {
                      (Key.Home, Config.InspectorSplitPostsPercentMinimum), (Key.End, Config.InspectorSplitPostsPercentMaximum),
-                     (Key.Enter, 100 - Config.InspectorStageStackedPercentDefault)
+                     (Key.Enter, 100 - Config.InspectorStagePercentDefault(horizontal, stacked: !horizontal))
                  })
         {
             PressGripKey(key);
             Assert.Equal(expected, config.InspectorSplitPostsPercent);
-            Assert.Equal(100 - expected, config.InspectorStagePercent(bottom, stacked: true));
+            Assert.Equal(100 - expected, config.InspectorStagePercent(horizontal, stacked: !horizontal));
         }
 
         fixture.SelectInspectorTab("InspectorInfoTab");
@@ -299,21 +301,35 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             fixture.Layout();
             return grip.IsEffectivelyVisible;
         }, "the remembered Posts height after reopening the split");
-        AssertStageAbovePosts();
+        AssertStageGeometry();
 
         BooruReviewTestPlatform.Resize(window, 1380);
         fixture.Layout();
-        AssertStageAbovePosts();
-        Assert.Equal(Config.InspectorStageStackedPercentDefault, config.InspectorStagePercent(bottom, stacked: true));
+        AssertStageGeometry();
+        Assert.Equal(Config.InspectorStagePercentDefault(horizontal, stacked: !horizontal),
+            config.InspectorStagePercent(horizontal, stacked: !horizontal));
+        if (horizontal) Assert.Equal(previousStackedPercent, config.InspectorStageStackedPercent);
 
-        void AssertStageAbovePosts()
+        void AssertStageGeometry()
         {
             Assert.True(list.SplitMode);
-            Assert.Equal(recent.Bounds.Width, media.Bounds.Width, 0.5);
-            Assert.Equal(recent.Bounds.Width, postsHost.Bounds.Width, 0.5);
-            Assert.InRange(grip.Bounds.Height, 7.5, 8.5);
-            Assert.True(media.Bounds.Bottom <= grip.Bounds.Top && grip.Bounds.Bottom <= postsHost.Bounds.Top);
-            Assert.True(list.Bounds.Height >= DockStageMetrics.PostsVisibleMinimum);
+            Assert.Equal(!horizontal, window.InspectorSplitStacked);
+            if (horizontal)
+            {
+                Assert.True(postsHost.Bounds.Width >= ThreadPreviewRules.SplitPostsMinimum);
+                Assert.True(media.Bounds.Width >= ThreadPreviewRules.SplitMediaMinimum);
+                Assert.Equal(recent.Bounds.Height, media.Bounds.Height, 0.5);
+                Assert.InRange(grip.Bounds.Width, 7.5, 8.5);
+                Assert.True(postsHost.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= media.Bounds.Left);
+            }
+            else
+            {
+                Assert.Equal(recent.Bounds.Width, media.Bounds.Width, 0.5);
+                Assert.Equal(recent.Bounds.Width, postsHost.Bounds.Width, 0.5);
+                Assert.InRange(grip.Bounds.Height, 7.5, 8.5);
+                Assert.True(media.Bounds.Bottom <= grip.Bounds.Top && grip.Bounds.Bottom <= postsHost.Bounds.Top);
+                Assert.True(list.Bounds.Height >= DockStageMetrics.PostsVisibleMinimum);
+            }
         }
 
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
@@ -333,6 +349,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             window.KeyPress(key, RawInputModifiers.None, PhysicalKey.None, null);
             window.KeyRelease(key, RawInputModifiers.None, PhysicalKey.None, null);
             fixture.Layout();
+            Assert.Same(grip, window.FocusManager?.GetFocusedElement());
         }
     });
 

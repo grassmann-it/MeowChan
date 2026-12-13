@@ -62,13 +62,22 @@ internal sealed class MediaStageLayout : Panel
         _grip.ResizeCompleted = () => PictureWidthChanged?.Invoke(_pictureWidth);
         _grip.ResizeKey = key =>
         {
-            if (key is not (Key.Left or Key.Right or Key.Enter)) return false;
-            if (key == Key.Enter) ResetPictureWidth();
-            else
+            if (key == Key.Enter)
             {
-                SetPictureWidth(picture.Bounds.Width + (key == Key.Left ? -1 : 1) * PanelResizeGrip.KeyboardStep);
-                PictureWidthChanged?.Invoke(_pictureWidth);
+                ResetPictureWidth();
+                return true;
             }
+            double? width = key switch
+            {
+                Key.Left => picture.Bounds.Width - PanelResizeGrip.KeyboardStep,
+                Key.Right => picture.Bounds.Width + PanelResizeGrip.KeyboardStep,
+                Key.Home => MediaSectionPreferences.PictureWidthMinimum,
+                Key.End => Bounds.Width - DockStageMetrics.InfoColumnMinimum - PanelResizeGrip.DockGap,
+                _ => null
+            };
+            if (width is not { } target) return false;
+            SetPictureWidth(target);
+            PictureWidthChanged?.Invoke(_pictureWidth);
             return true;
         };
         _grip.ResetRequested = ResetPictureWidth;

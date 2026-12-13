@@ -162,15 +162,19 @@ Keep the named Thread action discoverable even when the title also links to Read
    Move enlarge into More, shorten the position and drop the tag count before sacrificing
    direct access. Keep navigation, favorite, rating and More reachable without shrinking
    their targets. Avoid a second row. See the [open question](#open-questions-for-tom) for 320 DIP.
-4. **Info on request.** Offer it through View and the media menu. Remember it per page.
-   In a side dock, Stage §2.1 allocates 58% of the remaining height to the picture
-   (minimum 160). Only the details scroll. Use `MediaInfoSections` as an accordion with
-   at most one section open, initially none. Remember the open section per page.
+4. **Side information.** Offer it through View and the media menu. Remember it per page.
+   Automatic sections fit below the picture in Tags → Post → File order. Recheck
+   whenever a body becomes measurable or the available height changes by more than
+   one section header. Use the same fit on both side edges. Manual selection retains
+   the 58% picture allocation (minimum 160) and the saved open section.
    Each `DisclosureButton` spans the width with a left-aligned chevron, title and
    optional count, 12 DIP inset and no divider.
 5. **Top or bottom dock.** With Info off the picture uses the full width and the row
    centers beneath it within 640 DIP. With Info on, put the picture left of the remembered
-   divider and the bar above the detail columns on the right. Below 200 DIP of free height
+   divider and the bar above the detail columns on the right. Automatic picture width
+   uses four thirds of the dock body height within the available geometry (r183).
+   Fit the picture inside that column. The column remains stable while stepping across
+   formats or toggling privacy. Below 200 DIP of free height
    after header and tabs, overlay the bar at the lower edge. Reveal it on pointer entry or
    keyboard focus, including Tab. Respect preview privacy before revealing controls.
 
@@ -192,6 +196,9 @@ Show the color choices and clear action, assigned tags, input and numbered sugge
 1–9 in that order. Keep the flyout anchored while paging, identify the new file and
 revalidate the target before each write. Discard stale responses, including those for
 identical bytes at another post position. Escape restores focus to the trigger.
+A horizontal Tagging dock with an editor uses at least 232 DIP when the queue can
+retain 296 DIP. It preserves the saved height. Show complete suggestion rows and
+keep the editor's scrolling area above the navigation bar.
 
 ## 4. Lists, grids and tiles
 
@@ -207,9 +214,10 @@ offer the full date in a tooltip. Reserve the thumbnail column for text-only pos
 Use a 2 DIP `Workspace.Line.Strong` rule and 12 DIP inset for reply previews, with 8 DIP
 between them. Keep selected and unselected bounds identical. Reserve the 3 DIP left
 accent inside the row (`Workspace.Accent.SelectionBar.LeftThickness`) and use
-`Workspace.SelectionSurface`. In Downloads → Posts, stack picture above posts below
-688 DIP of **usable inner width**. Side by side needs at least 320 for posts, 8 for
-the divider and 360 for media, even after restoring a split (Stage §3).
+`Workspace.SelectionSurface`. In Downloads → Posts, the side dock always stacks the
+picture above posts (r158-10). The top and bottom docks stack below 688 DIP of
+**usable inner width**. At 688 DIP and above, give at least 320 to posts, 8 to the
+divider and 360 to media, even after restoring a split (Stage §3).
 
 **Media.** Reuse `InspectorMediaGrid` and `DialogMediaStage` for selection in dialogs.
 Use the same navigation as Downloads. Keep the chosen item visible through a list/grid
@@ -382,6 +390,9 @@ theme, language and platform with the evidence.
 - [ ] Top and bottom docks work at 180 and 280 DIP high, including Tab and Escape.
 - [ ] Heart, stars, label and tags are easy to reach. Paging cannot apply an edit to the previous file.
 - [ ] Posts appear once. Check the split at 687 and 688 usable DIP and selection without a jump.
+- [ ] While a preview is covered, check its tile name, help text and tooltip, Booru source
+  tags, and Tagging's compact line and inline editor. Reveal and cover again with the
+  keyboard. Protected information follows the picture exposure.
 - [ ] Tall tiles, long names and multiple badges still read as one item. Counts survive a cold start.
 - [ ] Booru keeps source data, Save and Info accessible with one artist and many General tags.
 - [ ] View applies changes in place. Reset and All settings reach the intended scope.

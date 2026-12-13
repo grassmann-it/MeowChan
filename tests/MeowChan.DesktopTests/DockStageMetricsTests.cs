@@ -12,6 +12,7 @@ using MeowChan.Archive;
 using MeowChan.Boards.FourChan;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
@@ -123,6 +124,8 @@ public sealed class DockStageMetricsTests
     [InlineData(true, 1380, 860, 232)]
     [InlineData(false, 960, 700, 152)]
     [InlineData(true, 960, 700, 152)]
+    [InlineData(false, 960, 700, 199)]
+    [InlineData(true, 960, 700, 200)]
     public void HorizontalDockSteppingKeepsSectionAndBarBoundsAcrossTransitions(bool top, int width, int height, int body) =>
         BooruComponentDispatcher.Run(async () =>
         {
@@ -181,9 +184,12 @@ public sealed class DockStageMetricsTests
                 Assert.True(stage.HorizontalInfoAvailable);
                 Assert.True(stage.Sections.Horizontal);
                 Assert.Equal(body < DockStageMetrics.StageOverlayBelow, stage.IsOverlay);
+                Assert.Equal(stage.IsOverlay ? 0 : 1, bar.Opacity);
                 Assert.True(bar.Next.Focus(NavigationMethod.Tab));
                 ContextGestures.Settle(window);
                 Assert.Same(bar.Next, window.FocusManager?.GetFocusedElement());
+                Assert.Equal(1, bar.Opacity);
+                Assert.True(bar.Next.IsEffectivelyVisible && bar.Next.IsEffectivelyEnabled);
 
                 Rect pictureBefore = BoundsIn(picture, stage);
                 Rect barBefore = BoundsIn(bar, stage);
@@ -216,7 +222,7 @@ public sealed class DockStageMetricsTests
                 Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
                 Assert.Equal(firstHeaderBefore, BoundsIn(stage.Sections.Sections[0].Header, stage));
 
-                // Portrait -> Landscape (slow loading): holds Portrait aspect during loading (no 4:3 jump), transitions once ready;
+                // Portrait -> Landscape (slow loading): the dock keeps the same column at every step;
                 // reaching 3 / 3 disables Next and transfers focus cleanly to Previous.
                 BeginLoad("l3", "landscape-3.png", 3, 3);
                 ContextGestures.Settle(window);
@@ -235,12 +241,14 @@ public sealed class DockStageMetricsTests
                 Rect barLandscape = BoundsIn(bar, stage);
                 Rect sectionsLandscape = BoundsIn(stage.Sections, stage);
                 Rect[] columnsLandscape = VisibleColumnBounds(stage.Sections);
-                if (!stage.IsOverlay)
-                    Assert.True(pictureLandscape.Width > pictureBefore.Width);
-                else
-                    Assert.Equal(DockStageMetrics.OverlayActionWidth, pictureLandscape.Width);
+                Assert.Equal(pictureBefore, pictureLandscape);
+                Assert.Equal(barBefore, barLandscape);
+                Assert.Equal(sectionsBefore, sectionsLandscape);
+                Assert.Equal(columnsBefore, columnsLandscape);
+                Assert.Equal(firstHeaderBefore, BoundsIn(stage.Sections.Sections[0].Header, stage));
+                if (stage.IsOverlay) Assert.Equal(DockStageMetrics.OverlayActionWidth, pictureLandscape.Width);
 
-                // Landscape -> Portrait (slow loading): holds Landscape width during loading, then returns cleanly to Portrait.
+                // Landscape -> Portrait (slow loading): the column stays fixed as focus returns to Next.
                 BeginLoad("p1", "portrait-1.png", 1, 3);
                 ContextGestures.Settle(window);
                 Assert.False(bar.Previous.IsEnabled);
@@ -264,7 +272,7 @@ public sealed class DockStageMetricsTests
                 Assert.Equal(sectionsLandscape, BoundsIn(stage.Sections, stage));
                 Assert.True(stage.Sections.Sections.All(section => section.HasContent));
 
-                // Preview privacy: hides all metadata & resets aspect to neutral 4:3 while keeping side-by-side column bounds stable.
+                // Preview privacy clears all metadata and keeps the same side-by-side column bounds.
                 PresentReady("p1", "portrait-1.png", portrait1, 1, 3);
                 ContextGestures.Settle(window);
                 privacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true, LocalMediaPreviewPrivacyMedia = true });
@@ -284,7 +292,7 @@ public sealed class DockStageMetricsTests
                 Rect privacyBar = BoundsIn(bar, stage);
                 Rect privacySections = BoundsIn(stage.Sections, stage);
                 Rect[] privacyColumns = VisibleColumnBounds(stage.Sections);
-                Assert.Equal(pictureLandscape.Width, privacyPicture.Width, 0.5); // Neutral 4:3, never leaks portrait 3:4.
+                Assert.Equal(pictureLandscape.Width, privacyPicture.Width, 0.5);
 
                 // Stepping under Preview privacy keeps identical neutral bounds and exposes zero metadata.
                 PresentReady("l3", "landscape-3.png", landscape, 3, 3);
@@ -471,8 +479,10 @@ public sealed class DockStageMetricsTests
                     await BooruTestSupport.WaitAsync(() => mediaPage.PanelRow?.Index == idxL3 && mediaPage.PanelTask.IsCompleted
                         && panel.CanExposeStageSections && !panel.IsShowingStalePicture && postDock.HasPost, "Media landscape-3 loaded");
                     ContextGestures.Settle(mediaWindow);
-                    if (!stage.IsOverlay)
-                        Assert.True(BoundsIn(panel.Card, stage).Width > cardBefore.Width);
+                    Assert.Equal(cardBefore, BoundsIn(panel.Card, stage));
+                    Assert.Equal(barBefore, BoundsIn(bar, stage));
+                    Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
+                    Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
                 }
 
                 // MediaPage Preview privacy at 1380x860 bottom dock.
@@ -583,7 +593,7 @@ public sealed class DockStageMetricsTests
                         Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
                         Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
 
-                        // Loading landscape holds portrait aspect until decoded.
+                        // Loading and publishing landscape both keep the existing column.
                         sidebar.Describe("No. 983", "landscape-3.png", string.Empty, true, mediumKey: "r-l3");
                         sidebar.SetImageVerification(null);
                         sidebar.ShowLoading(ReaderMediaLoadingLook.DimPrevious, "Loading…");
@@ -669,7 +679,7 @@ public sealed class DockStageMetricsTests
             Assert.Equal(dlSectionsBefore, BoundsIn(downloadsLayout.Sections, downloadsLayout));
             Assert.Equal(dlColumnsBefore, VisibleColumnBounds(downloadsLayout.Sections));
 
-            // Portrait -> Landscape in Downloads · Media: holds Portrait bounds during loading.
+            // Portrait -> Landscape in Downloads · Media keeps the same bounds throughout.
             inspectorStage.ShowPlaceholder("Loading…");
             inspectorStage.Describe(string.Empty, "c-landscape-3.png", string.Empty, true, mediumKey: "dl-l3");
             inspectorStage.SetImageVerification(null);
@@ -684,6 +694,25 @@ public sealed class DockStageMetricsTests
                 "Downloads landscape-3 loaded");
             downloadsFixture.Layout();
             Assert.True(downloadsLayout.HorizontalInfoAvailable);
+            Assert.Equal(dlBarBefore, BoundsIn(downloadsBar, downloadsLayout));
+            Assert.Equal(dlSectionsBefore, BoundsIn(downloadsLayout.Sections, downloadsLayout));
+            Assert.Equal(dlColumnsBefore, VisibleColumnBounds(downloadsLayout.Sections));
+
+            var handle = downloadsFixture.Find<PanelResizeGrip>("InspectorMediaStageGrip");
+            Assert.True(handle.Focus(NavigationMethod.Tab));
+            await session.FlushPreferencesAsync();
+            string settingsPath = Path.Combine(profile.Path, "settings.json");
+            string preferencesBefore = File.ReadAllText(settingsPath);
+            handle.ResizeStarted!.Invoke();
+            for (int step = 1; step <= 20; step++)
+            {
+                handle.ResizeMoved!.Invoke(step * 2);
+                downloadsFixture.Layout();
+                Assert.Equal(preferencesBefore, File.ReadAllText(settingsPath));
+                Assert.Same(handle, mainWindow.FocusManager?.GetFocusedElement());
+            }
+            handle.ResizeCompleted!.Invoke();
+            Assert.True(handle.IsEffectivelyVisible && handle.IsEffectivelyEnabled);
         });
 
     [Fact]
