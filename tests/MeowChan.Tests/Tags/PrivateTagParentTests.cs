@@ -147,6 +147,107 @@ public sealed class PrivateTagParentTests
     }
 
     [Fact]
+    public void DeleteManyRemovesIncidentParentLinksAndSurvivesReload()
+    {
+        using TempDirectory temp = new();
+        TagId a, b, c, d, e, f;
+        long revisionBefore;
+        using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
+        {
+            PrivateTagStore store = new(temp.Path, lease);
+            a = store.Define("a").Tag;
+            b = store.Define("b").Tag;
+            c = store.Define("c").Tag;
+            d = store.Define("d").Tag;
+            e = store.Define("e").Tag;
+            f = store.Define("f").Tag;
+            store.AddParent(a, b);
+            store.AddParent(c, d);
+            store.AddParent(e, f);
+            revisionBefore = store.ReadSnapshot().Revision;
+
+            PrivateTagCommit commit = store.DeleteMany([b, c]);
+            Assert.True(commit.Changed);
+            Assert.Equal(revisionBefore + 1, commit.Snapshot.Revision);
+            Assert.Equal(4, commit.Snapshot.Tags.Count);
+            Assert.Equal(new[] { a, d, e, f }, commit.Snapshot.Tags.Select(tag => tag.Id));
+            PrivateTagParentLink committedLink = Assert.Single(commit.Snapshot.ParentLinks);
+            Assert.Equal(new PrivateTagParentLink(e, f), committedLink);
+            Assert.Empty(commit.Snapshot.ParentLinks.Where(link =>
+                commit.Snapshot.Find(link.Child) == null || commit.Snapshot.Find(link.Parent) == null));
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(temp.Path);
+        PrivateTagStoreSnapshot snapshot = new PrivateTagStore(temp.Path, reopened).ReadSnapshot();
+
+        Assert.Equal(revisionBefore + 1, snapshot.Revision);
+        Assert.Equal(4, snapshot.Tags.Count);
+        Assert.Equal(new[] { a, d, e, f }, snapshot.Tags.Select(tag => tag.Id));
+        PrivateTagParentLink surviving = Assert.Single(snapshot.ParentLinks);
+        Assert.Equal(new PrivateTagParentLink(e, f), surviving);
+        Assert.Empty(snapshot.ParentLinks.Where(link =>
+            snapshot.Find(link.Child) == null || snapshot.Find(link.Parent) == null));
+        Assert.Equal(f, Assert.Single(snapshot.ParentsOf(e)));
+        Assert.Equal(e, Assert.Single(snapshot.ChildrenOf(f)));
+    }
+
+    [Fact]
+    public void DeleteManyWithUnknownTagPreservesParentLinksBytesAndRevision()
+    {
+        using TempDirectory temp = new();
+        TagId a, b, c, d, e, f;
+        long revisionBefore;
+        byte[] bytesBefore;
+        string path = Path.Combine(temp.Path, PrivateTagStore.FileName);
+        using (ProfileLease lease = ProfileLease.Acquire(temp.Path))
+        {
+            PrivateTagStore store = new(temp.Path, lease);
+            a = store.Define("a").Tag;
+            b = store.Define("b").Tag;
+            c = store.Define("c").Tag;
+            d = store.Define("d").Tag;
+            e = store.Define("e").Tag;
+            f = store.Define("f").Tag;
+            store.AddParent(a, b);
+            store.AddParent(c, d);
+            store.AddParent(e, f);
+            revisionBefore = store.ReadSnapshot().Revision;
+            bytesBefore = File.ReadAllBytes(path);
+
+            PrivateTagStoreException error = Assert.Throws<PrivateTagStoreException>(
+                () => store.DeleteMany([b, new TagId(Guid.NewGuid())]));
+            Assert.Equal(PrivateTagStoreError.UnknownTag, error.Error);
+
+            PrivateTagStoreSnapshot after = store.ReadSnapshot();
+            Assert.Equal(revisionBefore, after.Revision);
+            Assert.Equal(6, after.Tags.Count);
+            Assert.Equal(
+                new[]
+                {
+                    new PrivateTagParentLink(a, b),
+                    new PrivateTagParentLink(c, d),
+                    new PrivateTagParentLink(e, f)
+                },
+                after.ParentLinks);
+            Assert.Equal(bytesBefore, File.ReadAllBytes(path));
+        }
+
+        using ProfileLease reopened = ProfileLease.Acquire(temp.Path);
+        PrivateTagStoreSnapshot reloaded = new PrivateTagStore(temp.Path, reopened).ReadSnapshot();
+        Assert.Equal(revisionBefore, reloaded.Revision);
+        Assert.Equal(6, reloaded.Tags.Count);
+        Assert.Equal(
+            new[]
+            {
+                new PrivateTagParentLink(a, b),
+                new PrivateTagParentLink(c, d),
+                new PrivateTagParentLink(e, f)
+            },
+            reloaded.ParentLinks);
+        Assert.Equal(bytesBefore, File.ReadAllBytes(path));
+    }
+
+    [Fact]
     public void MergeRemapsParentLinks()
     {
         using TempDirectory temp = new();
