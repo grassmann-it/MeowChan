@@ -118,6 +118,8 @@ internal static class CountCatalog
         ("media.tile.ownTags.one", "{0} own tag", "{0} eigener Tag"),
         ("media.tags.itemName.one", "{0}, {1} medium", "{0}, {1} Medium"),
         ("downloads.targetWait.more.one", "{0} more waiting target", "{0} weiteres wartendes Ziel"),
-        ("downloads.completed.notice.one", "{0} thread finished", "{0} Thread fertig")
+        ("downloads.completed.notice.one", "{0} thread finished", "{0} Thread fertig"),
+        ("detail.repliesToggle.one", "Toggle {0} reply", "{0} Antwort ein- oder ausklappen"),
+        ("detail.repliesMoreCount.one", "+{0} more reply", "+{0} weitere Antwort")
     };
 }
