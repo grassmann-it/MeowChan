@@ -108,6 +108,35 @@ public sealed class SettingsTransferTests
         Assert.Equal(SettingsImportError.OutOfRange, SettingsTransfer.TryImport(portable.ToJsonString()).Error);
     }
 
+    [Theory]
+    [InlineData("19", SettingsImportError.OutOfRange, null)]
+    [InlineData("20", SettingsImportError.None, 20)]
+    [InlineData("50", SettingsImportError.None, 50)]
+    [InlineData("51", SettingsImportError.OutOfRange, null)]
+    [InlineData("\"47\"", SettingsImportError.InvalidJson, null)]
+    public void StrictImportValidatesPortableMediaPanelAutoWidthPercent(string rawJsonValue, SettingsImportError expectedError, int? expectedPercent)
+    {
+        JsonObject portable = SettingsTransfer.Export(new Config());
+        JsonNode? value = JsonNode.Parse(rawJsonValue);
+        Assert.NotNull(value);
+        portable[nameof(Config.MediaPanelAutoWidthPercent)] = value;
+
+        SettingsImportResult result = SettingsTransfer.TryImport(portable.ToJsonString());
+
+        Assert.Equal(expectedError, result.Error);
+        if (expectedPercent is int percent)
+        {
+            Assert.True(result.IsSuccess);
+            Config imported = Assert.IsType<Config>(result.Settings);
+            Assert.Equal(percent, imported.MediaPanelAutoWidthPercent);
+        }
+        else
+        {
+            Assert.False(result.IsSuccess);
+            Assert.Null(result.Settings);
+        }
+    }
+
     [Fact]
     public void ReaderCalendarAndThreadStripCardWidthsSurviveSettingsCopyAndTransferWithoutOverwritingStripHeight()
     {
