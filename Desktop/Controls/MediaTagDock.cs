@@ -41,6 +41,7 @@ internal sealed class MediaTagDock : Panel
     };
     private readonly Border _rule = new() { Classes = { "thread-dock-rule" }, Height = 1, IsVisible = false, IsHitTestVisible = false };
     private readonly ScrollViewer _editor, _summaryViewport;
+    private readonly Border _top = new() { Height = 1, IsHitTestVisible = false };
     private int _previewRows;
     private readonly TextBlock _notice = new() { IsVisible = false, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     internal WrapPanel Decisions { get; } = new()
@@ -93,9 +94,8 @@ internal sealed class MediaTagDock : Panel
         };
         ScrollViewer.SetIsScrollChainingEnabled(_editor, false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E1");
-        Border top = new() { Height = 1, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
-        top[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong");
-        Children.AddRange([_head, _rule, _editor, top]);
+        _top[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong");
+        Children.AddRange([_head, _rule, _editor, _top]);
     }
 
     internal void Present(IReadOnlyList<string>? tags, string? blocked, bool exposed, int previewRows = 2)
@@ -159,6 +159,7 @@ internal sealed class MediaTagDock : Panel
     {
         double header = MeasureHeader(availableSize.Width);
         _rule.Measure(availableSize);
+        _top.Measure(availableSize);
         double chrome = header + _rule.DesiredSize.Height;
         _editor.Measure(new Size(availableSize.Width, Math.Max(0, availableSize.Height - chrome)));
         return new Size(availableSize.Width, chrome + _editor.DesiredSize.Height);
@@ -171,6 +172,7 @@ internal sealed class MediaTagDock : Panel
         _rule.Arrange(new Rect(0, HeaderHeight, finalSize.Width, rule));
         double start = HeaderHeight + rule;
         _editor.Arrange(new Rect(0, start, finalSize.Width, Math.Max(0, finalSize.Height - start)));
+        _top.Arrange(new Rect(0, 0, finalSize.Width, 1));
         return finalSize;
     }
 }
