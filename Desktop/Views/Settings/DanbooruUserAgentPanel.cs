@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using MeowChan.Desktop;
@@ -17,6 +18,8 @@ namespace MeowChan;
 
 internal sealed class DanbooruUserAgentPanel : Border, IDisposable
 {
+    private const double InputMinWidth = 320;
+    private const double InputMaxWidth = 400;
     private readonly DanbooruUserAgentPreference _preference;
     private readonly TextBlock _title = new() { TextWrapping = TextWrapping.Wrap, Classes = { "workspace-field-label" } };
     private readonly TextBlock _hint = Paragraph();
@@ -25,6 +28,13 @@ internal sealed class DanbooruUserAgentPanel : Border, IDisposable
     private readonly TextBox _input = new() { MaxLength = 64, IsUndoEnabled = false };
     private readonly Button _enable = new() { Classes = { "stretch-action" } };
     private readonly Button _disable = new() { Classes = { "stretch-action" } };
+    private readonly StackPanel _controls = new()
+    {
+        Spacing = WorkspaceMetrics.Space8,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        MinWidth = InputMinWidth,
+        MaxWidth = InputMaxWidth
+    };
     private string? _feedbackKey;
     private bool _confirming;
     private bool _closed;
@@ -51,11 +61,13 @@ internal sealed class DanbooruUserAgentPanel : Border, IDisposable
         _disable.Click += (_, _) => SetUserId(null);
         CommandBindings.EnsureIconBeforeText(_enable, "check", wrapLabel: true);
         CommandBindings.EnsureIconBeforeText(_disable, "x", wrapLabel: true);
+        _controls.Children.AddRange([_input, _enable, _disable]);
         Child = new StackPanel
         {
             Spacing = WorkspaceMetrics.Space8,
-            Children = { _title, _hint, _status, _input, _enable, _disable, _feedback }
+            Children = { _title, _hint, _status, _controls, _feedback }
         };
+        SizeChanged += (_, e) => _controls.MinWidth = Math.Min(InputMinWidth, Math.Max(0, e.NewSize.Width));
         RefreshText();
     }
 

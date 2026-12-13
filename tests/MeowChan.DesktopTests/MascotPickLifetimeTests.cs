@@ -11,36 +11,61 @@ public sealed class MascotPickLifetimeTests
     public async Task FailedHandoffReleasesFileOnceAndKeepsOriginalError(bool failMetadata)
     {
         var failure = new InvalidOperationException();
-        var picker = new Picker(failMetadata ? failure : new IOException(), failMetadata ? null : failure)
+        using var file = new PickedFile(failMetadata ? failure : new IOException(), failMetadata ? null : failure)
         {
             DisposeError = new InvalidOperationException("Cleanup failure")
         };
-
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            MascotStore.PickAsync(picker, "Pick", "Images", CancellationToken.None));
-        Assert.Same(failure, error);
-        Assert.Equal(1, picker.DisposeCount);
+        var picker = new Picker([file]);
+        try
+        {
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                MascotStore.PickAsync(picker, "Pick", "Images", CancellationToken.None));
+            Assert.Same(failure, error);
+            Assert.Equal(1, file.DisposeCount);
+        }
+        finally
+        {
+            file.DisarmCleanup();
+        }
     }
 
     [Fact]
     public async Task UnavailableLengthLeavesOwnershipWithThePick()
     {
-        var picker = new Picker(new IOException());
-        using (var pick = await MascotStore.PickAsync(picker, "Pick", "Images", CancellationToken.None))
+        using var file = new PickedFile(new IOException());
+        var picker = new Picker([file]);
+        try
         {
-            Assert.NotNull(pick);
-            Assert.Equal(0, pick.Length);
-            Assert.Equal("cat.png", pick.Name);
-            Assert.Equal(0, picker.DisposeCount);
+            using (var pick = await MascotStore.PickAsync(picker, "Pick", "Images", CancellationToken.None))
+            {
+                Assert.NotNull(pick);
+                Assert.Equal(0, pick.Length);
+                Assert.Equal("cat.png", pick.Name);
+                Assert.Equal(0, file.DisposeCount);
+            }
+            Assert.Equal(1, file.DisposeCount);
         }
-        Assert.Equal(1, picker.DisposeCount);
+        finally
+        {
+            file.DisarmCleanup();
+        }
     }
 
-    private sealed class PickedFile(Exception metadataError, Exception? nameError, Action dispose) : IStorageFile
+    private sealed class PickedFile(Exception metadataError, Exception? nameError = null) : IStorageFile
     {
+        private bool _cleanupDisarmed;
+        internal int DisposeCount { get; private set; }
+        internal Exception? DisposeError { get; init; }
+        internal void DisarmCleanup() => _cleanupDisarmed = true;
+
         public string Name => nameError == null ? "cat.png" : throw nameError;
         public Task<StorageItemProperties> GetBasicPropertiesAsync() => Task.FromException<StorageItemProperties>(metadataError);
-        public void Dispose() => dispose();
+        public void Dispose()
+        {
+            if (_cleanupDisarmed) return;
+            DisposeCount++;
+            if (DisposeError != null) throw DisposeError;
+        }
         public Uri Path => throw new NotSupportedException();
         public bool CanBookmark => false;
         public Task<Stream> OpenReadAsync() => throw new NotSupportedException();
@@ -51,21 +76,13 @@ public sealed class MascotPickLifetimeTests
         public Task<IStorageItem?> MoveAsync(IStorageFolder destination) => throw new NotSupportedException();
     }
 
-    private sealed class Picker(Exception metadataError, Exception? nameError = null) : IStorageProvider
+    private sealed class Picker(IReadOnlyList<IStorageFile> files) : IStorageProvider
     {
-        internal int DisposeCount { get; private set; }
-        internal Exception? DisposeError { get; init; }
-        private void OnDispose()
-        {
-            DisposeCount++;
-            if (DisposeError != null) throw DisposeError;
-        }
-
         public bool CanOpen => true;
         public bool CanSave => false;
         public bool CanPickFolder => false;
         public Task<IReadOnlyList<IStorageFile>> OpenFilePickerAsync(FilePickerOpenOptions options) =>
-            Task.FromResult<IReadOnlyList<IStorageFile>>([new PickedFile(metadataError, nameError, OnDispose)]);
+            Task.FromResult(files);
         public Task<OpenFilePickerResult> OpenFilePickerWithResultAsync(FilePickerOpenOptions options) => throw new NotSupportedException();
         public Task<IStorageFile?> SaveFilePickerAsync(FilePickerSaveOptions options) => throw new NotSupportedException();
         public Task<SaveFilePickerResult> SaveFilePickerWithResultAsync(FilePickerSaveOptions options) => throw new NotSupportedException();

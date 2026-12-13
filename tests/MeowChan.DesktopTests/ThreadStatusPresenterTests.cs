@@ -37,7 +37,19 @@ public sealed class ThreadStatusPresenterTests
             foreach ((string language, string label) in new[] { ("en", english), ("de", german) })
             {
                 Texts.SetLanguage(language);
-                using ThreadRow? row = number <= 11 ? new(Entry(number)) : null;
+                if (number <= 11)
+                {
+                    using ThreadRow row = new(Entry(number));
+                    AssertState(row, label);
+                }
+                else
+                {
+                    AssertState(null, label);
+                }
+            }
+
+            void AssertState(ThreadRow? row, string label)
+            {
                 ThreadSourceState source = number switch
                 {
                     13 => ThreadSourceState.Archived, 14 => ThreadSourceState.NotFound, _ => ThreadSourceState.Active
@@ -53,7 +65,7 @@ public sealed class ThreadStatusPresenterTests
                 {
                     Assert.Contains(TimestampText.Detail(Now), status.Tip);
                     Assert.Equal("None", commands);
-                    continue;
+                    return;
                 }
 
                 ThreadStatusCommand available = ThreadStatusCommand.Resume | ThreadStatusCommand.Check | ThreadStatusCommand.ShowInDownloads;

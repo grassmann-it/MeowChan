@@ -30,6 +30,8 @@ public sealed class ReaderSideStageTests
             }));
             Control content = largeReader ? page.DetachReader() : page;
             var window = new Window { Width = width, Height = height, Content = content };
+            using var landscapePicture = new RenderTargetBitmap(new PixelSize(600, 300));
+            using var portraitPicture = new RenderTargetBitmap(new PixelSize(300, 600));
             try
             {
                 window.Show();
@@ -52,13 +54,13 @@ public sealed class ReaderSideStageTests
                     {
                         SidebarPlacement = side, SidebarRight = side == MediaSidebarPlacement.Right
                     });
-                    foreach (var (pixels, landscape) in new[] { (new PixelSize(600, 300), true), (new PixelSize(300, 600), false) })
+                    foreach (var (picture, landscape) in new[] { (landscapePicture, true), (portraitPicture, false) })
                     {
+                        PixelSize pixels = picture.PixelSize;
                         sidebar.Describe("No. 500", "picture.png", $"{pixels.Width}×{pixels.Height}", true,
                             mediumKey: sidebar.DescribedMediumKey);
                         sidebar.SetImageVerification(true);
-                        var picture = new RenderTargetBitmap(pixels);
-                        sidebar.ShowPicture(picture, bitmap => bitmap.Dispose(), playable: false,
+                        sidebar.ShowPicture(picture, _ => { }, playable: false,
                             double.PositiveInfinity, double.PositiveInfinity, sidebar.DescribedMediumKey, pixels);
                         ContextGestures.Settle(window);
                         Assert.False(stage.Horizontal);

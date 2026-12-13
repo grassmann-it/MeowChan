@@ -190,33 +190,45 @@ internal sealed partial class LegacyTrashWindow
         bool stacked = width > 0 && width < NarrowStackWindowWidth;
         double height = ClientSize.Height > 0 ? ClientSize.Height : Height;
         bool compact = (width > 0 && width < CompactPreviewWindowWidth) || (height > 0 && height < 510);
-        _largePreview = width >= LargePreviewWindowWidth && height >= LargePreviewWindowHeight;
-        _previewHost.Width = _largePreview ? LargePreviewWidthDip : compact ? CompactPreviewWidthDip : DefaultPreviewWidthDip;
-        _previewHost.Height = _largePreview ? LargePreviewHeightDip : compact ? CompactPreviewHeightDip : DefaultPreviewHeightDip;
-        UpdateDetailRow();
-        if (stacked)
+        bool wantsLarge = width >= LargePreviewWindowWidth && height >= LargePreviewWindowHeight;
+        double largeCap = double.PositiveInfinity;
+        _largePreview = wantsLarge && CanFitLargeDetail(out largeCap);
+        double targetWidth = _largePreview ? LargePreviewWidthDip : compact ? CompactPreviewWidthDip : DefaultPreviewWidthDip;
+        double targetHeight = _largePreview ? LargePreviewHeightDip : compact ? CompactPreviewHeightDip : DefaultPreviewHeightDip;
+        bool previewResized = Math.Abs(_previewHost.Width - targetWidth) > 0.5 || Math.Abs(_previewHost.Height - targetHeight) > 0.5;
+        if (previewResized)
         {
-            _detailHeader.ColumnDefinitions = new ColumnDefinitions("*");
-            _detailHeader.RowDefinitions = new RowDefinitions("Auto,Auto");
-            _detailHeader.RowSpacing = WorkspaceMetrics.Space8;
-            _detailHeader.ColumnSpacing = 0;
-            Grid.SetColumn(_previewHost, 0);
-            Grid.SetRow(_previewHost, 0);
-            Grid.SetColumn(_details, 0);
-            Grid.SetRow(_details, 1);
+            _previewHost.Width = targetWidth;
+            _previewHost.Height = targetHeight;
         }
-        else
+        UpdateDetailRow(_largePreview ? largeCap : double.PositiveInfinity);
+        bool currentlyStacked = _detailHeader.RowDefinitions.Count == 2;
+        if (stacked != currentlyStacked || _detailHeader.RowDefinitions.Count == 0)
         {
-            _detailHeader.ColumnDefinitions = new ColumnDefinitions("Auto,*");
-            _detailHeader.RowDefinitions = new RowDefinitions("Auto");
-            _detailHeader.RowSpacing = 0;
-            _detailHeader.ColumnSpacing = WorkspaceMetrics.Space12;
-            Grid.SetColumn(_previewHost, 0);
-            Grid.SetRow(_previewHost, 0);
-            Grid.SetColumn(_details, 1);
-            Grid.SetRow(_details, 0);
+            if (stacked)
+            {
+                _detailHeader.ColumnDefinitions = new ColumnDefinitions("*");
+                _detailHeader.RowDefinitions = new RowDefinitions("Auto,Auto");
+                _detailHeader.RowSpacing = WorkspaceMetrics.Space8;
+                _detailHeader.ColumnSpacing = 0;
+                Grid.SetColumn(_previewHost, 0);
+                Grid.SetRow(_previewHost, 0);
+                Grid.SetColumn(_details, 0);
+                Grid.SetRow(_details, 1);
+            }
+            else
+            {
+                _detailHeader.ColumnDefinitions = new ColumnDefinitions("Auto,*");
+                _detailHeader.RowDefinitions = new RowDefinitions("Auto");
+                _detailHeader.RowSpacing = 0;
+                _detailHeader.ColumnSpacing = WorkspaceMetrics.Space12;
+                Grid.SetColumn(_previewHost, 0);
+                Grid.SetRow(_previewHost, 0);
+                Grid.SetColumn(_details, 1);
+                Grid.SetRow(_details, 0);
+            }
         }
-        UpdatePreviewBadges();
+        if (previewResized) UpdatePreviewBadges();
     }
 
     private void InvalidatePreview()
