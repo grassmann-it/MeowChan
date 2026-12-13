@@ -236,6 +236,7 @@ public sealed partial class MediaPage
         };
         panel.EmptyActionKey = "emptyState.media.selectFirst";
         panel.EmptyActionRequested += (_, _) => SelectFirstShownMedium();
+        panel.InfoVisibilityChanged += () => _mediaView?.Refresh();
         panel.ReadTagDockPreferences = ReadTagDockPreferences;
         panel.EnableSideTagDock();
         panel.AttachSectionPostDock(CreatePanelPostDock);

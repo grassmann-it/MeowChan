@@ -1428,6 +1428,7 @@
     "readerThreadInfo.cal.current": "현재 날짜",
     "settings.reader.dayCalendarWidth": "날짜 달력 너비",
     "settings.media.minimumStage": "미리보기 최소 높이",
+    "settings.media.maximumStage": "미리보기 최대 높이",
     "readerThreadInfo.cal.last": "마지막 날",
     "readerThreadInfo.cal.prevActive": "이전 게시물 있는 날",
     "readerThreadInfo.cal.nextActive": "다음 게시물 있는 날",

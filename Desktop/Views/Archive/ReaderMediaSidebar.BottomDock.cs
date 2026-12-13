@@ -221,7 +221,7 @@ internal sealed partial class ReaderMediaSidebar
         _bottomTagStampCurrent = stampCurrent;
         if (_tagDock != null)
         {
-            _tagDockPlanWritable = subject != null && services != null && current?.Invoke() != false
+            _tagDockPlanWritable = subject != null && services != null
                 && services.AllowsWrite?.Invoke([subject]) != false;
             _sectionLayout?.InvalidateMeasure();
         }

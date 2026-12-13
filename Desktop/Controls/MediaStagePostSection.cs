@@ -150,9 +150,41 @@ internal sealed class MediaStagePostSection : Decorator
         if (bodyChanged) _post.InvalidateBodyMeasure();
     }
 
+    internal static bool HasAutomaticBodyText(string? text, MediaPostCapture? capture) =>
+        HasAutomaticBodyText(text, capture?.Thread.Summary.Id.Board, capture?.Thread.Summary.Title,
+            capture?.Post.PostId, capture?.Post.Subject);
+
+    internal static bool HasAutomaticBodyText(string? text, string? board, string? threadTitle, string? postId, string? subject)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        string trimmed = text.Trim();
+        string? cleanTitle = threadTitle?.Trim();
+        if (!string.IsNullOrEmpty(cleanTitle) && string.Equals(trimmed, cleanTitle, StringComparison.OrdinalIgnoreCase))
+            return false;
+        string? cleanSubject = subject?.Trim();
+        if (!string.IsNullOrEmpty(cleanSubject) && string.Equals(trimmed, cleanSubject, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!string.IsNullOrWhiteSpace(postId))
+        {
+            string number = "#" + postId.Trim();
+            if (string.Equals(trimmed, number, StringComparison.OrdinalIgnoreCase)) return false;
+            string? cleanBoard = string.IsNullOrWhiteSpace(board) ? null : "/" + board.Trim('/') + "/";
+            string headerLine = string.Join(" ", new[] { number, cleanBoard, cleanTitle }
+                .Where(part => !string.IsNullOrWhiteSpace(part)));
+            if (string.Equals(trimmed, headerLine, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.IsNullOrEmpty(cleanBoard))
+            {
+                string numberAndBoard = number + " " + cleanBoard;
+                if (string.Equals(trimmed, numberAndBoard, StringComparison.OrdinalIgnoreCase)) return false;
+            }
+        }
+        return true;
+    }
+
     internal void RefreshPostBody()
     {
-        bool summary = !string.IsNullOrWhiteSpace(_automaticText.Text) && (Replies.Opening == null || _automatic && !_useReplyPreview);
+        bool summary = HasAutomaticBodyText(_automaticText.Text, AutomaticCapture)
+            && (Replies.Opening == null || _automatic && !_useReplyPreview);
         _automaticText.IsVisible = summary;
         Replies.IsVisible = _useReplyPreview && Replies.Opening != null || !_automatic && !summary;
     }

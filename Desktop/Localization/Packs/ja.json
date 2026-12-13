@@ -1428,6 +1428,7 @@
     "readerThreadInfo.cal.current": "現在の日",
     "settings.reader.dayCalendarWidth": "日付カレンダーの幅",
     "settings.media.minimumStage": "プレビューの最小の高さ",
+    "settings.media.maximumStage": "プレビューの最大の高さ",
     "readerThreadInfo.cal.last": "最後の日",
     "readerThreadInfo.cal.prevActive": "前の投稿がある日",
     "readerThreadInfo.cal.nextActive": "次の投稿がある日",

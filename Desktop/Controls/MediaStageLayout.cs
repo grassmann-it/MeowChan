@@ -30,6 +30,8 @@ internal sealed class MediaStageLayout : Panel
     internal Func<double?>? PictureAspect { get; set; }
     internal Func<bool>? TransportVisible { get; set; }
     internal Func<int>? ReadMinimumStage { get; set; }
+    internal Func<int>? ReadMaximumStage { get; set; }
+    internal bool TagDockPriority { get; set; }
     internal Control? SideEditor { get; set; }
 
     private MediaTagDock? _tagDock;
@@ -59,6 +61,13 @@ internal sealed class MediaStageLayout : Panel
         InvalidateMeasure();
     }
 
+    private void NotifyTagDockPlan(bool wasExpanded, bool expanded, double editorRoom)
+    {
+        if (wasExpanded == expanded && TagDockEditorRoom == editorRoom) return;
+        TagDockEditorRoom = editorRoom;
+        _tagDockPlanChanged?.Invoke(editorRoom);
+    }
+
     private bool MeasureVerticalDetails(Size size)
     {
         _verticalBounds = null;
@@ -76,13 +85,21 @@ internal sealed class MediaStageLayout : Panel
 
         double band = DockStageMetrics.BandHeight;
         double free = Math.Max(0, size.Height - band);
-        double stageMinimum = Math.Min(free, ReadMinimumStage?.Invoke() ?? MediaTagDockPreferences.MinimumStageDefault);
+        MediaTagDockPreferences? dockPrefs = _tagDockPreferences?.Invoke();
+        double stageMinimum = Math.Min(free, ReadMinimumStage?.Invoke() ?? dockPrefs?.MinimumStage ?? MediaTagDockPreferences.MinimumStageDefault);
+        double configuredMaximum = ReadMaximumStage?.Invoke() ?? dockPrefs?.MaximumStage ?? MediaTagDockPreferences.MaximumStageDefault;
+        double stageMaximum = Math.Clamp(configuredMaximum, stageMinimum, free);
         double detailLimit = free - stageMinimum;
+        double naturalPicture = _pictureAspect is > 0
+            ? Math.Clamp(Math.Ceiling(size.Width / _pictureAspect.Value), stageMinimum, stageMaximum) : stageMaximum;
+        double autoDetailLimit = Math.Max(0, free - naturalPicture);
         double sectionHeaders = sections.IsVisible ? sections.MeasureHeaders(size.Width, out _) : 0;
+        double forcedSectionBodies = sections.IsVisible ? sections.MeasureForcedBodies(size.Width) : 0;
         double dockHeight = 0;
+
         if (_tagDock is { } dock)
         {
-            var prefs = _tagDockPreferences!();
+            var prefs = dockPrefs!;
             bool wasExpanded = dock.Expanded;
             bool? choice = _tagDockChoice!();
             bool writable = !Loading && !Horizontal && _tagDockAvailable!();
@@ -91,41 +108,83 @@ internal sealed class MediaStageLayout : Panel
             double header = shown ? dock.MeasureHeader(size.Width) : 0;
             double required = Math.Max(0, detailLimit - sectionHeaders - header);
             CanOpenTagDock = !Horizontal && writable && required >= WorkspaceMetrics.InputHeight;
-            double naturalPicture = _pictureAspect is > 0
-                ? Math.Clamp(Math.Ceiling(size.Width / _pictureAspect.Value), stageMinimum, free) : free;
-            double autoRoom = free - naturalPicture - sectionHeaders - header;
-            double threshold = prefs.InlineHeight + (_tagDockFit == false && !wasExpanded ? prefs.ReopenMargin : 0);
+            bool manualOpen = writable && choice == true && (CanOpenTagDock || wasExpanded);
             bool auto = choice == null && shown && prefs.FillFreeSpace && writable;
-            bool fits = size.Width - 2 * WorkspaceMetrics.SectionInset >= prefs.InlineWidth
-                && required >= threshold && autoRoom >= threshold;
-            if (auto) _tagDockFit = fits;
-            bool expanded = writable && (choice == true && (CanOpenTagDock || wasExpanded)
-                || auto && (fits || dock.EditorHost.IsKeyboardFocusWithin));
-            dock.SetExpanded(expanded);
+            double threshold = prefs.InlineHeight + (_tagDockFit == false && !wasExpanded ? prefs.ReopenMargin : 0);
+            bool widthFits = size.Width - 2 * WorkspaceMetrics.SectionInset >= prefs.InlineWidth && required >= threshold;
+
+            if (manualOpen || TagDockPriority)
+            {
+                double autoDockRoom = Math.Max(0, autoDetailLimit - sectionHeaders - forcedSectionBodies - header);
+                bool fits = widthFits && autoDockRoom >= threshold;
+                if (auto) _tagDockFit = fits;
+                bool expanded = manualOpen || auto && (fits || dock.EditorHost.IsKeyboardFocusWithin);
+                dock.SetExpanded(expanded);
+                if (shown)
+                {
+                    header = dock.MeasureHeader(size.Width);
+                    double maxDock = manualOpen || !fits
+                        ? Math.Max(header, detailLimit - sectionHeaders)
+                        : Math.Max(header, header + autoDockRoom);
+                    dockHeight = expanded
+                        ? Math.Min(maxDock, Math.Max(header + prefs.InlineHeight, dock.MeasureExpanded(size.Width)))
+                        : header;
+                    dock.Measure(new Size(size.Width, dockHeight));
+                }
+                NotifyTagDockPlan(wasExpanded, expanded, expanded && shown ? Math.Max(0, dockHeight - header) : 0);
+                double autoSectionBodies = Math.Max(0, autoDetailLimit - dockHeight - sectionHeaders);
+                Size sectionSlot = new(size.Width, Math.Max(0, detailLimit - dockHeight));
+                sections.FitAutomaticSections(size.Width, autoSectionBodies, sections.IsVisible);
+                sections.Measure(sectionSlot);
+                double sectionHeight = Math.Min(sectionSlot.Height, sections.DesiredSize.Height);
+                double picture = Math.Max(0, free - dockHeight - sectionHeight);
+                _verticalBounds = (new Rect(0, 0, size.Width, picture), new Rect(0, picture, size.Width, band),
+                    new Rect(0, picture + band, size.Width, sectionHeight),
+                    new Rect(0, Math.Max(0, size.Height - dockHeight), size.Width, dockHeight));
+                return true;
+            }
+
+            // Media priority (Tags -> Post -> Facts -> Tag-Dock): fit sections first, then offer leftover automatic room to Tag-Dock.
+            double autoBodiesBeforeDock = Math.Max(0, autoDetailLimit - header - sectionHeaders);
+            sections.FitAutomaticSections(size.Width, autoBodiesBeforeDock, sections.IsVisible);
+            Size provisionalSlot = new(size.Width, Math.Max(0, detailLimit - header));
+            sections.Measure(provisionalSlot);
+            double provisionalSections = Math.Min(provisionalSlot.Height, sections.DesiredSize.Height);
+            double remainingAutoForDock = Math.Max(0, autoDetailLimit - provisionalSections - header);
+            bool fitsAfterSections = widthFits && remainingAutoForDock >= threshold;
+            if (auto) _tagDockFit = fitsAfterSections;
+            bool expandedAfterSections = auto && (fitsAfterSections || dock.EditorHost.IsKeyboardFocusWithin);
+            dock.SetExpanded(expandedAfterSections);
             if (shown)
             {
                 header = dock.MeasureHeader(size.Width);
-                dockHeight = expanded
-                    ? Math.Min(Math.Max(header, detailLimit - sectionHeaders), Math.Max(header + prefs.InlineHeight, dock.MeasureExpanded(size.Width)))
+                double maxDock = !fitsAfterSections
+                    ? Math.Max(header, detailLimit - provisionalSections)
+                    : Math.Max(header, header + remainingAutoForDock);
+                dockHeight = expandedAfterSections
+                    ? Math.Min(maxDock, Math.Max(header + prefs.InlineHeight, dock.MeasureExpanded(size.Width)))
                     : header;
                 dock.Measure(new Size(size.Width, dockHeight));
             }
-            double editorRoom = expanded ? Math.Max(0, dockHeight - header) : 0;
-            if (wasExpanded != expanded || TagDockEditorRoom != editorRoom)
-            {
-                TagDockEditorRoom = editorRoom;
-                _tagDockPlanChanged?.Invoke(editorRoom);
-            }
+            NotifyTagDockPlan(wasExpanded, expandedAfterSections, expandedAfterSections && shown ? Math.Max(0, dockHeight - header) : 0);
+            Size finalSlot = new(size.Width, Math.Max(0, detailLimit - dockHeight));
+            if (finalSlot != provisionalSlot) sections.Measure(finalSlot);
+            double finalSections = Math.Min(finalSlot.Height, sections.DesiredSize.Height);
+            double finalPicture = Math.Max(0, free - dockHeight - finalSections);
+            _verticalBounds = (new Rect(0, 0, size.Width, finalPicture), new Rect(0, finalPicture, size.Width, band),
+                new Rect(0, finalPicture + band, size.Width, finalSections),
+                new Rect(0, Math.Max(0, size.Height - dockHeight), size.Width, dockHeight));
+            return true;
         }
 
-        Size sectionSlot = new(size.Width, Math.Max(0, detailLimit - dockHeight));
-        sections.FitAutomaticSections(sectionSlot, sections.IsVisible);
-        sections.Measure(sectionSlot);
-        double sectionHeight = Math.Min(sectionSlot.Height, sections.DesiredSize.Height);
-        double picture = Math.Max(0, free - dockHeight - sectionHeight);
-        _verticalBounds = (new Rect(0, 0, size.Width, picture), new Rect(0, picture, size.Width, band),
-            new Rect(0, picture + band, size.Width, sectionHeight),
-            new Rect(0, Math.Max(0, size.Height - dockHeight), size.Width, dockHeight));
+        double autoBodies = Math.Max(0, autoDetailLimit - sectionHeaders);
+        Size slot = new(size.Width, detailLimit);
+        sections.FitAutomaticSections(size.Width, autoBodies, sections.IsVisible);
+        sections.Measure(slot);
+        double usedSections = Math.Min(slot.Height, sections.DesiredSize.Height);
+        double stageHeight = Math.Max(0, free - usedSections);
+        _verticalBounds = (new Rect(0, 0, size.Width, stageHeight), new Rect(0, stageHeight, size.Width, band),
+            new Rect(0, stageHeight + band, size.Width, usedSections), default);
         return true;
     }
 
@@ -309,9 +368,11 @@ internal sealed class MediaStageLayout : Panel
             if (automatic)
             {
                 double pictureRoom = Math.Max(0, available - _sideHeadersHeight);
+                double maxStage = Math.Max(ReadMinimumStage?.Invoke() ?? MediaTagDockPreferences.MinimumStageDefault,
+                    ReadMaximumStage?.Invoke() ?? MediaTagDockPreferences.MaximumStageDefault);
                 height = _pictureAspect is > 0
-                    ? Math.Min(pictureRoom, Math.Ceiling(size.Width / _pictureAspect.Value))
-                    : pictureRoom;
+                    ? Math.Min(pictureRoom, Math.Min(maxStage, Math.Ceiling(size.Width / _pictureAspect.Value)))
+                    : Math.Min(pictureRoom, maxStage);
             }
             else if (!Horizontal && _sideAspect > 0)
                 height = DockStageMetrics.SidePictureHeight(size.Width, available, _sideAspect);
@@ -395,7 +456,8 @@ internal sealed class MediaStageLayout : Panel
         _overlayBackground.Measure(bounds.Bar.Size);
         _bar.Measure(bounds.Bar.Size);
         _grip.Measure(bounds.Grip.Size);
-        _sections?.FitAutomaticSections(bounds.Sections.Size, _sections.IsVisible && !Obscured && !Protected);
+        _sections?.FitAutomaticSections(bounds.Sections.Width, Math.Max(0, bounds.Sections.Height - _sideHeadersHeight),
+            _sections.IsVisible && !Obscured && !Protected);
         _sections?.Measure(bounds.Sections.Size);
         SideEditor?.Measure(bounds.Editor.Size);
         return size;

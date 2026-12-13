@@ -4328,6 +4328,7 @@
     "readerThreadInfo.cal.current": "Giorno attuale",
     "settings.reader.dayCalendarWidth": "Larghezza del calendario",
     "settings.media.minimumStage": "Altezza minima dell’anteprima",
+    "settings.media.maximumStage": "Altezza massima dell’anteprima",
     "readerThreadInfo.cal.last": "Ultimo giorno",
     "readerThreadInfo.cal.prevActive": "Giorno precedente con messaggi",
     "readerThreadInfo.cal.nextActive": "Giorno successivo con messaggi",

@@ -222,6 +222,7 @@ public partial class ArchivePage
             BuildTagMenu = (chip, tag) => BuildPanelTagMenu?.Invoke(chip, tag)
         };
         sidebar.UseQuietEmptyState();
+        sidebar.InfoVisibilityChanged += RefreshReaderViewFlyout;
         if (_largeReader) ReaderHostingStep("sidebar.created");
         PanelResizeGrip splitter = new PanelResizeGrip
         {

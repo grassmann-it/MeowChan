@@ -24,7 +24,7 @@ internal sealed partial class ReaderMediaSidebar
     private MediaInfoSection? _tagsSection, _fileSection;
     private MediaSectionPreferences _sectionPreferences = new();
     private Action<MediaSectionPreferences>? _saveSections;
-    private bool _sectionsObscured, _sectionRefreshQueued, _sectionTargetInvalidated;
+    private bool _sectionsObscured, _sectionRefreshQueued, _sectionTargetInvalidated, _expandFileSectionWhenReady;
     private int _sectionRefreshRevision = -1, _sectionRefreshToken;
     private MediaStageBar? _sectionBar;
     private string? _sectionColor;
@@ -99,6 +99,7 @@ internal sealed partial class ReaderMediaSidebar
                     ? _sections.SideAutomatic : _sectionPreferences.AutoExpand
             };
             _saveSections?.Invoke(_sectionPreferences);
+            InfoVisibilityChanged?.Invoke();
         };
         ApplySectionPreferences();
         return _sections;
@@ -115,12 +116,16 @@ internal sealed partial class ReaderMediaSidebar
         _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo)
         {
             SideOnlySections = fileOnly, ClipToBounds = fileOnly, Horizontal = _isBottomDock, PictureAspect = SideStageAspect,
-            TransportVisible = () => _videoRow.IsVisible, ReadMinimumStage = () => TagDockPreferences.MinimumStage
+            TransportVisible = () => _videoRow.IsVisible,
+            ReadMinimumStage = () => TagDockPreferences.MinimumStage,
+            ReadMaximumStage = () => TagDockPreferences.MaximumStage,
+            TagDockPriority = _keepInlineEditor
         };
         _sectionLayout.PictureWidthChanged = width =>
         {
             _sectionPreferences = _sectionPreferences with { PictureWidth = width };
             _saveSections?.Invoke(_sectionPreferences);
+            InfoVisibilityChanged?.Invoke();
         };
         _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
         AttachSideTagDock(_sectionLayout);
@@ -186,9 +191,12 @@ internal sealed partial class ReaderMediaSidebar
         _tagDockReturnFocus = null;
         _sectionLayout?.ResetTagDockFit();
     }
-    internal bool InfoVisible => _sectionLayout != null
-        ? _sectionLayout.InfoChecked
-        : _sections?.InfoVisible ?? FactsFlyout.IsOpen;
+    internal bool InfoVisible => ReadStageInfoColumnVisible?.Invoke() is { } columnVisible
+        ? columnVisible || FactsFlyout.IsOpen
+        : _sectionLayout != null
+            ? _sectionLayout.InfoChecked || FactsFlyout.IsOpen
+            : (_sections?.InfoVisible ?? false) || FactsFlyout.IsOpen;
+
     internal void ToggleInfoPanel()
     {
         if (_sections == null || _isBottomDock && _horizontalStageInfo) ToggleDetails();
@@ -196,7 +204,55 @@ internal sealed partial class ReaderMediaSidebar
         {
             if (_tagDock != null && _sections.SideInfoVisible && _tagDock.Expanded) CloseSideTagDock(remember: false);
             _sections.ToggleInfo();
+            InfoVisibilityChanged?.Invoke();
         }
+    }
+
+    private bool TryToggleSideFileSection(bool wasShown)
+    {
+        if (_sections == null || _fileSection == null || _isBottomDock) return false;
+        FactsFlyout.Hide();
+        if (!IsEffectivelyVisible) return true;
+        if (!wasShown)
+        {
+            if (!_sections.SideInfoVisible) _sections.ToggleInfo();
+            if (_fileSection.HasContent && !IsStageSectionLoading && !IsStageSectionProtected)
+            {
+                if (!_fileSection.Expanded) _fileSection.Header.IsChecked = true;
+                else _sections.Select(_fileSection, true);
+            }
+            else
+            {
+                _expandFileSectionWhenReady = true;
+            }
+            return true;
+        }
+        if (IsStageSectionCovered || IsStageSectionProtected) return true;
+        if (!_sections.SideInfoVisible)
+        {
+            _sections.ToggleInfo();
+            if (_fileSection.HasContent && !IsStageSectionLoading)
+            {
+                if (!_fileSection.Expanded) _fileSection.Header.IsChecked = true;
+                else _sections.Select(_fileSection, true);
+            }
+            else
+            {
+                _expandFileSectionWhenReady = true;
+            }
+            return true;
+        }
+        if (_fileSection.HasContent && !IsStageSectionLoading)
+        {
+            bool expand = !_fileSection.Expanded;
+            _fileSection.Header.IsChecked = expand;
+            if (_fileSection.Expanded != expand) _sections.Select(_fileSection, expand);
+        }
+        else
+        {
+            _expandFileSectionWhenReady = !_expandFileSectionWhenReady;
+        }
+        return true;
     }
 
     internal Control? SectionFocusTarget => IsStageSectionCovered || IsStageSectionProtected
@@ -350,12 +406,23 @@ internal sealed partial class ReaderMediaSidebar
         _sectionTargetInvalidated = false;
         PresentSideTagDock();
         SyncStageLayoutState();
+        if (_expandFileSectionWhenReady)
+        {
+            _expandFileSectionWhenReady = false;
+            if (!_isBottomDock && _fileSection is { HasContent: true } && !IsStageSectionProtected)
+            {
+                if (!_sections.SideInfoVisible) _sections.ToggleInfo();
+                if (!_fileSection.Expanded) _fileSection.Header.IsChecked = true;
+                else _sections.Select(_fileSection, true);
+            }
+        }
         _sectionLayout?.InvalidateMeasure();
     }
 
     private void ClearStageSectionContent()
     {
         if (_sections == null) return;
+        _expandFileSectionWhenReady = false;
         _sectionRefreshToken++;
         _sectionRefreshQueued = false;
         _sectionRefreshRevision = -1;

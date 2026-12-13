@@ -353,7 +353,8 @@ internal sealed partial class BooruWorkbenchView
     };
 
     private void ApplySidebarSectionPreferences(Config config) =>
-        _mediaSidebar.ConfigureSectionChoices(SectionChoices(config.EffectiveBooruDetailSections), config.TagDock.MinimumStage);
+        _mediaSidebar.ConfigureSectionChoices(SectionChoices(config.EffectiveBooruDetailSections),
+            config.TagDock.MinimumStage, config.TagDock.MaximumStage);
 
     private void SaveSidebarSection(bool? info, bool expanded)
     {
@@ -363,7 +364,7 @@ internal sealed partial class BooruWorkbenchView
         BooruResultView view = _resultView;
         BooruDetailSectionChoices choices = SectionChoices(current.EffectiveBooruDetailSections);
         choices = info switch { true => choices with { Info = expanded }, false => choices with { Tags = expanded }, null => new() };
-        _mediaSidebar.ConfigureSectionChoices(choices, current.TagDock.MinimumStage);
+        _mediaSidebar.ConfigureSectionChoices(choices, current.TagDock.MinimumStage, current.TagDock.MaximumStage);
         if (MediaSidebarSettings is not { } host) return;
         _savingSidebarSections++;
         OpenActions.Start(async () =>

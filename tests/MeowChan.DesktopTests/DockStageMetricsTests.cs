@@ -996,6 +996,238 @@ public sealed class DockStageMetricsTests
             finally { window.Close(); }
         });
 
+    [Fact]
+    public void HorizontalBottomDockHidesSectionChevronsWhileShiftITogglesAllColumnsAndSideModeRestoresDisclosures() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ReaderMediaSidebar sidebar = new() { DecisionKeyContext = "media" };
+            MediaInfoSection post = sidebar.CreatePostSection();
+            MediaStageBar bar = new("HorizontalChevrons");
+            Border picture = new();
+            MediaStageLayout stage = sidebar.PlaceStageSections(picture, bar, post, horizontalInfo: true);
+            stage.Height = 280;
+            sidebar.SetDockPlacement(atBottom: true, width: 1380);
+            sidebar.SetSectionExposureCallback(exposed =>
+            {
+                if (exposed) post.Present(() => new TextBlock { Text = "Reply body" }, "#1");
+                else post.Clear();
+            });
+            sidebar.Frame.Focusable = true;
+            Window window = new()
+            {
+                Width = 1380, Height = 1040,
+                Content = new Grid { Children = { sidebar, stage } },
+                Classes = { MotionPolicy.OffClass }
+            };
+            using RenderTargetBitmap landscape = new(new PixelSize(1920, 1080));
+            try
+            {
+                window.Show();
+                sidebar.Describe("No. 1", "IMG_8232.jpg", "1920×1080", true, mediumKey: "m1");
+                sidebar.SetImageVerification(true);
+                sidebar.SetTags(["landscape"], null);
+                sidebar.SetSectionTagTarget(() => true, null);
+                sidebar.ShowPicture(landscape, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "m1", landscape.PixelSize);
+                ContextGestures.Settle(window);
+
+                Assert.True(stage.Sections.Horizontal);
+                Assert.True(stage.Sections.IsVisible);
+                Assert.All(stage.Sections.Sections, section =>
+                {
+                    Assert.True(section.HasContent);
+                    Assert.False(section.Header.IsEnabled);
+                    Assert.False(section.Header.Focusable);
+                    Assert.False(section.Header.IsTabStop);
+                    Assert.Null(ToolTip.GetTip(section.Header));
+                    IconGlyph chevron = Assert.Single(section.Header.GetVisualDescendants().OfType<IconGlyph>());
+                    Assert.False(chevron.IsVisible);
+                });
+
+                Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
+                Assert.True(sidebar.RouteInfoKey(new KeyEventArgs
+                {
+                    Key = Key.I, KeyModifiers = KeyModifiers.Shift, Source = sidebar.Frame
+                }));
+                ContextGestures.Settle(window);
+                Assert.False(stage.Sections.IsVisible);
+
+                Assert.True(sidebar.RouteInfoKey(new KeyEventArgs
+                {
+                    Key = Key.I, KeyModifiers = KeyModifiers.Shift, Source = sidebar.Frame
+                }));
+                ContextGestures.Settle(window);
+                Assert.True(stage.Sections.IsVisible);
+
+                sidebar.SetDockPlacement(atBottom: false);
+                stage.Height = double.NaN;
+                window.Width = 420;
+                ContextGestures.Settle(window);
+                Assert.False(stage.Sections.Horizontal);
+                Assert.All(stage.Sections.Sections, section =>
+                {
+                    Assert.True(section.Header.IsEnabled);
+                    Assert.True(section.Header.Focusable);
+                    Assert.True(section.Header.IsTabStop);
+                    Assert.Equal(Texts.T("media.sections.disclosure"), ToolTip.GetTip(section.Header));
+                    IconGlyph chevron = Assert.Single(section.Header.GetVisualDescendants().OfType<IconGlyph>());
+                    Assert.True(chevron.IsVisible);
+                });
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
+    public void ClosingFactsFlyoutRefreshesOpenViewFlyoutInfoSwitchAndStageColumnVisibilityReportsTrue() =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ReaderMediaSidebar sidebar = new() { DecisionKeyContext = "downloads" };
+            Button trigger = new();
+            Window window = new()
+            {
+                Width = 1380, Height = 1040,
+                Content = new Grid { Children = { trigger, sidebar } },
+                Classes = { MotionPolicy.OffClass }
+            };
+            ViewFlyout view = null!;
+            view = new ViewFlyout("DownloadsInfoSyncView",
+                () => new ViewFlyoutModel(
+                [
+                    new("view.show",
+                    [
+                        ViewRow.Switch(new(LayoutMenuRowKind.Toggle, MediaInfoSections.InfoKey, Texts.T(MediaInfoSections.InfoKey))
+                        {
+                            Checked = sidebar.InfoVisible
+                        })
+                    ])
+                ], new(LayoutMenuRowKind.Action, "reset", "")),
+                row =>
+                {
+                    if (row.Id == MediaInfoSections.InfoKey) sidebar.ToggleInfoPanel();
+                },
+                ViewFlyout.MoreId, () => { });
+            sidebar.InfoVisibilityChanged += () => view.Refresh();
+            using RenderTargetBitmap landscape = new(new PixelSize(1920, 1080));
+            try
+            {
+                window.Show();
+                sidebar.Describe("No. 1", "IMG_8232.jpg", "1920×1080", true, mediumKey: "d1");
+                sidebar.SetImageVerification(true);
+                sidebar.ShowPicture(landscape, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "d1", landscape.PixelSize);
+                ContextGestures.Settle(window);
+
+                view.Show(trigger);
+                ContextGestures.Settle(window);
+                ToggleSwitch infoSwitch = Assert.IsType<ToggleSwitch>(view.EditorOf(MediaInfoSections.InfoKey));
+                Assert.False(infoSwitch.IsChecked == true);
+                Assert.False(sidebar.FactsFlyout.IsOpen);
+
+                infoSwitch.IsChecked = true;
+                ContextGestures.Settle(window);
+                Assert.True(view.IsOpen);
+                Assert.True(sidebar.FactsFlyout.IsOpen);
+                Assert.True(sidebar.InfoVisible);
+                Assert.True(infoSwitch.IsChecked == true);
+
+                sidebar.FactsFlyout.Hide();
+                ContextGestures.Settle(window);
+                Assert.True(view.IsOpen);
+                Assert.False(sidebar.FactsFlyout.IsOpen);
+                Assert.False(sidebar.InfoVisible);
+                Assert.False(infoSwitch.IsChecked == true);
+
+                bool inlineColumnVisible = false;
+                sidebar.ReadStageInfoColumnVisible = () => inlineColumnVisible;
+                sidebar.ToggleStageInfoColumn = () =>
+                {
+                    inlineColumnVisible = !inlineColumnVisible;
+                    return true;
+                };
+                infoSwitch.IsChecked = true;
+                ContextGestures.Settle(window);
+                Assert.True(inlineColumnVisible);
+                Assert.False(sidebar.FactsFlyout.IsOpen);
+                Assert.True(sidebar.InfoVisible);
+                Assert.True(infoSwitch.IsChecked == true);
+
+                sidebar.ToggleInfoPanel();
+                ContextGestures.Settle(window);
+                Assert.False(inlineColumnVisible);
+                Assert.False(sidebar.InfoVisible);
+                Assert.False(infoSwitch.IsChecked == true);
+            }
+            finally
+            {
+                view.Dispose();
+                window.Close();
+            }
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void VerticalSideDockShiftITogglesFileSectionWithoutOpeningDuplicateFactsFlyout(bool fileOnly) =>
+        BooruComponentDispatcher.Run(() =>
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            ReaderMediaSidebar sidebar = new(keepInlineEditor: fileOnly)
+            {
+                DecisionKeyContext = fileOnly ? "tagging" : "reader"
+            };
+            MediaInfoSection? post = fileOnly ? sidebar.CreatePostSection() : null;
+            sidebar.AttachStageBar("VerticalShiftIBar", fileOnly: fileOnly, post: post, sections: true);
+            sidebar.ConfigureStageSections(new());
+            if (post != null)
+            {
+                sidebar.SetSectionExposureCallback(exposed =>
+                {
+                    if (exposed) post.Present(() => new TextBlock { Text = "Short post commentary" }, "#12");
+                    else post.Clear();
+                });
+            }
+            sidebar.Frame.Focusable = true;
+            Window window = new() { Content = sidebar, Width = 420, Height = 860, Classes = { MotionPolicy.OffClass } };
+            using RenderTargetBitmap portrait = new(new PixelSize(360, 640));
+            try
+            {
+                window.Show();
+                sidebar.SetDockPlacement(atBottom: false);
+                sidebar.Describe("No. 12", "buffalo.jpg", "360×640", true, mediumKey: "p12");
+                sidebar.SetImageVerification(true);
+                sidebar.SetTags(["portrait", "wildlife"], null);
+                sidebar.SetSectionTagTarget(() => true, null);
+                sidebar.ShowPicture(portrait, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "p12", portrait.PixelSize);
+                ContextGestures.Settle(window);
+
+                MediaStageLayout stage = Assert.Single(sidebar.GetVisualDescendants().OfType<MediaStageLayout>());
+                MediaInfoSection fileSection = Assert.Single(stage.Sections.Sections, section => section.Kind == MediaInfoSectionKind.File);
+                Assert.True(fileSection.Expanded);
+                Assert.False(sidebar.FactsFlyout.IsOpen);
+
+                Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
+                Assert.True(sidebar.RouteInfoKey(new KeyEventArgs
+                {
+                    Key = Key.I, KeyModifiers = KeyModifiers.Shift, Source = sidebar.Frame
+                }));
+                ContextGestures.Settle(window);
+                Assert.False(fileSection.Expanded);
+                Assert.False(sidebar.FactsFlyout.IsOpen);
+
+                sidebar.ToggleFactsFromShortcut(wasShown: true);
+                ContextGestures.Settle(window);
+                Assert.True(fileSection.Expanded);
+                Assert.False(sidebar.FactsFlyout.IsOpen);
+            }
+            finally { window.Close(); }
+        });
+
     private static Rect BoundsIn(Visual visual, Visual root) =>
         visual.TranslatePoint(default, root) is { } origin ? new Rect(origin, visual.Bounds.Size) : default;
 

@@ -1789,6 +1789,129 @@ public sealed class BooruMediaSidebarTests
         Assert.True(log.Cycles.IsEmpty, string.Join("\n", log.Cycles));
     });
 
+    [Fact]
+    public void AutomaticFirstOpenPrioritizesFullWidthStageAndKeepsClosedInfoReachableAcrossLongTagLists() =>
+        InWindow((harness, model, view, window) =>
+        {
+            window.PlatformImpl!.Resize(new Size(1380, 940), WindowResizeReason.User);
+            Config config = new();
+            view.MediaSidebarSettings = new QuickSettingsHost
+            {
+                CurrentConfig = () => config,
+                SaveAsync = update => { update(config); return Task.CompletedTask; }
+            };
+            static BooruPostView PostWithSize(string id, int width, int height, BooruTag[] tags) =>
+                BooruPostView.From(new BooruPost(
+                    new BooruPostId(BooruUiFixtures.Source, id),
+                    BooruFieldPresence.All,
+                    new Uri($"https://danbooru.donmai.us/posts/{id}"),
+                    new DateTimeOffset(2026, 11, 1, 8, 0, 0, TimeSpan.Zero),
+                    BooruRating.General, "g", 12, 3, tags,
+                    [
+                        new BooruMediaVariant(BooruMediaRole.Preview, new Uri($"https://cdn.donmai.us/180x180/{id}.jpg"), ".jpg", null, width, height),
+                        new BooruMediaVariant(BooruMediaRole.Original, new Uri($"https://cdn.donmai.us/original/{id}.png"), ".png", 1_234_567, width, height)
+                    ],
+                    null, false, false));
+
+            BooruTag[] tags33 = Enumerable.Range(1, 33)
+                .Select(index => new BooruTag($"character_tag_{index:00}", index <= 3 ? BooruTagCategory.Artist : BooruTagCategory.General))
+                .ToArray();
+            BooruTag[] tags121 = Enumerable.Range(1, 121)
+                .Select(index => new BooruTag($"very_long_general_tag_{index:000}", BooruTagCategory.General))
+                .ToArray();
+            byte[] preview33 = Png(400, 363);
+            byte[] preview121 = Png(420, 266);
+            harness.Previews.OnPreview = post => post.PostId == "12749662" ? preview121 : preview33;
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true,
+                    PostWithSize("12749678", 2000, 1813, tags33),
+                    PostWithSize("12749662", 2095, 1327, tags121))));
+
+            // Befund 1: List first open uses full dock width for the stage first, opens Tags, and folds Info when both + archive don't fit.
+            view.SetResultView(BooruResultView.List, save: false);
+            view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, Config.BooruMediaSidebarDockHeightDefault);
+            Search(model, view);
+            view.ApplyMediaSidebarWidthForTests(445);
+            BooruMediaSidebar sidebar = Sidebar(view);
+            sidebar.PresentArchiveAction(new Button { Content = new StackPanel { Height = 40 } });
+            SettlePreview(sidebar, window);
+
+            double expectedFullWidthHeight = Math.Ceiling(sidebar.Bounds.Width / (2000d / 1813));
+            Assert.True(sidebar.PreviewFrameForTests.Bounds.Height >= expectedFullWidthHeight - 1);
+            Assert.True(sidebar.TagsOpen);
+            Assert.False(sidebar.Info.IsChecked == true);
+            Assert.False(sidebar.Facts.IsEffectivelyVisible);
+
+            TextBlock infoHeading = ById<TextBlock>(sidebar, "BooruMediaInfoHeading");
+            void AssertInfoLabelVisible()
+            {
+                Assert.True(sidebar.Info.IsEffectivelyVisible);
+                Assert.True(infoHeading.IsEffectivelyVisible);
+                Assert.Equal(Texts.T("gallery.toolbar.label.info"), infoHeading.Text);
+                Assert.True(infoHeading.Bounds.Width > 16);
+                Rect infoInSidebar = In(sidebar.Info, sidebar);
+                Assert.InRange(infoInSidebar.Bottom, 0, sidebar.Bounds.Height + 1);
+            }
+            AssertInfoLabelVisible();
+
+            // Manual open of Info may shrink the stage toward MinimumStage; closing restores full-width stage height and keeps "Info" label.
+            ContextGestures.Click(sidebar.Info);
+            Settle(window);
+            Assert.True(sidebar.Info.IsChecked == true);
+            Assert.True(sidebar.Facts.IsEffectivelyVisible);
+            Assert.True(sidebar.PreviewFrameForTests.Bounds.Height < expectedFullWidthHeight);
+            Assert.True(sidebar.PreviewFrameForTests.Bounds.Height >= config.TagDock.MinimumStage - 1);
+            AssertInfoLabelVisible();
+
+            ContextGestures.Click(sidebar.Info);
+            Settle(window);
+            Assert.False(sidebar.Info.IsChecked == true);
+            Assert.True(sidebar.PreviewFrameForTests.Bounds.Height >= expectedFullWidthHeight - 1);
+            AssertInfoLabelVisible();
+
+            // Befund 2: Grid view with 121 tags — closed Info bar stays pinned at the bottom without scrolling, across two open/close cycles.
+            view.SetResultView(BooruResultView.Grid, save: false);
+            view.SetCursor("12749662");
+            SettlePreview(sidebar, window);
+            if (!sidebar.TagsOpen)
+            {
+                ToggleSourceTags(sidebar);
+                Settle(window);
+            }
+            if (sidebar.Info.IsChecked == true)
+            {
+                ContextGestures.Click(sidebar.Info);
+                Settle(window);
+            }
+
+            Assert.True(sidebar.ContentScroll.Extent.Height > sidebar.ContentScroll.Viewport.Height);
+            for (int cycle = 0; cycle < 2; cycle++)
+            {
+                AssertInfoLabelVisible();
+                Rect pinnedClosed = In(sidebar.Info, sidebar);
+                Assert.InRange(sidebar.Bounds.Height - pinnedClosed.Bottom, -1, 4);
+                Assert.Equal(DockStageMetrics.SectionHeaderHeight, pinnedClosed.Height, 0);
+
+                sidebar.ContentScroll.Offset = new Vector(0, 180);
+                Settle(window);
+                AssertInfoLabelVisible();
+                Assert.InRange(sidebar.Bounds.Height - In(sidebar.Info, sidebar).Bottom, -1, 4);
+
+                ContextGestures.Click(sidebar.Info);
+                Settle(window);
+                Assert.True(sidebar.Info.IsChecked == true);
+                Assert.True(sidebar.Facts.IsEffectivelyVisible);
+                AssertInfoLabelVisible();
+
+                ContextGestures.Click(sidebar.Info);
+                Settle(window);
+                Assert.False(sidebar.Info.IsChecked == true);
+                Assert.False(sidebar.Facts.IsEffectivelyVisible);
+                AssertInfoLabelVisible();
+                Assert.InRange(sidebar.Bounds.Height - In(sidebar.Info, sidebar).Bottom, -1, 4);
+            }
+        });
+
     private sealed class LayoutCycleLog(ILogSink? previous) : ILogSink
     {
         internal ConcurrentQueue<string> Cycles { get; } = new();

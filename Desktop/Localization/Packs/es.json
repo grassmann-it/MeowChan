@@ -1452,6 +1452,7 @@
     "readerThreadInfo.cal.current": "Día actual",
     "settings.reader.dayCalendarWidth": "Ancho del calendario diario",
     "settings.media.minimumStage": "Altura mínima del visor",
+    "settings.media.maximumStage": "Altura máxima del visor",
     "readerThreadInfo.cal.last": "Último día",
     "readerThreadInfo.cal.prevActive": "Día anterior con publicaciones",
     "readerThreadInfo.cal.nextActive": "Día siguiente con publicaciones",

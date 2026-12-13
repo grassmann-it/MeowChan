@@ -1470,6 +1470,7 @@
     "readerThreadInfo.cal.current": "Текущий день",
     "settings.reader.dayCalendarWidth": "Ширина календаря",
     "settings.media.minimumStage": "Минимальная высота просмотра",
+    "settings.media.maximumStage": "Максимальная высота просмотра",
     "readerThreadInfo.cal.last": "Последний день",
     "readerThreadInfo.cal.prevActive": "Предыдущий день с сообщениями",
     "readerThreadInfo.cal.nextActive": "Следующий день с сообщениями",

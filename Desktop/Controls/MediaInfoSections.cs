@@ -31,7 +31,7 @@ internal sealed class MediaInfoSection : StackPanel
     private string? _suffix;
     private bool _restoring;
     private bool _automaticBody, _canMeasureAutomatically;
-    private bool _keepSlot, _protected, _loading;
+    private bool _keepSlot, _protected, _loading, _fixedHeading;
 
     internal MediaInfoSection(MediaInfoSectionKind kind, string titleKey)
     {
@@ -187,6 +187,17 @@ internal sealed class MediaInfoSection : StackPanel
         IsVisible = _keepSlot;
     }
 
+    internal void SetFixedHeading(bool fixedHeading)
+    {
+        if (_fixedHeading == fixedHeading) return;
+        _fixedHeading = fixedHeading;
+        _chevron.IsVisible = !fixedHeading;
+        Header.IsEnabled = !fixedHeading;
+        Header.Focusable = !fixedHeading;
+        Header.IsTabStop = !fixedHeading;
+        Localize();
+    }
+
     internal void Localize()
     {
         if (_protected)
@@ -201,7 +212,7 @@ internal sealed class MediaInfoSection : StackPanel
         }
         string title = Title;
         string name = _suffix is { Length: > 0 } ? title + " · " + _suffix : title;
-        PresentHeader(name, Texts.T("media.sections.disclosure"));
+        PresentHeader(name, _fixedHeading ? null : Texts.T("media.sections.disclosure"));
     }
 
     private void PresentHeader(string? name, string? tooltip)
@@ -390,7 +401,7 @@ internal sealed class MediaInfoSections : Panel
     {
         foreach (var section in _sections)
         {
-            section.Header.IsEnabled = !Horizontal;
+            section.SetFixedHeading(Horizontal);
             if (UsingAutomatic) continue;
             section.SetAutomaticBody(false);
             section.Restore(InfoVisible && (Horizontal || !_useHorizontalPreference && OpenSection == section.Kind));
@@ -407,7 +418,7 @@ internal sealed class MediaInfoSections : Panel
             section.SetSlotMode(keepSlots, isProtected, isLoading);
     }
 
-    internal void FitAutomaticSections(Size slot, bool canExpose)
+    internal void FitAutomaticSections(double width, double autoBodyBudget, bool canExpose)
     {
         if (!UsingAutomatic) return;
         if (!canExpose || _protected || _loading)
@@ -415,10 +426,10 @@ internal sealed class MediaInfoSections : Panel
             foreach (var section in _sections) section.Restore(false);
             return;
         }
-        double remaining = Math.Max(0, slot.Height - MeasureHeaders(slot.Width, out _));
+        double remaining = Math.Max(0, autoBodyBudget);
         foreach (MediaInfoSection section in _sections)
             if (IsForcedOpen(section) && section.HasContent)
-                remaining = Math.Max(0, remaining - section.MeasureBody(slot.Width));
+                remaining = Math.Max(0, remaining - section.MeasureBody(width));
 
         foreach (MediaInfoSection section in _sections)
         {
@@ -428,13 +439,28 @@ internal sealed class MediaInfoSections : Panel
             bool expanded = overridden && IsForcedOpen(section) && section.HasContent;
             if (!overridden && section.CanMeasureAutomatically && remaining > 0)
             {
-                double height = section.MeasureBody(slot.Width);
+                double height = section.MeasureBody(width);
                 expanded = height <= remaining;
                 if (expanded) remaining -= height;
             }
             section.SetAutomaticBody(true);
             section.Restore(expanded);
         }
+    }
+
+    internal double MeasureForcedBodies(double width)
+    {
+        if (!InfoVisible || _protected || _loading) return 0;
+        if (!UsingAutomatic)
+        {
+            return _sections.Where(section => OpenSection == section.Kind && section.HasContent)
+                .Sum(section => section.MeasureBody(width));
+        }
+        double total = 0;
+        foreach (MediaInfoSection section in _sections)
+            if (IsForcedOpen(section) && section.HasContent)
+                total += section.MeasureBody(width);
+        return total;
     }
 
     internal bool IsForcedOpen(MediaInfoSection section) => (_forcedOpenBodies & SectionBit(section)) != 0;

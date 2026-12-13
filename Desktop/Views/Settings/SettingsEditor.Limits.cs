@@ -108,6 +108,10 @@ public partial class SettingsEditor
             MediaTagDockPreferences.MinimumStageDefault, MediaTagDockPreferences.MinimumStageMinimum, MediaTagDockPreferences.MinimumStageMaximum,
             config => config.TagDock.MinimumStage, (config, value) => config.TagDock = config.TagDock with { MinimumStage = value },
             "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
+        AddCatalogLimitRow(nameof(MediaTagDockPreferences.MaximumStage), "settings.media.maximumStage",
+            MediaTagDockPreferences.MaximumStageDefault, MediaTagDockPreferences.MaximumStageMinimum, MediaTagDockPreferences.MaximumStageMaximum,
+            config => config.TagDock.MaximumStage, (config, value) => config.TagDock = config.TagDock with { MaximumStage = value },
+            "settings.unitDip", host: MediaDockLimitRows, scope: SettingsResetScope.ReadingMedia, hintKey: "settings.booruDetails.range");
         AddCatalogLimitRow(nameof(Config.ArchiveThreadStripCardMinWidth), "settings.archive.stripCardWidth",
             Config.ArchiveThreadStripCardMinWidthDefault, Config.ArchiveThreadStripCardMinWidthMinimum, Config.ArchiveThreadStripCardMinWidthMaximum,
             config => config.ArchiveThreadStripCardMinWidth, (config, value) => config.ArchiveThreadStripCardMinWidth = value,
