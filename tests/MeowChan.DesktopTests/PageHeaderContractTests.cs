@@ -338,10 +338,10 @@ public sealed class PageHeaderContractTests
                 text.IsEffectivelyVisible && text.Text == Texts.T("nav.media"));
             Assert.Equal(MediaToolbarLayout.For(toolbar.Bounds.Width), page.ToolbarLevel);
 
-            // Search, filter and order start the row; Layout, the one page menu and the joined panel switches end it.
+            // Search, filter and order lead. The page menu stands before View and the joined panel switches.
             Control Tool(string name) => Assert.Single(toolbar.GetVisualDescendants().OfType<Control>(), child => child.Name == name);
             Control search = Tool("MediaNameFilter"), switches = Tool("MediaSidebarToggles");
-            Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaSort", "MediaSortDirection", "MediaLayout", "MediaMore", "MediaSidebarToggles" }
+            Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaSort", "MediaSortDirection", "MediaMore", "MediaLayout", "MediaSidebarToggles" }
                 .Select(Tool).Where(tool => tool.Name != "MediaLayout" || tool.IsEffectivelyVisible).ToArray();
             Rect[] slots = tools.Select(tool => BoundsWithin(tool, toolbar)).ToArray();
             Rect first = slots[0];
@@ -414,9 +414,11 @@ public sealed class PageHeaderContractTests
             TaggingHeader header = page.Header;
             BoundsWithin(header, page);
             Assert.Equal(panel, page.IsPanelShown);
-            Control listColumn = Assert.Single(header.GetVisualAncestors().OfType<Control>(), child => child.Name == "TaggingListColumn");
+            Grid body = Assert.IsType<Grid>(header.Parent);
+            Control listColumn = Assert.Single(body.Children, child => child.Name == "TaggingListColumn");
             Assert.Contains(listColumn, page.List.GetVisualAncestors());
-            BoundsWithin(header, listColumn);
+            Assert.Equal(Grid.GetColumn(listColumn), Grid.GetColumn(header));
+            Assert.True(BoundsWithin(header, body).Bottom <= BoundsWithin(listColumn, body).Top + 0.5);
             Assert.False(header.HasPendingProjection);
             TaggingHeaderPlan plan = Assert.IsType<TaggingHeaderPlan>(header.Plan);
             TaggingHeaderPair walk = Assert.IsType<TaggingHeaderPair>(header.Children[0]);

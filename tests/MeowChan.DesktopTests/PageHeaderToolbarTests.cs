@@ -430,8 +430,11 @@ public sealed class PageHeaderToolbarTests
 
             StackPanel actions = Assert.Single(header.Children.OfType<StackPanel>(), control => control.Name == "MediaHeaderActions");
             Assert.Equal(PageHeaderRole.Actions, PageHeader.GetRole(actions));
-            // Layout closes the action slot; library upkeep (managed images, recycle bin) is in the one page menu.
-            Assert.Equal("MediaToolbarEnd", Assert.Single(actions.Children.Where(control => control.IsVisible)).Name);
+            // View and the dock switches are after the page menu. Library upkeep stays in that menu.
+            Assert.Empty(actions.Children.Where(control => control.IsVisible));
+            StackPanel viewTools = Assert.Single(page.ToolbarRow.Children.OfType<StackPanel>(), control => control.Name == "MediaToolbarEnd");
+            Assert.Equal(new[] { "MediaLayout", "MediaSidebarToggles" }, viewTools.Children.Select(control => control.Name));
+            Assert.True(page.ToolbarRow.Children.IndexOf(header) < page.ToolbarRow.Children.IndexOf(viewTools));
             Assert.Same(page.ToolbarRow, header.Parent);
             Button managed = Assert.Single(actions.Children.OfType<Button>(), control => control.Name == "MediaManagedImages");
             Assert.Contains(managed, actions.Children);

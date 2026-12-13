@@ -690,7 +690,7 @@ public sealed class ToolbarLayoutTests : IDisposable
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
             StackPanel titleActions = page.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "MediaHeaderActions");
-            StackPanel end = titleActions.Children.OfType<StackPanel>().Single(panel => panel.Name == "MediaToolbarEnd");
+            StackPanel end = page.ToolbarRow.Children.OfType<StackPanel>().Single(panel => panel.Name == "MediaToolbarEnd");
             IEnumerable<Button> InlineActions() => titleActions.Children.OfType<Button>().Where(button => button.IsEffectivelyVisible);
             Button inlineCollections = Assert.Single(InlineActions());
             Assert.Equal("MediaCollections", inlineCollections.Name);
@@ -727,7 +727,7 @@ public sealed class ToolbarLayoutTests : IDisposable
             void AssertHeader()
             {
                 Assert.True(end.IsEffectivelyVisible && more.IsEffectivelyVisible);
-                Assert.True(end.TranslatePoint(default, window)!.Value.X + end.Bounds.Width <= more.TranslatePoint(default, window)!.Value.X);
+                Assert.True(more.TranslatePoint(default, window)!.Value.X + more.Bounds.Width <= end.TranslatePoint(default, window)!.Value.X);
             }
         }
         finally
