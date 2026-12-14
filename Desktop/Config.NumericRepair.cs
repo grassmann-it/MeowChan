@@ -116,6 +116,7 @@ public partial class Config
         [nameof(CompletionScanTrayMilliseconds)] = new(Registry.CompletionScanTrayMillisecondsMinimum, Registry.CompletionScanTrayMillisecondsMaximum),
         [nameof(CompletionScanVisibleMilliseconds)] = new(Registry.CompletionScanVisibleMillisecondsMinimum, Registry.CompletionScanVisibleMillisecondsMaximum),
         [nameof(ContactSheetMaxTiles)] = new(ContactSheetMaxTilesMinimum, ContactSheetMaxTilesMaximum),
+        [nameof(MediaControlsHideMs)] = new(MediaControlsHideMsMinimum, MediaControlsHideMsMaximum),
         [nameof(ControlsIdleHideMs)] = new(ControlsIdleHideMsMinimum, ControlsIdleHideMsMaximum),
         [nameof(DeletionMarkFileLimitMiB)] = new(DeletionMarkFileLimitMiBMinimum, DeletionMarkFileLimitMiBMaximum),
         [nameof(DeletionMarkLimit)] = new(DeletionMarkLimitMinimum, DeletionMarkLimitMaximum),

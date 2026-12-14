@@ -715,6 +715,8 @@ public static class SettingsTransfer
             ReaderContentMinimumWidth = source.ReaderContentMinimumWidth,
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope,
             MediaSidebarAutoHide = source.MediaSidebarAutoHide,
+            MediaControls = source.MediaControls,
+            MediaControlsHideMs = source.MediaControlsHideMs,
             MediaSidebarFacts = source.MediaSidebarFacts,
             MediaSidebarPinned = source.MediaSidebarPinned,
             MediaSidebarInfo = source.MediaSidebarInfo,
