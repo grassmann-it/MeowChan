@@ -71,12 +71,14 @@ public sealed class ArchiveBottomDockTests
                 SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
             var subject = Assert.IsType<MediaTagSubject.Bound>(MediaTagSubjects.Of(entry));
             store.DefineAndSetMediaSubjects("portrait", [subject], null, default);
-            sidebar.OpenTagsAsync = (anchor, _) =>
+            sidebar.OpenTagsAsync = async (anchor, token) =>
             {
                 var target = new MediaTagSession(subject, () => new(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
                     (_, _, _) => throw new InvalidOperationException("Unexpected tag write."),
                     (_, _, _, _) => throw new InvalidOperationException("Unexpected tag write."));
-                return QuickTagPopover.Open(anchor, new QuickTagSession(QuickTagTarget.For(target)), "one.png").Result;
+                using QuickTagSession session = new(QuickTagTarget.For(target));
+                await QuickTagPopover.Open(anchor, session, "one.png",
+                    new QuickTagPopoverOptions { IsCurrent = () => !token.IsCancellationRequested }).Result;
             };
             sidebar.SetPostWithoutMedia(false);
             sidebar.Describe("No. 100", "one.png", "", true, mediumKey: "one");
