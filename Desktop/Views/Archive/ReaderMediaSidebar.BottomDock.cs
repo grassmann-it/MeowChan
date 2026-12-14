@@ -385,7 +385,12 @@ internal sealed partial class ReaderMediaSidebar
             if (options.Suggestions is { } suggestions) editor.Suggestions = suggestions;
             if (ranking != null)
             {
-                ready = () => Dispatcher.UIThread.Post(() => { if (Current()) editor.Refresh(); }, DispatcherPriority.Background);
+                ready = () => Dispatcher.UIThread.Post(() =>
+                {
+                    if (!Current()) return;
+                    editor.Refresh();
+                    if (_horizontalMediaTagEdit) _tagsSection?.InvalidateBodyMeasure();
+                }, DispatcherPriority.Background);
                 ranking.Ready += ready;
                 ranking.Warm(target.Snapshot);
             }
@@ -402,6 +407,7 @@ internal sealed partial class ReaderMediaSidebar
             _bottomTagRetries = 0;
             ApplyEditorRows(editor);
             PlaceDecisionStrip();
+            if (_horizontalMediaTagEdit) _tagsSection?.InvalidateBodyMeasure();
             if (CompactTagDockActive) FocusSideTagDock();
             else
             {
@@ -464,6 +470,7 @@ internal sealed partial class ReaderMediaSidebar
         _allTags.IsVisible = _horizontalContentApplied && _allTags.Children.Count > 0;
         PlaceDecisionStrip();
         UpdateBottomTagNotice();
+        if (_horizontalMediaTagEdit) _tagsSection?.InvalidateBodyMeasure();
     }
 
     /// <summary>

@@ -352,6 +352,241 @@ public sealed class MediaControlsOverlayTests
             }
         });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FirstOpenWithoutResizeHasFullHeightForPost(bool overlay) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+            ResourceId threadId = new("4chan", "an", "5176115");
+            string downloads = Path.Combine(profile.Path, "downloads");
+            string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, threadId);
+            await ArchiveCleanupFixtures.AssetsAsync(directory,
+                new ArchiveCleanupFixtures.Asset("1796943740279614", "original", "Henry.jpg", "1796943740279614.jpg", PngBytes(216, 288)));
+            List<CapturedPost> posts =
+            [
+                new("5180506", 0, PostFieldPresence.All, Html: "Henry turned 13 today!",
+                    Attachments: [new(0, "1796943740279614", Url: "https://offline.invalid/Henry.jpg", OriginalFileName: "Henry.jpg") { Width = 2160, Height = 2880 }]),
+                new("5180514", 1, PostFieldPresence.All, Html: "&gt;&gt;5180506<br>This is how I look on birthdays too"),
+                new("5180631", 2, PostFieldPresence.All, Html: "&gt;&gt;5180506<br>Happy birthday! Hope Henry gets extra treats today.")
+            ];
+            await using (MeowChan.Archive.ArchiveCatalog archive = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile.Path, lease))
+            {
+                await archive.CapturePreservingRevisionsAsync(new(threadId, "https://offline.invalid/5176115",
+                    "/kot/ - Cat General", ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, posts));
+                await archive.RegisterThreadAsync(new(threadId, "https://offline.invalid/5176115",
+                    "/kot/ - Cat General", directory, true, ThreadSourceState.Archived));
+            }
+            PrivateTagStore store = new(profile.Path, lease);
+            MediaPage page = new(token => ArchiveReader.OpenAsync(profile.Path, token))
+            {
+                IsAvailable = true,
+                ReadUserData = () => new MediaLibraryUserData(store.ReadSnapshot(), [], []),
+                OpenGallery = (_, _) => Task.CompletedTask
+            };
+            page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
+            page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { UseMediaControlsOverlay = overlay, MediaControlsHideMs = 0 });
+            page.RestorePanelSections(new() { InfoVisible = true, AutoExpand = false, OpenSection = MediaInfoSectionKind.None });
+            page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 900, TagList = false }, save: false);
+            Window window = new() { Content = page, Width = 1920, Height = 1080, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                await page.ActivateAsync();
+                ContextGestures.Settle(window);
+                ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+                page.Grid.SelectedIndex = 0;
+                ContextGestures.Settle(window);
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return page.PanelTask.IsCompleted && panel is { CanExposeStageSections: true, IsShowingStalePicture: false }
+                        && panel.Picture.Source != null && page.PostDock is { HasPost: true, AutomaticCapture: not null };
+                }, "Henry picture and preloaded post summary");
+                ContextGestures.Settle(window);
+
+                MediaStagePostSection dock = Assert.IsType<MediaStagePostSection>(page.PostDock);
+                MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
+                Assert.Equal(new Size(1920, 1080), window.Bounds.Size);
+                Assert.False(dock.IsExpanded);
+
+                // First open of Post without any window resize.
+                ContextGestures.Click(dock.Disclosure);
+                ContextGestures.Settle(window);
+                await BooruTestSupport.WaitAsync(() => dock.Replies.Opening is not null, "loaded post and replies");
+                ContextGestures.Settle(window);
+                ContextGestures.Settle(window);
+
+                Assert.Equal(new Size(1920, 1080), window.Bounds.Size);
+                Assert.True(dock.IsExpanded);
+                Rect tabBefore = Bounds(dock.Disclosure, stage);
+                Rect sectionsBefore = Bounds(stage.Sections, stage);
+                double heightBefore = tabBefore.Top - sectionsBefore.Top;
+                double free = Math.Max(0, stage.Bounds.Height - dock.StageBar.BandHeight - stage.Sections.TabStripHeight);
+                double upperLimit = overlay ? Math.Min(free, Math.Floor(stage.Bounds.Height * 0.45)) : Math.Max(0, free - MediaTagDockPreferences.MinimumStageDefault);
+                double contentHeight = dock.Section.MeasureBody(stage.Bounds.Width);
+                ScrollViewer viewport = Assert.Single(dock.Section.GetVisualDescendants().OfType<ScrollViewer>(),
+                    viewer => ReferenceEquals(viewer.GetVisualParent(), dock.Section));
+                Rect viewportRect = Bounds(viewport, stage);
+
+                Assert.True(heightBefore > 140, $"First Post open without resize stayed collapsed at {heightBefore} DIP");
+                Assert.True(heightBefore >= Math.Min(upperLimit, contentHeight) - 1,
+                    $"First Post open height {heightBefore} fell short of content {contentHeight} (cap {upperLimit})");
+                Assert.True(viewportRect.Bottom <= tabBefore.Top + 0.5,
+                    $"Post drawer viewport {viewportRect} overlapped tab strip {tabBefore}");
+                var visibleTexts = dock.Replies.GetVisualDescendants().OfType<ReaderBodyTextBlock>()
+                    .Where(block => block.IsEffectivelyVisible).ToArray();
+                Assert.NotEmpty(visibleTexts);
+                Assert.All(visibleTexts, block =>
+                    Assert.True(Bounds(block, stage).Bottom <= tabBefore.Top + 0.5, $"Post text overlapped tab strip {tabBefore}"));
+
+                // A 1-pixel window resize must not suddenly expand the already-open drawer.
+                window.PlatformImpl!.Resize(new Size(1921, 1080), WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                double heightAfter = Bounds(dock.Disclosure, stage).Top - Bounds(stage.Sections, stage).Top;
+                Assert.True(heightBefore >= heightAfter - 2,
+                    $"First Post open needed a resize to reach full height: before={heightBefore}, after 1px resize={heightAfter}");
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FirstOpenWithoutResizeHasFullHeightForTagEditor(bool overlay) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+            ResourceId threadId = new("4chan", "an", "5176115");
+            string downloads = Path.Combine(profile.Path, "downloads");
+            string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, threadId);
+            await ArchiveCleanupFixtures.AssetsAsync(directory,
+                new ArchiveCleanupFixtures.Asset("1796943740279614", "original", "Henry.jpg", "1796943740279614.jpg", PngBytes(216, 288)));
+            List<CapturedPost> posts =
+            [
+                new("5180506", 0, PostFieldPresence.All, Html: "Henry turned 13 today!",
+                    Attachments: [new(0, "1796943740279614", Url: "https://offline.invalid/Henry.jpg", OriginalFileName: "Henry.jpg") { Width = 2160, Height = 2880 }])
+            ];
+            await using (MeowChan.Archive.ArchiveCatalog archive = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile.Path, lease))
+            {
+                await archive.CapturePreservingRevisionsAsync(new(threadId, "https://offline.invalid/5176115",
+                    "/kot/ - Cat General", ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, posts));
+                await archive.RegisterThreadAsync(new(threadId, "https://offline.invalid/5176115",
+                    "/kot/ - Cat General", directory, true, ThreadSourceState.Archived));
+            }
+            PrivateTagStore store = new(profile.Path, lease);
+            store.Define("cat");
+            store.Define("henry");
+            store.Define("portrait");
+            store.Define("birthday");
+            store.Define("indoor");
+
+            MediaPage page = new(token => ArchiveReader.OpenAsync(profile.Path, token))
+            {
+                IsAvailable = true,
+                ReadUserData = () => new MediaLibraryUserData(store.ReadSnapshot(), [], []),
+                TagServices = new(() => new(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+                    (name, targets, revision, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, targets, revision, token)),
+                    (tag, targets, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, targets, assigned, revision, token))),
+                OpenGallery = (_, _) => Task.CompletedTask
+            };
+            page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
+            page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { UseMediaControlsOverlay = overlay, MediaControlsHideMs = 0 });
+            page.RestorePanelSections(new() { InfoVisible = true, AutoExpand = false, OpenSection = MediaInfoSectionKind.None });
+            page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 900, TagList = false }, save: false);
+            Window window = new() { Content = page, Width = 1920, Height = 1080, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                await page.ActivateAsync();
+                ContextGestures.Settle(window);
+                ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+                page.Grid.SelectedIndex = 0;
+                ContextGestures.Settle(window);
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return page.PanelTask.IsCompleted && panel is { CanExposeStageSections: true, IsShowingStalePicture: false }
+                        && panel.Picture.Source != null && page.PostDock is { StageBar.RateAndTag: { IsEffectivelyVisible: true, IsEnabled: true } };
+                }, "Henry picture and stage bar tag action");
+                ContextGestures.Settle(window);
+
+                MediaLibraryEntry entry = Assert.IsType<MediaLibraryEntry>(page.PanelRow?.Entry);
+                MediaTagSubject subject = Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry));
+                store.DefineAndSetMediaSubjects("cat", [subject], null, CancellationToken.None);
+                store.DefineAndSetMediaSubjects("henry", [subject], null, CancellationToken.None);
+
+                MediaStagePostSection dock = Assert.IsType<MediaStagePostSection>(page.PostDock);
+                MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
+                MediaInfoSection tagsSection = Assert.Single(stage.Sections.Sections, s => s.Kind == MediaInfoSectionKind.Tags);
+                Assert.Equal(new Size(1920, 1080), window.Bounds.Size);
+                Assert.False(tagsSection.Expanded);
+
+                // First open of the inline Tag-Editor without any window resize.
+                ContextGestures.Click(dock.StageBar.RateAndTag!);
+                ContextGestures.Settle(window);
+                QuickTagSurface? editor = null;
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    editor = tagsSection.GetVisualDescendants().OfType<QuickTagSurface>().FirstOrDefault(s => s.IsEffectivelyVisible);
+                    return tagsSection.Expanded && editor != null && editor.Bounds.Height > 0;
+                }, "inline tag editor mounted in compact Tags drawer");
+                ContextGestures.Settle(window);
+                ContextGestures.Settle(window);
+
+                Assert.NotNull(editor);
+                Assert.Equal(new Size(1920, 1080), window.Bounds.Size);
+                Rect tabBefore = Bounds(tagsSection.Header, stage);
+                Rect sectionsBefore = Bounds(stage.Sections, stage);
+                double heightBefore = tabBefore.Top - sectionsBefore.Top;
+                double free = Math.Max(0, stage.Bounds.Height - dock.StageBar.BandHeight - stage.Sections.TabStripHeight);
+                double upperLimit = overlay ? Math.Min(free, Math.Floor(stage.Bounds.Height * 0.45)) : Math.Max(0, free - MediaTagDockPreferences.MinimumStageDefault);
+                double contentHeight = tagsSection.MeasureBody(stage.Bounds.Width);
+                ScrollViewer viewport = Assert.Single(tagsSection.GetVisualDescendants().OfType<ScrollViewer>(),
+                    viewer => ReferenceEquals(viewer.GetVisualParent(), tagsSection));
+                Rect viewportRect = Bounds(viewport, stage);
+                Rect inputRect = Bounds(editor!.Input, stage);
+
+                Assert.True(heightBefore > 100, $"First Tag-Editor open without resize stayed collapsed at {heightBefore} DIP");
+                Assert.True(heightBefore >= Math.Min(upperLimit, contentHeight) - 1,
+                    $"First Tag-Editor open height {heightBefore} fell short of content {contentHeight} (cap {upperLimit})");
+                Assert.True(heightBefore <= upperLimit + 0.5,
+                    $"Tag-Editor drawer height {heightBefore} exceeded cap {upperLimit}");
+                Assert.True(viewportRect.Bottom <= tabBefore.Top + 0.5,
+                    $"Tag-Editor viewport {viewportRect} overlapped tab strip {tabBefore}");
+                Assert.True(inputRect.Top >= viewportRect.Top - 0.5 && inputRect.Bottom <= tabBefore.Top + 0.5,
+                    $"Tag-Editor input {inputRect} ran behind tab strip {tabBefore}");
+                Assert.DoesNotContain(tagsSection.GetVisualDescendants().OfType<Button>(),
+                    button => button.Name == "MediaSectionTagEdit" && button.IsEffectivelyVisible);
+
+                // A 1-pixel window resize must not suddenly expand the already-open Tag-Editor drawer.
+                window.PlatformImpl!.Resize(new Size(1921, 1080), WindowResizeReason.User);
+                ContextGestures.Settle(window);
+                double heightAfter = Bounds(tagsSection.Header, stage).Top - Bounds(stage.Sections, stage).Top;
+                Assert.True(heightBefore >= heightAfter - 2,
+                    $"First Tag-Editor open needed a resize to reach full height: before={heightBefore}, after 1px resize={heightAfter}");
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
     private static byte[] PngBytes(int width, int height)
     {
         using SKSurface surface = SKSurface.Create(new SKImageInfo(width, height));

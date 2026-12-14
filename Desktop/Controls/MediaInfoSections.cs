@@ -4,11 +4,13 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 
@@ -222,11 +224,22 @@ internal sealed class MediaInfoSection : StackPanel
     {
         _automaticBody = true;
         EnsureBody();
+        bool wasMounted = _body.IsAttachedToVisualTree();
+        EnsureBodyMounted();
         double inner = Math.Max(0, width - _body.Padding.Left - _body.Padding.Right);
         if (_content is MediaFactGrid facts) facts.PrepareSectionMeasure(inner);
         Control content = (Control?)_drawerContent ?? _content!;
+        if (!wasMounted && _body.IsAttachedToVisualTree()) content.InvalidateMeasure();
         content.Measure(new Size(inner, double.PositiveInfinity));
         return Math.Ceiling(content.DesiredSize.Height + _body.Padding.Top + _body.Padding.Bottom);
+    }
+
+    private void EnsureBodyMounted()
+    {
+        if (!_useBodyViewport || !this.IsAttachedToVisualTree() || _body.IsAttachedToVisualTree()) return;
+        _bodyViewport.ApplyTemplate();
+        if (_bodyViewport.Presenter is ContentPresenter presenter && !ReferenceEquals(presenter.Child, _body))
+            presenter.UpdateChild();
     }
 
     internal void UseBodyViewport(bool value)
@@ -379,6 +392,10 @@ internal sealed class MediaInfoSections : Panel
     private bool _automatic, _protected, _loading;
 
     private bool _compactOverlay;
+    private double _compactDrawerBudget;
+    private double _compactDrawerHeight;
+    private bool _inCompactLayoutMeasure;
+    private int _compactReplanAttempts;
     private readonly Border? _tabSurface, _drawerSurface;
     private double[] _tabWidths = [];
     private TextBlock? _tabSummary;
@@ -431,8 +448,17 @@ internal sealed class MediaInfoSections : Panel
     internal event Action? PresentationChanged;
     internal event Action? BodyMeasureChanged;
 
+    internal void BeginCompactLayoutMeasure()
+    {
+        _inCompactLayoutMeasure = true;
+        _compactReplanAttempts = 0;
+    }
+
+    internal void EndCompactLayoutMeasure() => _inCompactLayoutMeasure = false;
+
     private void OnSectionBodyChanged()
     {
+        _compactReplanAttempts = 0;
         InvalidateMeasure();
         BodyMeasureChanged?.Invoke();
     }
@@ -593,7 +619,12 @@ internal sealed class MediaInfoSections : Panel
 
     internal double MeasureDrawer(double width, double bodyBudget, double autoBudget)
     {
-        if (!InfoVisible || _protected || _loading) return 0;
+        _compactDrawerBudget = bodyBudget;
+        if (!InfoVisible || _protected || _loading)
+        {
+            _compactDrawerHeight = 0;
+            return 0;
+        }
         var open = _sections.FirstOrDefault(section => section.Kind == OpenSection && section.HasContent);
         if (open == null && UsingAutomatic && autoBudget > 0)
         {
@@ -614,9 +645,14 @@ internal sealed class MediaInfoSections : Panel
             section.SetAutomaticBody(UsingAutomatic && section.CanMeasureAutomatically);
             section.Restore(section == open);
         }
-        if (open == null) return 0;
+        if (open == null)
+        {
+            _compactDrawerHeight = 0;
+            return 0;
+        }
         double height = Math.Min(bodyBudget, open.MeasureBody(width));
         open.LimitBody(height);
+        _compactDrawerHeight = height;
         return height;
     }
 
@@ -789,6 +825,16 @@ internal sealed class MediaInfoSections : Panel
     {
         if (CompactTabs)
         {
+            bool replanDrawer = false;
+            if (!_inCompactLayoutMeasure && InfoVisible && !_protected && !_loading)
+            {
+                MediaInfoSection? open = _sections.FirstOrDefault(section => section.IsVisible && section.Expanded && section.HasContent);
+                if (open != null)
+                {
+                    double desired = Math.Min(_compactDrawerBudget, open.MeasureBody(availableSize.Width));
+                    replanDrawer = Math.Abs(desired - _compactDrawerHeight) > 0.5;
+                }
+            }
             double tabRowWidth = availableSize.Width;
             double remaining = tabRowWidth;
             for (int i = 0; i < _sections.Length; i++)
@@ -801,6 +847,11 @@ internal sealed class MediaInfoSections : Panel
             _tabSummary?.Measure(new Size(Math.Max(0, remaining), DockStageMetrics.TabHeight));
             _tabSurface!.Measure(new Size(tabRowWidth, DockStageMetrics.TabHeight));
             _drawerSurface!.Measure(availableSize);
+            if (replanDrawer && _compactReplanAttempts < 3)
+            {
+                _compactReplanAttempts++;
+                BodyMeasureChanged?.Invoke();
+            }
             return availableSize;
         }
         if (_bottomAligned)
@@ -841,6 +892,7 @@ internal sealed class MediaInfoSections : Panel
     {
         if (CompactTabs)
         {
+            _compactReplanAttempts = 0;
             double tabHeight = Math.Min(finalSize.Height, TabStripHeight);
             double drawerHeight = finalSize.Height - tabHeight;
             double totalWidth = _tabWidths.Sum();
