@@ -201,14 +201,18 @@ public sealed class GalleryMeasuredGeometryTests
 
         Assert.False(panel.Position.IsVisible);
         Assert.Equal(WorkspaceMetrics.InputHeight, panel.CloseButton.Bounds.Width, 0.5);
-        panel.Width = 164;
+        const int firstVisibleWidth = 176;
+        panel.Width = firstVisibleWidth - 1;
+        panel.UpdateLayout();
+        Assert.False(panel.Position.IsVisible);
+        panel.Width = firstVisibleWidth;
         panel.UpdateLayout();
         AssertHeaderRow(panel);
         TextBlock label = panel.Position.Label;
         Assert.Equal("12345 / 67890+", label.Text);
         Assert.True(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
 
-        for (int width = 164; width <= 480; width += 4)
+        for (int width = firstVisibleWidth; width <= 480; width += 4)
         {
             panel.Width = width;
             panel.UpdateLayout();
@@ -229,7 +233,7 @@ public sealed class GalleryMeasuredGeometryTests
         galleryScope.Arrange(new Rect(0, 0, 1100, 720));
         ScrollViewer post = Find<ScrollViewer>(viewer, "GalleryPanelPostScroll");
         Border frame = Find<Border>(viewer, "GalleryContext");
-        Assert.Equal(new Thickness(16), frame.Padding);
+        Assert.Equal(new Thickness(16, MediaSidebarHeader.TopInset, 16, 16), frame.Padding);
         Assert.Equal(frame.Padding.Left, frame.Padding.Right);
         Assert.Equal(16, frame.Padding.Left);
         Assert.Equal(0, post.Padding.Left);
