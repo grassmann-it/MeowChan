@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Layout;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Motion;
@@ -106,10 +105,10 @@ public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutput
 
     private static void Settle(Window window)
     {
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         window.UpdateLayout();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         window.UpdateLayout();
     }
 }

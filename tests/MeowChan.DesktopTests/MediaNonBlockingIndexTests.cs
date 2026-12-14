@@ -40,10 +40,12 @@ public sealed class MediaNonBlockingIndexTests
         string downloads = Path.Combine(root, "downloads");
         Directory.CreateDirectory(profile);
         Directory.CreateDirectory(downloads);
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalogWriter = await ArchiveCatalog.OpenAsync(profile, lease);
 
-        await CaptureFileAsync(profile, downloads, 1, "alpha-cat.bmp");
-        await CaptureFileAsync(profile, downloads, 2, "beta-cat.bmp");
-        string brokenPath = await CaptureFileAsync(profile, downloads, 3, "broken-cat.bmp");
+        await CaptureFileAsync(catalogWriter, downloads, 1, "alpha-cat.bmp");
+        await CaptureFileAsync(catalogWriter, downloads, 2, "beta-cat.bmp");
+        string brokenPath = await CaptureFileAsync(catalogWriter, downloads, 3, "broken-cat.bmp");
         // Corrupt one thread manifest so the saved index has Complete=false (matching real profiles with warnings).
         await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(brokenPath)!, ".meowchan-manifest.json"), "{ invalid");
 
@@ -149,8 +151,8 @@ public sealed class MediaNonBlockingIndexTests
             await page.RunMediaCommandOnTileAsync("media.tags.edit", firstRow).WaitAsync(Deadline);
             Assert.Contains("media.tags.edit:" + firstRow.Entry.Name, executedCommands);
 
-            // Add a new file before releasing the background build and verify it blends in without losing selection.
-            await Task.Run(() => CaptureFileAsync(profile, downloads, 4, "zeta-cat.bmp"));
+            // Capture under the same writer lease so the held refresh also keeps its reader generation.
+            await Task.Run(() => CaptureFileAsync(catalogWriter, downloads, 4, "zeta-cat.bmp"));
             releaseLiveReader.TrySetResult();
 
             Assert.False((await runningRefresh.WaitAsync(Deadline)).Complete);
@@ -189,7 +191,9 @@ public sealed class MediaNonBlockingIndexTests
         string downloads = Path.Combine(root, "downloads");
         Directory.CreateDirectory(profile);
         Directory.CreateDirectory(downloads);
-        await CaptureFileAsync(profile, downloads, 1, "archive-seed.bmp");
+        using ProfileLease lease = ProfileLease.Acquire(profile);
+        await using ArchiveCatalog catalogWriter = await ArchiveCatalog.OpenAsync(profile, lease);
+        await CaptureFileAsync(catalogWriter, downloads, 1, "archive-seed.bmp");
 
         using CancellationTokenSource lifetime = new(Deadline);
         ArchiveIndexSession seed = CreateIndex(profile, downloads,
@@ -308,7 +312,7 @@ public sealed class MediaNonBlockingIndexTests
             () => (MediaLibraryIndexCache.DefaultLimitBytes, MediaLibraryIndexCache.DefaultEntryLimit,
                 MediaLibraryIndexCache.DefaultThreadLimit), lifetime);
 
-    private static async Task<string> CaptureFileAsync(string profile, string downloads, int number, string fileName)
+    private static async Task<string> CaptureFileAsync(ArchiveCatalog catalog, string downloads, int number, string fileName)
     {
         ResourceId id = ArchiveCleanupFixtures.Id(number.ToString());
         string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, id);
@@ -320,8 +324,6 @@ public sealed class MediaNonBlockingIndexTests
         CapturedPost post = new(id.Thread!, number, PostFieldPresence.Attachments, Attachments:
             [new(0, mediaId, Url: "https://offline.invalid/" + fileName, OriginalFileName: fileName,
                 PlannedPath: path, ExpectedSize: bmp.Length)]);
-        using ProfileLease lease = ProfileLease.Acquire(profile);
-        await using ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease);
         await catalog.CapturePreservingRevisionsAsync(new(id, "https://offline.invalid/" + id.Thread,
             "Thread " + number, ThreadSourceState.Archived, DateTimeOffset.UnixEpoch.AddMinutes(number), directory, [post]));
         return path;
