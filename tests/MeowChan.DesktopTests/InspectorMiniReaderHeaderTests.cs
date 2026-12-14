@@ -195,7 +195,7 @@ public sealed class InspectorMiniReaderHeaderTests
 
                 Border border = Assert.Single(tab.GetVisualDescendants().OfType<Border>(), part => part.Name == "PART_RootBorder");
                 Assert.Equal(segment, In(border));
-                Assert.Equal(new Thickness(0, 0, 0, 3), border.BorderThickness);
+                Assert.Equal(new Thickness(0, 0, 0, 2), border.BorderThickness);
                 Assert.Equal(tab == selected, tab.IsSelected);
                 if (tab == selected)
                     Assert.Equal(window.FindResource(window.ActualThemeVariant, "Workspace.Accent"), border.BorderBrush);
@@ -387,7 +387,7 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Equal(new[] { "/hc/", "#2578256" }, OriginWords(source));
             Assert.Equal(Texts.T("reader.status.watching"), status.Text);
             Assert.Equal(trimmed, Assert.Single(title.TextLayout.TextLines).HasCollapsed);
-            Assert.Equal(width >= 540, status.IsEffectivelyVisible);
+            Assert.Equal(width == 1200, status.IsEffectivelyVisible);
             if (!status.IsEffectivelyVisible)
                 Assert.Contains(Texts.T("reader.status.watching"), Assert.IsType<string>(ToolTip.GetTip(badge)));
             else
@@ -448,8 +448,13 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(new[] { "/a/", "#22487243" }, OriginWords(source));
         Assert.Equal("Offline fixture · /a/ · #22487243", ToolTip.GetTip(source));
         Assert.Equal(Texts.T("reader.status.watching"), status.Text);
-        Assert.Equal(width >= 560, status.IsEffectivelyVisible);
-        Assert.Contains(Texts.T("reader.status.watching"), Assert.IsType<string>(ToolTip.GetTip(statusButton)));
+        bool showStatusLabel = width == 880;
+        Assert.Equal(showStatusLabel, status.IsEffectivelyVisible);
+        string savedCount = Texts.Number(saved.Length);
+        string savedTip = Texts.Count("reader.status.saved", saved.Length, savedCount, savedCount);
+        Assert.Equal(showStatusLabel ? savedTip : Texts.T("reader.status.watching") + " · " + savedTip,
+            ToolTip.GetTip(statusButton));
+        if (showStatusLabel) Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
         Assert.True(statusButton.Bounds.Height >= 28);
         Assert.True(statusButton.Bounds.Width > 0);
         Assert.All(new Control[] { title, statusButton, close }, control =>
@@ -562,7 +567,12 @@ public sealed class InspectorMiniReaderHeaderTests
             });
 
             Assert.True(statusButton.IsEffectivelyVisible);
-            if (total == 2518) Assert.Equal(Texts.Count("reader.status.failed", 31), status.Text);
+            if (total == 2518)
+            {
+                string fullLabel = Texts.Count("reader.status.failed", 31);
+                Assert.Equal(width == 360 ? Texts.Number(31) : fullLabel, status.Text);
+                Assert.Contains(fullLabel, AutomationProperties.GetName(statusButton));
+            }
             Assert.False(Assert.Single(status.TextLayout.TextLines).HasCollapsed);
             Assert.True(statusButton.Bounds.Width > NaturalWidth(status));
             Assert.True(statusButton.Bounds.Height >= 28);
@@ -664,7 +674,9 @@ public sealed class InspectorMiniReaderHeaderTests
         Assert.Equal(slot.Bounds.Height, info.Bounds.Height, 1);
         info.Offset = new Vector(0, 100);
         Assert.Equal(100, info.Offset.Y);
-        Assert.Equal(1, fixture.Find<InlineLinkText>("InspectorThreadTitleLink").MaxLines);
+        var title = fixture.Find<InlineLinkText>("InspectorThreadTitleLink");
+        Assert.Equal(2, title.MaxLines);
+        Assert.Equal(TextTrimming.WordEllipsis, title.TextTrimming);
         return Task.CompletedTask;
     });
 
@@ -939,12 +951,11 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Equal(3, fixture.Find<Panel>("InspectorThreadInfo").Children.Count(tile => tile.IsEffectivelyVisible));
             AssertMissing("InspectorInfoLastCheck");
             AssertMissing("InspectorInfoNextCheck");
-            Assert.StartsWith("Opening post", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
-            Assert.False(fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text!.EndsWith("…", StringComparison.Ordinal));
+            Assert.Equal("Opening post …", fixture.Find<SelectableTextBlock>("InspectorInfoExcerpt").Text);
             Expander opening = fixture.Find<Expander>("InspectorInfoOpening");
             Assert.True(opening.IsEffectivelyVisible);
-            Assert.False(opening.IsExpanded);
-            Assert.False(fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
+            Assert.Equal(fixture.Find<Control>("InspectorInfoPane").Bounds.Height >= 220, opening.IsExpanded);
+            Assert.Equal(opening.IsExpanded, fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
             Assert.Empty(fixture.Find<ScrollViewer>("InspectorInfoBody").GetLogicalDescendants().OfType<InspectorMediaGrid>());
             fixture.Window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
             fixture.Layout();
