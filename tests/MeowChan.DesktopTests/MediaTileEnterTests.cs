@@ -336,6 +336,7 @@ public sealed class MediaTileEnterTests
 
         private readonly MediaPage _page;
         private readonly Root _root = new();
+        private WriteableBitmap? _panelPicture;
 
         internal bool LastHandled { get; private set; }
         internal MediaLibraryEntry[] Entries { get; }
@@ -422,8 +423,11 @@ public sealed class MediaTileEnterTests
             ReaderMediaSidebar panel = PanelView = Assert.IsType<ReaderMediaSidebar>(_page.Panel);
             typeof(MediaPage).GetMethod("DescribePanel", InstanceNonPublic)!.Invoke(_page, [panel, row, false]);
             if (withPicture)
-                panel.ShowPicture(new WriteableBitmap(new PixelSize(8, 8), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul),
-                    picture => picture.Dispose(), playable: false, double.PositiveInfinity, double.PositiveInfinity);
+            {
+                // The panel borrows the fixture's picture until the page releases it.
+                _panelPicture ??= new WriteableBitmap(new PixelSize(8, 8), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                panel.ShowPicture(_panelPicture, static _ => { }, playable: false, double.PositiveInfinity, double.PositiveInfinity);
+            }
             // Stand in for a verified decode. Editing the dock's tags also requires that its picture is exposed.
             panel.SetImageVerification(true);
 
@@ -458,8 +462,16 @@ public sealed class MediaTileEnterTests
 
         public void Dispose()
         {
-            _root.Child = null;
-            _page.EndLifetime();
+            try
+            {
+                _root.Child = null;
+                _page.EndLifetime();
+            }
+            finally
+            {
+                _panelPicture?.Dispose();
+                _panelPicture = null;
+            }
         }
 
         private static MediaLibraryEntry Entry(string post, MediaLibraryPresence presence = MediaLibraryPresence.Present) => new(BooruMediaIdentity.Thread(post), "Post " + post, 0,
