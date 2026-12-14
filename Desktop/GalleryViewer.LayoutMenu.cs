@@ -41,13 +41,14 @@ internal sealed partial class GalleryViewer
         return GalleryLayoutMenu.Rows(BuildChromePlan(), EffectiveLayoutChoice(mode), GalleryChromePlan.ViewDefault(mode, _workView), BuildChromeInput());
     }
 
-    internal bool SetLayoutMenuOpen(bool open)
+    internal bool SetLayoutMenuOpen(bool open, Control? fallbackAnchor = null)
     {
         if (!open) { _galleryView.Hide(); return true; }
         if (_galleryView.IsOpen) return true;
         if (_terminalRetirement) return false;
-        Control anchor = _layoutButton.IsEffectivelyVisible ? _layoutButton : _overflowButton;
-        if (!anchor.IsEffectivelyVisible) return false;
+        Control? anchor = _layoutButton.IsEffectivelyVisible ? _layoutButton
+            : _overflowButton.IsEffectivelyVisible ? _overflowButton : fallbackAnchor;
+        if (anchor?.IsEffectivelyVisible != true) return false;
         _galleryView.Show(anchor);
         return true;
     }
@@ -114,7 +115,7 @@ internal sealed partial class GalleryViewer
             || !IsToolbarLayoutContextSource(e.Source))
             return;
 
-        if (!SetLayoutMenuOpen(true)) return;
+        if (!SetLayoutMenuOpen(true, e.Source as Control)) return;
         // The layout flyout can receive the release after taking focus.
         ConsumeContextKey(e, null);
     }
@@ -130,7 +131,7 @@ internal sealed partial class GalleryViewer
         if (e.Handled || ShortcutService.IsCapturing || e.TryGetPosition(_toolbar, out _)
             || IsPictureOnlySlideshow || _helpOpen || IsFavoriteConfirmOpen
             || MediaMenuPresenter.IsNativeTextSource(e.Source) || !IsToolbarLayoutContextSource(e.Source)) return;
-        if (IsLayoutMenuOpen || CommandRouter.IsRoutingContextActive(_toolbar, e.Source) && SetLayoutMenuOpen(true))
+        if (IsLayoutMenuOpen || CommandRouter.IsRoutingContextActive(_toolbar, e.Source) && SetLayoutMenuOpen(true, e.Source as Control))
             e.Handled = true;
     }
 

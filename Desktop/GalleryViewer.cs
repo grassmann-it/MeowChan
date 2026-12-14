@@ -2432,7 +2432,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && ContextKeyOwner(e.Source) is { } menuOwner
             && !(ReferenceEquals(menuOwner, _toolbar) && IsLayoutMenuKeySource(e.Source)) && OpenOwnContextMenu(menuOwner))
         { ConsumeContextKey(e, menuOwner.ContextMenu); return; }
-        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && IsLayoutMenuKeySource(e.Source) && SetLayoutMenuOpen(true))
+        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && IsLayoutMenuKeySource(e.Source)
+            && SetLayoutMenuOpen(true, e.Source as Control))
         { ConsumeContextKey(e, null); return; }
         if (ContextClick.IsKey(e) && _filmstrip.TryRequestTileContext(e.Source))
         {

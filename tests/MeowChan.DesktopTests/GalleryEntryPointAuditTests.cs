@@ -443,7 +443,7 @@ public sealed class GalleryEntryPointAuditTests
         Assert.Contains("_slideshowToggle.ContextRequested +=", Source("Desktop/GalleryViewer.SlideshowMenu.cs"));
         string viewer = Source("Desktop/GalleryViewer.cs");
         int own = viewer.IndexOf("ContextKeyOwner(e.Source)", StringComparison.Ordinal);
-        int layout = viewer.IndexOf("IsLayoutMenuKeySource(e.Source) && SetLayoutMenuOpen(true)", StringComparison.Ordinal);
+        int layout = viewer.IndexOf("&& SetLayoutMenuOpen(true, e.Source as Control)", StringComparison.Ordinal);
         Assert.True(own > 0 && layout > own);
         Assert.Contains("AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true)", viewer);
         Assert.Contains("_nativeVideoOverlay.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true)", viewer);
