@@ -1070,9 +1070,9 @@ public sealed class QuickTagSurfaceTests : IDisposable
     [InlineData("ja", "元に戻す", "スタンプ", "タグエディターを開く")]
     [InlineData("ko", "실행 취소", "스탬프", "태그 편집기 열기")]
     [InlineData("pt-BR", "Desfazer", "Carimbo", "Abrir editor de tags")]
-    [InlineData("cs", "Zpět", "Razítko", "Otevřít editor štítků")]
+    [InlineData("cs", "Zpět", "Razítko", "Upravit štítky…")]
     [InlineData("it", "Annulla", "Timbro", "Apri editor dei tag")]
-    [InlineData("pl", "Cofnij", "Stempel", "Otwórz edytor tagów")]
+    [InlineData("pl", "Cofnij", "Stempel", "Edytuj tagi…")]
     public void TheFooterLabelsAreRealTranslationsThatFitOnOneLineInEveryLanguage(string code, string undo, string stamp, string editor)
     {
         Texts.SetLanguage(code);
@@ -1082,12 +1082,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
         Assert.InRange(WeightedLength(undo), 1, 14);
         Assert.InRange(WeightedLength(stamp), 1, 14);
         Assert.InRange(WeightedLength(editor), 1, 24);
-        // The bundled packs use the action wording; only the built-in English/German entries retain the wave8 ellipsis.
-        if (code is not ("en" or "de"))
-        {
-            Assert.NotEqual("Edit tags…", editor);
-            Assert.DoesNotContain("…", editor);
-        }
+        Assert.Equal(code is "en" or "de" or "cs" or "pl", editor.EndsWith("…", StringComparison.Ordinal));
+        if (code != "en") Assert.NotEqual("Edit tags…", editor);
         Assert.False(string.IsNullOrWhiteSpace(editor));
         Assert.Contains("X", Texts.T("tags.quick.undoTip", "X"));
         Assert.False(string.IsNullOrWhiteSpace(Texts.T("tags.quick.advancedHelp")));
@@ -1295,7 +1291,7 @@ public sealed class QuickTagSurfaceTests : IDisposable
         Assert.Contains("new(width, height, StripItemSpacing, StripMinimum, MinimumSuggestionRows, MaximumSuggestionRows)", fit);
         Assert.Contains("QuickTagStripFit.NeedsMeasure(item.Measured, item.MeasuredWidth, width)", fit);
         Assert.Contains("item.MeasuredWidth = width;", fit);
-        Assert.DoesNotContain("QuickTagOptions.NumberedSuggestions", fit);
+        Assert.Contains("if (_stageEditor) limit = Math.Min(limit, QuickTagOptions.NumberedSuggestions);", fit);
     }
 
     private static string Between(string source, string start, string end)

@@ -311,7 +311,9 @@ public sealed class QuickTagPopoverTests : IDisposable
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
                 Assert.True(bar.IsEffectivelyVisible && bar.Bounds.Width > 0);
                 double barLeft = bar.TranslatePoint(default, scroll)!.Value.X;
-                Assert.InRange(RightOf(viewport), barLeft - 1, barLeft);
+                var gutter = Assert.IsType<Thickness>(surface.FindResource("Workspace.Scroll.VerticalGutter"));
+                Assert.Equal(gutter, viewport.Margin);
+                Assert.InRange(RightOf(viewport) + gutter.Right, barLeft - 1, barLeft);
                 Assert.True(RightOf(surface.Input) <= barLeft - 2);
                 Assert.True(RightOf(editor) <= barLeft - 2);
                 Assert.True(RightOf((Control)scroll.Content!) <= barLeft - 2);

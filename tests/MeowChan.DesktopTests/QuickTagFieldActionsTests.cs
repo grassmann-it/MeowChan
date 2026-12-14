@@ -165,7 +165,7 @@ public sealed class QuickTagFieldActionsTests : IDisposable
         Assert.Same(heading, surface.SuggestionsHeading.Parent);
         Assert.Equal(2, Grid.GetColumn(surface.MoreButton));
         Assert.True(surface.MoreButton.IsEffectivelyVisible);
-        Assert.Equal("More…", surface.MoreButton.Content);
+        Assert.Equal("More…", Assert.IsType<TextBlock>(surface.MoreButton.Content).Text);
         Assert.Equal(default, surface.MoreButton.BorderThickness);
         Assert.Equal(Texts.T("tags.quick.moreName"), AutomationProperties.GetName(surface.MoreButton));
         // Nothing to undo, an empty stamp: neither takes room, neither is a grey box.

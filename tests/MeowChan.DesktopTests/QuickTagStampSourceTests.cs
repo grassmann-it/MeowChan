@@ -626,7 +626,8 @@ public sealed class QuickTagStampSourceTests : IDisposable
             // An assigned chip offers the same menu, and removing a tag from the stamp does not unassign it.
             await surface.ToggleSuggestionAsync(0);
             surface.Refresh();
-            Assert.Equal(new[] { "b", "other" }, surface.Shown.Select(item => item.Name.Display));
+            Assert.Equal(new[] { "a", "b", "other" }, surface.Shown.Select(item => item.Name.Display));
+            Assert.Contains(WorkspaceChips.TagPillAssigned, surface.SuggestionButtons[0].Classes);
             Assert.NotNull(surface.AssignedButtons.Single().Chip.ContextMenu);
             MenuItem assignedMenu = Assert.Single(surface.StampMenuItems(a));
             Assert.Equal("Remove from stamp", assignedMenu.Header);

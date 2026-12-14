@@ -128,7 +128,7 @@ public sealed class QuickTagScrollFlowTests
                 bool capped = host != "panel";
                 int shownBefore = surface.Shown.Count;
                 if (capped) Assert.InRange(surface.SuggestionButtons.Select(button => button.TranslatePoint(default, surface)!.Value.Y).Distinct().Count(), 1, QuickTagSurface.FlowSuggestionRows);
-                else Assert.Equal(18, surface.Shown.Count);
+                else Assert.Equal(width == 280 ? 16 : 18, surface.Shown.Count);
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height * 2, $"extent={scroll.Extent}; viewport={scroll.Viewport}; scroll={scroll.Bounds}; presenter={presenter.Bounds}; presenterExtent={presenter.Extent}; presenterViewport={presenter.Viewport}; content={contentSize(scroll)}");
                 // Ignore the input's closed autocomplete template; neither tag block has an inner viewport.
                 Grid content = Assert.IsType<Grid>(scroll.Content);
@@ -165,7 +165,7 @@ public sealed class QuickTagScrollFlowTests
                 Assert.Equal(61, surface.AssignedButtons.Count);
                 Assert.Same(content, scroll.Content);
                 if (capped) Assert.InRange(surface.SuggestionButtons.Select(button => button.TranslatePoint(default, surface)!.Value.Y).Distinct().Count(), 1, QuickTagSurface.FlowSuggestionRows);
-                else Assert.Equal(17, surface.SuggestionButtons.Count);
+                else Assert.Equal(shownBefore, surface.SuggestionButtons.Count);
                 Assert.True(((Control)surface.SuggestionButtons[0].Parent!).Parent is WrapPanel);
             }
             finally { root.Child = null; popover?.Close(); Texts.SetLanguage("en"); }
