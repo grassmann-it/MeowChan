@@ -70,6 +70,8 @@ public sealed class ReaderPostLayoutTests
         Assert.Equal(media.Bounds.Height, layout.Bounds.Height, Tolerance);
 
         body.Height = 20;
+        // The layout is detached from the window and has no layout manager.
+        layout.InvalidateMeasure();
         Measure(layout, 380);
         Assert.Equal(WorkspaceMetrics.Space8, body.Bounds.Top - media.Bounds.Bottom, Tolerance);
         Assert.Equal(body.Bounds.Bottom, layout.Bounds.Height, Tolerance);

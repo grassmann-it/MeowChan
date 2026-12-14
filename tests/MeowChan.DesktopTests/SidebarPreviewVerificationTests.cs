@@ -198,6 +198,12 @@ public sealed class SidebarPreviewVerificationTests
                 {
                     await ShowSidebarAsync(window, host, thread.Summary.Id);
                     string placeholder = Texts.T(wrongSha ? "reader.sidebar.unavailable" : "archive.tooLarge");
+                    await WaitAsync(window, () => host switch
+                    {
+                        "Reader" => window.ArchivePage.MediaSidebar is { IsEffectivelyVisible: true },
+                        "Media" => window.MediaPageForTests?.Panel is { IsEffectivelyVisible: true },
+                        _ => Find<ReaderMediaSidebar>(window, "TaggingPanel") != null
+                    }, $"the mounted {host} sidebar");
                     ReaderMediaSidebar sidebar = host switch
                     {
                         "Reader" => Assert.IsType<ReaderMediaSidebar>(window.ArchivePage.MediaSidebar),
@@ -217,7 +223,8 @@ public sealed class SidebarPreviewVerificationTests
                     if (host == "Tagging")
                     {
                         Assert.True(sidebar.UsesHorizontalContentLayout);
-                        ToggleButton star = sidebar.DecisionRow.StarButtons[2];
+                        ToggleButton star = sidebar.StageBar?[MediaStageSlot.Rating]?.GetVisualDescendants().OfType<ToggleButton>()
+                            .ElementAtOrDefault(2) ?? sidebar.DecisionRow.StarButtons[2];
                         Assert.True(favorite.IsEffectivelyVisible && star.IsEffectivelyVisible);
                         if (wrongSha)
                         {
@@ -276,7 +283,8 @@ public sealed class SidebarPreviewVerificationTests
                     Assert.Equal(key, Assert.Single(session.GetFavorites()).Key);
                     await WaitAsync(window, () => edit.IsEffectivelyEnabled && favorite.IsChecked == true, "the saved favorite to appear");
                     Click(window, edit);
-                    await WaitAsync(window, () => QuickTagPopover.Current?.DecisionRow?.View.Available == true, "the flyout rating to enable");
+                    await WaitAsync(window, () => QuickTagPopover.Current?.DecisionRow is { View.Available: true } decisions
+                        && decisions.StarButtons[2].IsAttachedToVisualTree(), "the flyout rating to enable");
                     ToggleButton rating = QuickTagPopover.Current!.DecisionRow!.StarButtons[2];
                     ContextGestures.Click(rating);
                     await WaitAsync(window, () => session.GetMediaRating(key) == 3 && rating.IsChecked == true, "the third star to persist");
@@ -331,6 +339,7 @@ public sealed class SidebarPreviewVerificationTests
             Assert.True(window.ShowTaggingPage());
             Assert.Equal(MainWindow.WorkspacePage.Tagging, window.SelectedPage);
             await WaitAsync(window, () => window.TaggingPage is { IsBusy: false, Queue.Count: 1 }, "the Tagging queue");
+            Assert.IsType<TaggingPage>(window.TaggingPage).ShownList.SelectedIndex = 0;
         }
     }
 

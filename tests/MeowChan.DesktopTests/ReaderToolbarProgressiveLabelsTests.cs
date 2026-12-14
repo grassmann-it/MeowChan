@@ -74,6 +74,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
 
             if (width == 1920)
             {
+                ContextGestures.CommitRender(window);
                 int wideStep = bar.SpaceStep;
                 var wideProjection = Projection(bar);
                 foreach (string name in new[] { "ArchiveReadPosts", "ArchiveOpenGallery", "ReaderThreadOpen", "ReaderSettingsOpen" })
@@ -85,6 +86,7 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
                 CheckProjection(window, bar);
                 BooruReviewTestPlatform.Resize(window, 1920);
                 WindowClipGuardTests.Layout(window);
+                ContextGestures.CommitRender(window);
                 CheckProjection(window, bar);
                 Assert.Equal(wideStep, bar.SpaceStep);
                 Assert.Collection(Projection(bar), wideProjection.Select(expected =>

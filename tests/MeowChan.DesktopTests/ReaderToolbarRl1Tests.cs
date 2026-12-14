@@ -216,7 +216,7 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
                 WorkViewPresenter.ToolBarMode(WorkViewPolicy.Resolve("reader.toolbar.fullscreen", view)));
         // R38 (7d41f7c67): Copy post link is Direct at wide widths and keeps the last keep-visible rank so it yields first.
         Assert.Equal(["reader.toolbar.gallery", "reader.toolbar.read", "reader.toolbar.find", "reader.toolbar.thread",
-                "reader.toolbar.settings", "reader.toolbar.history-back", "reader.toolbar.history-forward",
+                "reader.toolbar.settings", "reader.toolbar.post-filters", "reader.toolbar.history-back", "reader.toolbar.history-forward",
                 "reader.toolbar.copy-post-link"],
             WorkViewPolicy.ReaderToolbarKeepVisibleOrder.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct));
         // Every bar item of the XAML has its row (the id registry is checked against the page by the work-view tests).

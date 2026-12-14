@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Avalonia.Controls;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 
@@ -139,15 +140,15 @@ public sealed class ShellMenuAndTitleOffsetTests
     }
 
     [Theory]
-    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", "Workspace.Inset.PageHeader")]
-    [InlineData("Desktop/Views/Settings/SettingsEditor.axaml", "SettingsHeader", "Workspace.Inset.SettingsHeading")]
-    public void ThePagesThatSetTheirOwnHeadMarginStartTheTitleAtTheOneOffset(string file, string name, string token)
+    [InlineData("Desktop/Views/Status/StatusPage.axaml", "StatusPageHeader", "Workspace.Inset.PageHeader", PageHeader.PageTopOffset)]
+    [InlineData("Desktop/Views/Settings/SettingsEditor.axaml", "SettingsHeader", "Workspace.Inset.SettingsHeading", WorkspaceMetrics.Space16)]
+    public void ThePagesThatSetTheirOwnHeadMarginUseTheDesignToken(string file, string name, string token, double expectedTop)
     {
         XElement head = Assert.Single(XDocument.Load(Root(file)).Descendants(), e => (string?)e.Attribute(X + "Name") == name);
         Assert.Equal("{DynamicResource " + token + "}", (string?)head.Attribute("Margin"));
         XElement resources = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Root!.Element(A + "Styles.Resources")!;
         string inset = (string)Assert.Single(resources.Descendants(A + "Thickness").Where(e => (string?)e.Attribute(X + "Key") == token));
-        Assert.Equal(PageHeader.PageTopOffset, Top(inset));
+        Assert.Equal(expectedTop, Top(inset));
     }
 
     [Fact]

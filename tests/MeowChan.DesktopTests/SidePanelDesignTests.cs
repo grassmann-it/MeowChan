@@ -151,13 +151,15 @@ public sealed class SidePanelDesignTests
     {
         Control[] children = sections.Children.Where(c => c.IsVisible).ToArray();
         Assert.Equal(7, children.Length);
+        double contentRight = In(sections, frame).Right;
+        Assert.InRange(right - contentRight, 0, WorkspaceMetrics.PanelScrollGutter);
         for (int i = 1; i < children.Length; i += 2)
         {
             Rect line = In(Assert.IsType<Border>(children[i]), frame);
             Near(1, line.Height);
             Assert.Equal(frame.FindResource(frame.ActualThemeVariant, "Workspace.Border"), ((Border)children[i]).Background);
             Near(left, line.Left);
-            Near(right, line.Right);
+            Near(contentRight, line.Right);
             Near(In(children[i - 1], frame).Bottom + 12, line.Top);
             Near(line.Bottom + 12, In(children[i + 1], frame).Top);
         }
