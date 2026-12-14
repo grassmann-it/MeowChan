@@ -475,15 +475,14 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     public (int Index, double Offset)? CaptureAnchor()
     {
         if (Items.Count == 0 || _viewport.Height <= 0) return null;
-        int row = Math.Max(0, (int)Math.Floor(Math.Max(0, _viewport.Top) / ItemHeight));
-        int index = Math.Min(Items.Count - 1, row * Columns);
-        double top = CellRect(index).Top;
-        int next = (row + 1) * Columns;
+        int lastRow = (Items.Count - 1) / Columns;
+        int row = (int)Math.Clamp(Math.Floor(_viewport.Top / ItemHeight), 0, lastRow);
+        int index = row * Columns;
         // The visible boundary follows the pixel-rounded cell geometry used by ArrangeOverride.
-        if (row > 0 && top > _viewport.Top && index >= Columns)
+        if (row > 0 && CellRect(index).Top > _viewport.Top)
             index -= Columns;
-        else if (next < Items.Count && CellRect(next).Top <= _viewport.Top)
-            index = next;
+        else if (row < lastRow && CellRect(index + Columns).Top <= _viewport.Top)
+            index += Columns;
         return (index, CellRect(index).Top - _viewport.Top);
     }
 
