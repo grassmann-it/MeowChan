@@ -520,6 +520,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             ScrollContentPresenter viewport = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
             Assert.True(list.FocusPosts());
             Layout(window);
+            BooruComponentDispatcher.Checkpoint("waiting for the opening video poster decode");
             CancellationToken openingPoster = await expandedStarted.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
             await BooruTestSupport.WaitAsync(() => concurrency.Contains(2), "both inspector decode slots active");
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -530,8 +531,10 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             List<double> frames = [];
             var phases = new List<ScrollWorkProbe.Sample[]>();
             SampleViewport();
+            BooruComponentDispatcher.Checkpoint("scrolling through the 200 video posts");
             while (!visited.Contains(posts[^1].Id))
             {
+                BooruComponentDispatcher.CheckDeadline();
                 double requested = Math.Min(scroll.Offset.Y + 128, scroll.Extent.Height - scroll.Viewport.Height);
                 Assert.True(requested > scroll.Offset.Y, "The scroll extent ended before the last video post appeared.");
                 using (ScrollWorkProbe probe = new())
@@ -540,7 +543,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
                     scroll.Offset = new Vector(scroll.Offset.X, requested);
                     Layout(window);
                     AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-                    Dispatcher.UIThread.RunJobs();
+                    BooruComponentDispatcher.DrainJobs();
                     frames.Add(Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds);
                     phases.Add(Enumerable.Range(0, (int)ScrollWorkProbe.Phase.Count)
                         .Select(phase => probe[(ScrollWorkProbe.Phase)phase]).ToArray());
@@ -548,7 +551,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
                 double expected = Math.Min(requested, scroll.Extent.Height - scroll.Viewport.Height);
                 Assert.InRange(scroll.Offset.Y, expected - 1, expected + 1);
                 SampleViewport();
-                await Task.Delay(8);
+                await Task.Delay(8, BooruComponentDispatcher.Cancellation);
             }
             double worst = frames.Max();
             int slowest = frames.IndexOf(worst);
@@ -560,6 +563,7 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             }
             double settledOffset = scroll.Offset.Y;
             var anchor = VisibleRows().First();
+            BooruComponentDispatcher.Checkpoint("waiting for the final visible poster work");
             await BooruTestSupport.WaitAsync(() => list.PreviewGate.Free == 2, "visible poster work to finish");
             Layout(window);
             var after = VisibleRows().First();
@@ -623,8 +627,8 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
 
     private static void Layout(Window window)
     {
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         window.UpdateLayout();
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
     }
 }
