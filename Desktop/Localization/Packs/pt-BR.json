@@ -2312,7 +2312,7 @@
     "settings.archive.stripCardWidth": "Largura mínima do cartão de tópico",
     "archive.strip.jump": "Ir para a página",
     "archive.strip.sort": "Ordenar tópicos",
-    "archive.strip.total": "{0:N0} tópicos",
+    "archive.strip.total": "Tópicos: {0:N0}",
     "archive.strip.pageOf": "Página {0} de {1}",
     "archive.strip.filtered": "Filtrado: {0}",
     "archive.strip.filteredReset": "Redefinir",

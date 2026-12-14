@@ -2707,7 +2707,7 @@
     "settings.archive.stripCardWidth": "스레드 카드 최소 너비",
     "archive.strip.jump": "페이지로 이동",
     "archive.strip.sort": "스레드 정렬",
-    "archive.strip.total": "스레드 {0:N0}개",
+    "archive.strip.total": "스레드: {0:N0}개",
     "archive.strip.pageOf": "페이지 {0} / {1}",
     "archive.strip.filtered": "필터 적용됨: {0}",
     "archive.strip.filteredReset": "초기화",

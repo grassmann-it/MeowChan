@@ -2707,7 +2707,7 @@
     "settings.archive.stripCardWidth": "スレッドカードの最小幅",
     "archive.strip.jump": "ページに移動",
     "archive.strip.sort": "スレッドを並べ替え",
-    "archive.strip.total": "{0:N0} 件のスレッド",
+    "archive.strip.total": "スレッド: {0:N0} 件",
     "archive.strip.pageOf": "ページ {0} / {1}",
     "archive.strip.filtered": "フィルター中: {0}",
     "archive.strip.filteredReset": "リセット",

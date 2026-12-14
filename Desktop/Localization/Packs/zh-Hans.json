@@ -2707,7 +2707,7 @@
     "settings.archive.stripCardWidth": "主题卡片最小宽度",
     "archive.strip.jump": "跳转到页",
     "archive.strip.sort": "排序主题",
-    "archive.strip.total": "{0:N0} 个主题",
+    "archive.strip.total": "主题：{0:N0} 个",
     "archive.strip.pageOf": "第 {0} / {1} 页",
     "archive.strip.filtered": "已筛选：{0}",
     "archive.strip.filteredReset": "重置",

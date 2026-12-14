@@ -2312,7 +2312,7 @@
     "settings.archive.stripCardWidth": "Larghezza minima della scheda del thread",
     "archive.strip.jump": "Vai alla pagina",
     "archive.strip.sort": "Ordina thread",
-    "archive.strip.total": "{0:N0} thread",
+    "archive.strip.total": "Thread: {0:N0}",
     "archive.strip.pageOf": "Pagina {0} di {1}",
     "archive.strip.filtered": "Filtrato: {0}",
     "archive.strip.filteredReset": "Reimposta",

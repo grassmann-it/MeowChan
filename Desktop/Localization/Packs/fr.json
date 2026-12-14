@@ -2853,7 +2853,7 @@
     "settings.archive.stripCardWidth": "Largeur minimale des cartes de fil",
     "archive.strip.jump": "Aller à la page",
     "archive.strip.sort": "Trier les fils",
-    "archive.strip.total": "{0:N0} fils",
+    "archive.strip.total": "Fils : {0:N0}",
     "archive.strip.pageOf": "Page {0} sur {1}",
     "archive.strip.filtered": "Filtré : {0}",
     "archive.strip.filteredReset": "Réinitialiser",

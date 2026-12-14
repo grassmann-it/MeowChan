@@ -261,7 +261,7 @@ internal static class ArchiveCatalog
         ("settings.archive.stripCardWidth", "Minimum thread card width", "Mindestbreite der Thread-Karte"),
         ("archive.strip.jump", "Go to page", "Zu Seite springen"),
         ("archive.strip.sort", "Sort threads", "Threads sortieren"),
-        ("archive.strip.total", "{0:N0} threads", "{0:N0} Threads"),
+        ("archive.strip.total", "Threads: {0:N0}", "Threads gesamt: {0:N0}"),
         ("archive.strip.pageOf", "Page {0} of {1}", "Seite {0} von {1}"),
         ("archive.strip.filtered", "Filtered: {0}", "Gefiltert: {0}"),
         ("archive.strip.filteredReset", "Reset", "Zurücksetzen"),

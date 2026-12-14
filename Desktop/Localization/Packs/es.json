@@ -2853,7 +2853,7 @@
     "settings.archive.stripCardWidth": "Ancho mínimo de tarjeta de hilo",
     "archive.strip.jump": "Ir a la página",
     "archive.strip.sort": "Ordenar hilos",
-    "archive.strip.total": "{0:N0} hilos",
+    "archive.strip.total": "Hilos: {0:N0}",
     "archive.strip.pageOf": "Página {0} de {1}",
     "archive.strip.filtered": "Filtrado: {0}",
     "archive.strip.filteredReset": "Restablecer",
