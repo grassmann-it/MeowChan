@@ -683,7 +683,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }
         foreach (Row row in _realized)
             if (row.DataContext is InspectorRecentPost realized && realized.Id == post.Id)
+            {
                 row.ApplyRevealedMedia();
+                row.RefreshActions();
+            }
         RevealPostAtIndex(index, post.Id);
         return true;
     }
@@ -863,6 +866,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         AutomationProperties.SetName(owner, post.AccessibleName);
         // MR-04: rows carry no tooltip (it covered the list while reading). Screen readers get the keys and the full date as help text.
         int images = ImageCount(post);
+        if (!SplitMode && Classes.Contains("downloads-posts")) images = Math.Min(images, 1);
         string help = CompactReplies
             ? IsPostExpanded(post.Id) ? Texts.T("media.post.read") : Texts.T("detail.replyShow", post.ReplyNumber?.TrimStart('#'))
             : post.Id == _openingPostId ? InspectorPostKeys.OpeningRowHelp(images)
@@ -962,7 +966,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         bool split = SplitMode;
         if (!IsPostExpanded(post.Id)) TogglePost(post, item);
         else if (split ? SplitMediaToggleVideo?.Invoke() == true : RowOf(item)?.Media.TryToggleCurrentVideo() == true) return;
-        else if ((split ? SplitMediaCurrent?.Invoke() : RowOf(item)?.Media.Current) is { } entry)
+        else if ((split ? SplitMediaCurrent?.Invoke() : RowOf(item)?.KeyboardMediaEntry(post)) is { } entry)
             MediaOpenRequested?.Invoke(entry, item);
     }
 
@@ -2304,10 +2308,16 @@ internal sealed class InspectorRecentPostList : MountedListBox
             if (_shownReplies != null) RefreshReplies(_shownReplies, forceRebuild: true);
         }
 
+        internal GalleryEntry? KeyboardMediaEntry(InspectorRecentPost post) => DownloadsPosts ? ActionEntry(post) : _media.Current;
+
         private GalleryEntry? ActionEntry(InspectorRecentPost post)
         {
             if (_owner._paused || !_owner.IsPostExpanded(post.Id)) return null;
-            GalleryEntry? entry = _media.Current ?? _owner._actionEntries?.GetValueOrDefault(post.Id)?.FirstOrDefault();
+            IReadOnlyList<GalleryEntry>? entries = _owner._actionEntries?.GetValueOrDefault(post.Id);
+            GalleryEntry? entry = _media.Current;
+            if (entry == null && DownloadsPosts && _owner._inlineMediaSelection is { } target && target.PostId == post.Id)
+                entry = entries?.FirstOrDefault(candidate => candidate.EntryKey == target);
+            entry ??= entries?.FirstOrDefault();
             return entry != null && _owner.PreviewAllowed?.Invoke(entry) != false ? entry : null;
         }
 

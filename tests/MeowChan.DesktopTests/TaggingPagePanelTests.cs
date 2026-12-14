@@ -675,7 +675,7 @@ public sealed class TaggingPagePanelTests
         await fixture.WaitAsync(() => fixture.StoredTags(3).Contains("available file tag"), "the tag on the next available asset");
         for (int number = 1; number <= fixture.Items.Length; number++)
             Assert.Equal(number == 3 ? new[] { "available file tag" } : Array.Empty<string>(), fixture.StoredTags(number));
-        fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+        fixture.Key(PhysicalKey.Escape);
     }, missing: 2);
 
     [Theory]

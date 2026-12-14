@@ -125,18 +125,17 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         RunAsync(async (window, downloads, recent) =>
         {
             downloads.CallWindow("OpenWorkspaceDetails");
-            await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.ContainerFromIndex(0) is ListBoxItem opening
-                && Media(opening).ImageCount == 1, "the opening image");
+            await CheckOpeningAsync("43", hasImage: true);
             long first = window.UrlList.Single(row => row.Snapshot.Id.Thread == "43").WatchId;
             long second = window.UrlList.Single(row => row.Snapshot.Id.Thread == "44").WatchId;
 
             TapPost("104");
             Assert.True(recent.IsPostExpanded("104"));
-            await CheckOpeningAsync("43", 1);
+            await CheckOpeningAsync("43", hasImage: true);
             TapPost("105");
             Assert.False(recent.IsPostExpanded("104"));
             Assert.True(recent.IsPostExpanded("105"));
-            await CheckOpeningAsync("43", 1);
+            await CheckOpeningAsync("43", hasImage: true);
             TapPost("43");
             Assert.True(recent.IsPostExpanded("105"));
 
@@ -151,30 +150,30 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.True(recent.IsPostExpanded("105"));
 
             downloads.Select(second);
-            await CheckOpeningAsync("44", 0);
+            await CheckOpeningAsync("44", hasImage: false);
             Assert.False(recent.IsPostExpanded("105"));
             Assert.False(recent.IsPostExpanded("201"));
             TapPost("201");
             Assert.True(recent.IsPostExpanded("201"));
 
             downloads.Select(first);
-            await CheckOpeningAsync("43", 1);
+            await CheckOpeningAsync("43", hasImage: true);
             Assert.True(recent.IsPostExpanded("105"));
             Assert.False(recent.IsPostExpanded("104"));
             downloads.Select(second);
-            await CheckOpeningAsync("44", 0);
+            await CheckOpeningAsync("44", hasImage: false);
             Assert.True(recent.IsPostExpanded("201"));
 
-            async Task CheckOpeningAsync(string id, int images)
+            async Task CheckOpeningAsync(string id, bool hasImage)
             {
                 await UntilAsync(downloads, () => recent.Items.OfType<InspectorRecentPost>().FirstOrDefault()?.Id == id,
                     $"post {id} at the top");
                 recent.ScrollIntoView(0);
                 await UntilAsync(downloads, () => recent.ContainerFromIndex(0) is ListBoxItem row
-                    && Details(row).IsEffectivelyVisible && Media(row).ImageCount == images
-                    && (images == 0 || Media(row).Bounds.Height > 44), $"post {id} still expanded");
+                    && Details(row).IsEffectivelyVisible && Thumbnail(row).IsEffectivelyVisible == hasImage
+                    && (!hasImage || Thumbnail(row).Bounds.Height > 44), $"post {id} still expanded with its thumbnail");
                 Assert.False(Part<Panel>(Row(recent, id), "RecentPostDisclosure").IsVisible);
-                Assert.False(Part<Border>(Row(recent, id), "RecentPostThumbnail").IsEffectivelyVisible);
+                Assert.False(Media(Row(recent, id)).IsEffectivelyVisible);
             }
 
             void TapPost(string id)
@@ -192,8 +191,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             downloads.CallWindow("OpenWorkspaceDetails");
             ColumnDefinition width = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
             width.Width = new GridLength(580);
-            await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.ContainerFromIndex(0) is ListBoxItem post
-                && Part<Button>(post, "RecentPostMore").IsEffectivelyVisible, "the opening post actions");
+            await UntilAsync(downloads, () => recent.ItemCount == 6, "the Downloads posts");
+            Assert.True(recent.TryRevealPost("43"));
+            await UntilAsync(downloads, () => Part<Button>(Row(recent, "43"), "RecentPostMore").IsEffectivelyVisible,
+                "the selected opening post actions");
             ListBoxItem opening = Row(recent, "43");
             Assert.True(Part<Button>(opening, "RecentPostRead").IsEffectivelyVisible);
             Assert.False(Part<Button>(opening, "RecentPostGallery").IsVisible);
@@ -217,10 +218,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             recent.CanCopyPostLink = canCopyPostLink;
             recent.LocalizeActions();
 
-            Assert.True(recent.TryRevealPost("104"));
-            await UntilAsync(downloads, () => recent.ContainerFromIndex(2) is ListBoxItem post && Media(post).ImageCount == 3,
-                "the three images in the opened reply");
+            GalleryEntry expected = await FindPostAttachmentAsync(downloads, "104", 2);
+            await UntilAsync(downloads, () => recent.ItemCount == 6 && !recent.DecodePaused, "the restored Posts list");
+            Assert.True(recent.TryRevealPost("104", expected.EntryKey));
+            await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem post
+                && Part<Button>(post, "RecentPostGallery").IsEffectivelyVisible, "the selected reply actions");
             ListBoxItem reply = Row(recent, "104");
+            Assert.False(Media(reply).IsEffectivelyVisible);
             ActionLabelRow actions = Part<ActionLabelRow>(reply, "RecentPostActions");
             Button read = Part<Button>(reply, "RecentPostRead");
             Button galleryButton = Part<Button>(reply, "RecentPostGallery");
@@ -249,9 +253,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             MenuProbe.Entries(overflow)[0].Activate();
             Assert.Equal("https://boards.4chan.org/g/thread/43#p104", copied);
 
-            PostMediaView media = Media(reply);
-            Assert.True(media.Step(1));
-            GalleryEntry expected = media.Current!;
             queue.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(downloads, () => window.SessionHost.GetTagQueue()?.Items.Count == 1, "one saved tagging queue item");
             Assert.Equal(expected.Attachment!.Position, Assert.Single(window.SessionHost.GetTagQueue()!.Items).Position);
@@ -304,9 +305,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             TabControl previewTabs = downloads.Find<TabControl>("InspectorPreviewTabs");
             await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, downloads.Find<TabItem>("InspectorPostTab"))
                 && recent.IsPostExpanded("104") && recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem { IsFocused: true } row
-                && Media(row).Current?.EntryKey == expected.EntryKey,
-                "the tile's post and attachment in the Downloads dock");
+                && IsVisibleInPostViewport(recent, row), "the tile's post in the Downloads dock");
             Assert.False(reader.IsVisible);
+            Part<Button>(Row(recent, "104"), "RecentPostGallery").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } entry }
+                && entry.EntryKey == expected.EntryKey, "the attachment carried from the tile to the post");
+            Press(window, Key.Escape);
+            await UntilAsync(downloads, () => !gallery.IsVisible, "the closed gallery after opening from the post");
             Part<Button>(Row(recent, "104"), "RecentPostRead").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await UntilAsync(downloads, () => reader.IsVisible && readerPosts.SelectedItem is ArchivePostRow { Id: "104" },
                 "the post action opening the reader");
@@ -318,8 +323,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         downloads.CallWindow("OpenWorkspaceDetails");
         ColumnDefinition dock = downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2];
         dock.Width = new GridLength(500);
-        await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.ContainerFromIndex(0) is ListBoxItem post
-            && Media(post).Current != null && Part<Button>(post, "RecentPostQueue").Bounds.Width > 0, "the opening post with saved media");
+        GalleryEntry entry = await FindPostAttachmentAsync(downloads, "43", 1);
+        await UntilAsync(downloads, () => recent.ItemCount == 6 && !recent.DecodePaused, "the Posts list");
+        Assert.True(recent.TryRevealPost("43"));
+        await UntilAsync(downloads, () => recent.ContainerFromIndex(0) is ListBoxItem post
+            && Part<Button>(post, "RecentPostQueue").IsEffectivelyVisible, "the selected opening post with saved media");
 
         ListBoxItem opening = Row(recent, "43");
         ActionLabelRow actions = Part<ActionLabelRow>(opening, "RecentPostActions");
@@ -337,7 +345,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         for (int i = 1; i < buttons.Length; i++)
             Assert.Equal(ActionLabelRow.ItemGap, buttons[i].Bounds.Left - buttons[i - 1].Bounds.Right, 1);
 
-        string folder = Assert.IsType<string>(Path.GetDirectoryName(Assert.IsType<GalleryEntry>(Media(opening).Current).Asset.Path));
+        Assert.False(Media(opening).IsEffectivelyVisible);
+        string folder = Assert.IsType<string>(Path.GetDirectoryName(entry.Asset.Path));
         string? openedFolder = null;
         window.OpenLocationForTests = path => { openedFolder = path; return Task.CompletedTask; };
         Button more = Part<Button>(opening, "RecentPostMore");
@@ -356,25 +365,29 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public Task BlockedQueueKeepsItsLabelPriorityAndExplainsWhyItIsDisabled() => RunAsync(async (_, downloads, recent) =>
+    public Task BlockedQueueExplainsWhyItIsUnavailableInTheThumbnailMenu() => RunAsync(async (_, downloads, recent) =>
     {
         downloads.CallWindow("OpenWorkspaceDetails");
-        await UntilAsync(downloads, () => recent.ItemCount == 6 && recent.ContainerFromIndex(0) is ListBoxItem post
-            && Media(post).Current != null, "the opening post with saved media");
+        GalleryEntry entry = await FindPostAttachmentAsync(downloads, "43", 1);
+        await UntilAsync(downloads, () => recent.ItemCount == 6 && !recent.DecodePaused, "the Posts list");
+        Assert.True(recent.TryRevealPost("43"));
         ListBoxItem opening = Row(recent, "43");
-        GalleryEntry entry = Media(opening).Current!;
         GalleryEntry blocked = entry with { Key = entry.Key with { Thread = BooruMediaIdentity.Thread("43") }, LocalTagEligible = false };
         recent.PreviewAllowed = _ => true;
         recent.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>> { ["43"] = [blocked] });
         downloads.Layout();
 
-        Button queue = Part<Button>(opening, "RecentPostQueue");
-        Assert.True(queue.IsEffectivelyVisible);
-        Assert.False(queue.IsEffectivelyEnabled);
-        Assert.True(ToolTip.GetShowOnDisabled(queue));
-        Assert.Equal(Texts.T("booru.media.tags.unavailable"), ToolTip.GetTip(queue));
-        Assert.Equal("Add to tagging queue", AutomationProperties.GetName(queue));
-        AssertActionLabelStages(Part<ActionLabelRow>(opening, "RecentPostActions"));
+        Assert.False(Part<Button>(opening, "RecentPostQueue").IsEffectivelyVisible);
+        Assert.True(Part<Button>(opening, "RecentPostRead").IsEffectivelyVisible);
+        Assert.True(Part<Button>(opening, "RecentPostGallery").IsEffectivelyVisible);
+        Border frame = Assert.IsType<Border>(Assert.IsType<Grid>(Thumbnail(opening).Parent).Parent);
+        ContextGestures.RightClick(frame);
+        ContextMenu menu = Assert.IsType<ContextMenu>(frame.ContextMenu);
+        Assert.True(menu.IsOpen);
+        MenuProbe.Entry queue = Assert.Single(MenuProbe.Entries(menu).SelectMany(MenuCommands), option => option.Id == "media.queue.add");
+        Assert.False(queue.Enabled);
+        Assert.Equal(Texts.T("booru.media.tags.unavailable"), queue.DisabledReason);
+        Assert.Equal(CommandCatalog.Label("media.queue.add"), queue.Item.Header);
     }, openingHasMedia: true, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
@@ -391,27 +404,25 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Null(ToolTip.GetTip(row));
         Assert.StartsWith("Space expands the post. Enter opens it in the reader.", AutomationProperties.GetHelpText(row) ?? string.Empty,
             StringComparison.Ordinal);
-        PostMediaView media = Media(row);
-
         Press(window, Key.Space);
         Assert.True(panel.IsVisible);
         Assert.True(Details(row).IsEffectivelyVisible);
         Assert.True(row.IsFocused);
-        await UntilAsync(downloads, () => media.ImageCount == 1, "the image of the opened reply");
-        GalleryEntryKey image = media.Current!.EntryKey;
+        await UntilAsync(downloads, () => Thumbnail(row).IsEffectivelyVisible, "the opened reply's thumbnail");
+        Assert.False(Media(row).IsEffectivelyVisible);
 
         // The second Space is the second step of the ladder: the gallery at exactly this image, limited to the thread.
         Press(window, Key.Space);
-        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } shown } && shown.EntryKey == image,
-            "the gallery at the image of the reply");
-        Assert.Equal(6, ((GalleryViewer)gallery.Content!).Filmstrip.Count);
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer
+            { CurrentEntry: { Post.PostId: "105", Attachment.Position: 1 } }, "the gallery at the image of the reply");
+        Assert.Equal(6, Assert.IsType<GalleryViewer>(gallery.Content).Filmstrip.Count);
 
         // Esc walks back one level at a time: gallery, opened reply, panel.
         Press(window, Key.Escape);
         await UntilAsync(downloads, () => !gallery.IsVisible && row.IsFocused, "the closed gallery and the focus back on the reply");
         Assert.True(panel.IsVisible);
-        await UntilAsync(downloads, () => Details(row).IsEffectivelyVisible && media.ImageCount == 1 && media.Current is { } again && again.EntryKey == image,
-            "the reply still opened after the gallery");
+        Assert.True(Details(row).IsEffectivelyVisible);
+        Assert.True(Thumbnail(row).IsEffectivelyVisible);
         Press(window, Key.Escape);
         Assert.False(Details(row).IsVisible);
         Assert.True(panel.IsVisible);
@@ -422,104 +433,65 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
     [Fact]
-    public void LeftAndRightSwitchTheImagesAndTheArrowsMoveTheOpeningWithTheSelection() => RunAsync(async (window, downloads, recent) =>
+    public void LeftAndRightStepThroughThePostsStageAndUpAndDownFollowTheSelectedPost() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
-        // Tab passes the closed row’s thumbnail when it has one and then leaves for the tabs.
+        await UntilAsync(downloads, () => recent.SplitMode, "the shared Posts stage layout");
         Press(window, Key.Down);
-        Press(window, Key.Tab);
-        Assert.True(Assert.IsType<InlineLinkText>(window.FocusManager?.GetFocusedElement()).IsLink);
-        Press(window, Key.Tab);
-        if (!DetailsTabFocused(downloads))
-        {
-            Assert.Contains(CommandCatalog.Label("gallery.open"),
-                AutomationProperties.GetName(Assert.IsAssignableFrom<Control>(window.FocusManager?.GetFocusedElement())));
-            Press(window, Key.Tab);
-        }
-        Assert.True(DetailsTabFocused(downloads));
-        AssertInspectorMenuKeepsNoFocus(downloads);
-        Assert.True(panel.IsVisible);
-        Assert.True(recent.FocusPosts());
-
-        // No reply is open: move from the latest reply to 104.
         Press(window, Key.Down);
-        Assert.Equal(2, recent.SelectedIndex);
         ListBoxItem row = Row(recent, "104");
         Assert.True(row.IsFocused);
-        Press(window, Key.Space);
-        PostMediaView media = Media(row);
-        await UntilAsync(downloads, () => media.ImageCount == 3, "the three images of the opened reply");
-        GalleryEntryKey first = media.Current!.EntryKey;
+        Assert.True(recent.IsPostExpanded("104"));
+        Assert.False(Media(row).IsEffectivelyVisible);
+        await AtAttachmentAsync("104", 1, 3);
+        GalleryEntryKey first = window.InspectorSplitCurrent!.EntryKey;
         Press(window, Key.Right);
-        GalleryEntryKey second = media.Current!.EntryKey;
+        await AtAttachmentAsync("104", 2, 3);
+        GalleryEntryKey second = window.InspectorSplitCurrent!.EntryKey;
         Press(window, Key.Right);
-        GalleryEntryKey third = media.Current!.EntryKey;
-        Assert.NotEqual(first, second);
-        Assert.NotEqual(second, third);
-        Assert.NotEqual(first, third);
-        Press(window, Key.Right);
-        Assert.Equal(first, media.Current!.EntryKey);   // around the end
+        await AtAttachmentAsync("104", 3, 3);
+        GalleryEntryKey third = window.InspectorSplitCurrent!.EntryKey;
+        Assert.Equal(3, new[] { first, second, third }.Distinct().Count());
         Press(window, Key.Left);
-        Assert.Equal(third, media.Current!.EntryKey);
-        Press(window, Key.Right);
-        Press(window, Key.Right);
-        Assert.Equal(second, media.Current!.EntryKey);
+        await AtAttachmentAsync("104", 2, 3);
+        Assert.Equal(second, window.InspectorSplitCurrent!.EntryKey);
 
-        // Space opens the gallery at the image that was switched to.
         Press(window, Key.Space);
-        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } shown } && shown.EntryKey == second,
-            "the gallery at the switched image");
+        await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer { CurrentEntry: { } shown }
+            && shown.EntryKey == second, "the gallery at the switched attachment");
         Press(window, Key.Escape);
-        await UntilAsync(downloads, () => !gallery.IsVisible && row.IsFocused, "back from the gallery");
-        // The panel parked its images under the gallery and kept the current one.
-        await UntilAsync(downloads, () => media.ImageCount == 3 && media.Current is { } kept && kept.EntryKey == second,
-            "the images of the reply after the gallery");
+        await UntilAsync(downloads, () => !gallery.IsVisible && row.IsFocused, "focus back at the post");
+        await AtAttachmentAsync("104", 2, 3);
+        Assert.Equal(second, window.InspectorSplitCurrent!.EntryKey);
 
-        // Follow mode: the arrows move the selection and the opening moves with it.
         Press(window, Key.Down);
         ListBoxItem below = Row(recent, "103");
-        Assert.Equal(3, recent.SelectedIndex);
-        Assert.Equal("103", ((InspectorRecentPost)recent.SelectedItem!).Id);
+        Assert.Equal("103", Assert.IsType<InspectorRecentPost>(recent.SelectedItem).Id);
         Assert.True(below.IsFocused);
         Assert.False(Details(row).IsVisible);
         Assert.True(Details(below).IsVisible);
         Press(window, Key.Up);
         Assert.True(row.IsFocused);
         Assert.False(Details(below).IsVisible);
-        await UntilAsync(downloads, () => Details(row).IsEffectivelyVisible && media.ImageCount == 3, "the reply opened again");
-        Assert.Equal(first, media.Current!.EntryKey);   // a reopened reply starts at its first image
-
-        Control largePicture = Assert.Single(media.GetVisualDescendants().OfType<Control>(), control => control.Name == "PostMediaPicture");
+        await AtAttachmentAsync("104", 1, 3);
+        Assert.Equal(first, window.InspectorSplitCurrent!.EntryKey);
         Press(window, Key.Tab);
         Assert.True(Part<InlineLinkText>(row, "RecentPostNumber").IsFocused);
         Press(window, Key.Tab);
-        Assert.True(largePicture.IsFocused);
-        MediaStageBar bar = Assert.Single(media.GetVisualDescendants().OfType<MediaStageBar>());
-        Assert.False(media.IsFilmstripVisible);
-        foreach (Control control in bar.VisibleControls().Where(control => control.Focusable && control.IsTabStop && control.IsEnabled))
-        {
-            Press(window, Key.Tab);
-            Assert.True(control.IsFocused);
-        }
-        foreach (string name in new[] { "RecentPostRead", "RecentPostGallery", "RecentPostQueue", "RecentPostMore" })
-        {
-            Press(window, Key.Tab);
-            Assert.True(Part<Button>(row, name).IsFocused);
-        }
+        Assert.True(Assert.IsType<Border>(Assert.IsType<Grid>(Thumbnail(row).Parent).Parent).IsFocused);
         Press(window, Key.Tab);
         Assert.True(DetailsTabFocused(downloads));
         AssertInspectorMenuKeepsNoFocus(downloads);
 
-        // Esc from the tabs folds the opened reply first and then closes Details.
-        Press(window, Key.Escape);
-        Assert.False(Details(row).IsVisible);
-        Assert.True(panel.IsVisible);
-        Press(window, Key.Escape);
-        Assert.False(panel.IsVisible);
-        Assert.True(downloads.Threads.IsKeyboardFocusWithin);
-    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
+        Task AtAttachmentAsync(string post, int position, int count) => UntilAsync(downloads,
+            () => recent.SelectedItem is InspectorRecentPost selected && selected.Id == post
+                && window.InspectorSplitCurrent is { } entry && entry.Post?.PostId == post && entry.Attachment?.Position == position
+                && window.InspectorSplitMediaCount == count && window.InspectorSplitMedia is
+                    { IsEffectivelyVisible: true, Shown: not null, IsShowingStalePicture: false },
+            $"attachment {position} of {count} of post {post} on the Posts stage");
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.On);
 
     [Fact]
     public void InlineQuotePreviewsMissingPostsAndSavedImagesAndJumpsOnClick() => RunAsync(async (window, downloads, recent) =>
@@ -660,18 +632,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => shown.IsVisible, "the answer inside the post");
         Assert.Contains("Third reply", Part<ReaderBodyTextBlock>(answered, "RecentPostNestedText").Document!.Text);
 
-        PostMediaView media = Media(answered);
-        await UntilAsync(downloads, () => media.ImageCount == 2 && media.MediaTabStops().Count() == 2,
-            "the rendered picture and filmstrip keyboard stops");
-        Control[] mediaStops = media.MediaTabStops().ToArray();
+        Border thumbnail = Thumbnail(answered);
+        await UntilAsync(downloads, () => thumbnail.IsEffectivelyVisible, "the post thumbnail keyboard stop");
+        Control thumbnailStop = Assert.IsType<Border>(Assert.IsType<Grid>(thumbnail.Parent).Parent);
+        Assert.False(Media(answered).IsEffectivelyVisible);
         Assert.True(answered.Focus());
         Press(window, Key.Tab);
         Assert.True(Part<InlineLinkText>(answered, "RecentPostNumber").IsFocused);
-        foreach (Control stop in mediaStops)
-        {
-            Press(window, Key.Tab);
-            Assert.True(stop.IsKeyboardFocusWithin);
-        }
+        Press(window, Key.Tab);
+        Assert.True(thumbnailStop.IsFocused);
         Press(window, Key.Tab);
         Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
         Press(window, Key.Tab);
@@ -685,11 +654,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Tab, KeyModifiers.Shift);
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(Part<Button>(answered, "RecentPostNestedOpen").IsFocused);
-        foreach (Control stop in mediaStops.Reverse())
-        {
-            Press(window, Key.Tab, KeyModifiers.Shift);
-            Assert.True(stop.IsKeyboardFocusWithin);
-        }
+        Press(window, Key.Tab, KeyModifiers.Shift);
+        Assert.True(thumbnailStop.IsFocused);
         Press(window, Key.Tab, KeyModifiers.Shift);
         Assert.True(Part<InlineLinkText>(answered, "RecentPostNumber").IsFocused);
         Press(window, Key.Tab, KeyModifiers.Shift);
@@ -2499,45 +2465,36 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     });
 
     [Fact]
-    public void TheMiniReaderPictureMenuAndDoubleClickOpenTheSameAttachment() => RunAsync(async (window, downloads, recent) =>
+    public void ThePostsStagePictureMenuAndClickOpenTheSameAttachment() => RunAsync(async (window, downloads, recent) =>
     {
         Border panel = downloads.Find<Border>("WorkspaceInspector");
         await OpenByKeyboardAsync(window, downloads, recent, panel);
-        Press(window, Key.Down);
-        Press(window, Key.Down);
-        ListBoxItem reply = Row(recent, "104");
-        Press(window, Key.Space);
-        PostMediaView media = Media(reply);
-        await UntilAsync(downloads, () => media.ImageCount == 3, "the three attachments of the expanded post");
+        await UntilAsync(downloads, () => recent.SplitMode, "the shared Posts stage layout");
+        Assert.True(recent.TryRevealPost("104"));
+        await UntilAsync(downloads, () => window.InspectorSplitMediaCount == 3
+            && window.InspectorSplitCurrent is { Post.PostId: "104", Attachment.Position: 1 }
+            && window.InspectorSplitMedia is { Shown: not null, IsShowingStalePicture: false },
+            "the first of three attachments on the Posts stage");
+        Assert.False(Media(Row(recent, "104")).IsEffectivelyVisible);
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
-        GalleryEntryKey expected = media.Current!.EntryKey;
-        Control Picture() => media.GetVisualDescendants().OfType<Control>().First(control => control.Name == "PostMediaPicture");
+        GalleryEntryKey expected = window.InspectorSplitCurrent!.EntryKey;
+        ReaderMediaSidebar stage = window.InspectorSplitMedia;
         bool AtExpected() => gallery.IsVisible && gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected;
 
-        using Pointer pointer = new(Pointer.GetNextFreeId(), PointerType.Mouse, true);
-        Control picture = Picture();
-        Point position = picture.TranslatePoint(new Point(picture.Bounds.Width / 2, picture.Bounds.Height / 2), window)!.Value;
-        var press = new PointerPressedEventArgs(picture, pointer, window, position, 0,
-            new PointerPointProperties(RawInputModifiers.RightMouseButton, PointerUpdateKind.RightButtonPressed), KeyModifiers.None);
-        picture.RaiseEvent(new ContextRequestedEventArgs(press) { RoutedEvent = InputElement.ContextRequestedEvent });
-        ContextMenu menu = Assert.IsType<ContextMenu>(picture.ContextMenu);
+        ContextGestures.RightClick(stage.Picture);
+        ContextMenu menu = Assert.IsType<ContextMenu>(stage.FrameArea.ContextMenu);
         Assert.True(menu.IsOpen);
-        string[] expectedIds = MeowChan.Desktop.MediaActions.MediaMenuComposition.Compose(new(
-            MeowChan.Desktop.MediaActions.MediaMenuSurface.Inspector, null)).Items.Select(item => item.Id).ToArray();
-        Assert.Equal(expectedIds, menu.Items.OfType<MenuItem>().Take(expectedIds.Length).Select(item => Assert.IsType<string>(item.Tag)));
-        MenuItem open = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "gallery.open"));
-        Assert.True(open.Command!.CanExecute(null));
-        open.Command.Execute(null);
+        MenuProbe.Entry open = Assert.Single(MenuProbe.Entries(menu).SelectMany(MenuCommands), item => item.Id == "gallery.open");
+        Assert.True(open.Enabled);
+        open.Activate();
         await UntilAsync(downloads, AtExpected, "the gallery at the right-clicked attachment");
         Press(window, Key.Escape);
-        await UntilAsync(downloads, () => !gallery.IsVisible && media.ImageCount == 3, "restored Mini-Reader images");
+        await UntilAsync(downloads, () => !gallery.IsVisible && window.InspectorSplitCurrent?.EntryKey == expected
+            && stage is { IsEffectivelyVisible: true, Shown: not null, IsShowingStalePicture: false }, "the restored Posts stage");
 
-        picture = Picture();
-        picture.RaiseEvent(new TappedEventArgs(InputElement.DoubleTappedEvent,
-            new PointerEventArgs(InputElement.PointerReleasedEvent, picture, pointer, picture, default, 0,
-                PointerPointProperties.None, KeyModifiers.None)));
-        await UntilAsync(downloads, AtExpected, "the gallery at the double-clicked attachment");
-    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
+        ContextGestures.Click(stage.Picture);
+        await UntilAsync(downloads, AtExpected, "the gallery at the clicked attachment");
+    }, configure: config => config.InspectorSplitMode = InspectorSplitMode.On);
 
     [Theory]
     [InlineData(false)]
@@ -2949,89 +2906,78 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [InlineData(ThreadPreviewPlacement.Right, false)]
     [InlineData(ThreadPreviewPlacement.Bottom, false)]
     [InlineData(ThreadPreviewPlacement.Bottom, true)]
-    public Task InlinePostUsesTheMeasuredWidthAndKeepsPlayingWhenTheLayoutSwitches(ThreadPreviewPlacement placement, bool video) =>
+    public Task PostsStageUsesTheAvailableSpaceAndKeepsPlayingAcrossDockPlacements(ThreadPreviewPlacement placement, bool video) =>
         RunAsync(async (window, downloads, recent) =>
         {
             using DockLayoutCycleProbe cycles = new();
             bool bottom = placement == ThreadPreviewPlacement.Bottom;
-            window.PlatformImpl!.Resize(bottom ? new Size(1000, 730) : new Size(1440, 1080), WindowResizeReason.User);
+            window.PlatformImpl!.Resize(new Size(1440, 1080), WindowResizeReason.User);
             downloads.CallWindow("OpenWorkspaceDetails");
-            if (!bottom) downloads.Find<Grid>("WorkspaceContentGrid").ColumnDefinitions[2].Width = new GridLength(520);
-            await UntilAsync(downloads, () => !recent.SplitMode && recent.ItemCount == 6, "the inline posts");
             Border dock = downloads.Find<Border>("WorkspaceInspector");
             Assert.Same(downloads.Find<Grid>("WorkspaceContentGrid"), dock.GetVisualParent());
-            Assert.Equal(bottom ? 2 : 0, Grid.GetRow(dock));
+            await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Posts split");
             Assert.True(recent.TryRevealPost("105"));
-            await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "105")) is ListBoxItem row
-                && Media(row).Cells.Count == 1 && Media(row).Bounds.Width > 0, "the opened post media cell");
-            ListBoxItem post = Row(recent, "105");
-            PostMediaView media = Media(post);
-            Rect frame = Assert.Single(media.Cells).Bounds;
-            Control picture = Part<Border>(post, "PostMediaPicture");
-            Grid header = Part<Grid>(post, "RecentPostSummary");
-            Control text = Part<Control>(post, "RecentPostText");
-            ActionLabelRow actions = Part<ActionLabelRow>(post, "RecentPostActions");
-            Assert.True(Details(post).Bounds.Width > 440);
-            Assert.True(text.IsEffectivelyVisible && actions.IsEffectivelyVisible);
-            Assert.InRange(frame.Height, 1, recent.ScrollViewport - header.Bounds.Height + 1);
-            AssertOrder(beside: bottom);
+            ReaderMediaSidebar stage = window.InspectorSplitMedia;
+            Grid pane = downloads.Find<Grid>("InspectorSplitPane");
+            await UntilAsync(downloads, () => window.InspectorSplitCurrent is { Post.PostId: "105", Attachment.Position: 1 }
+                && stage is { IsEffectivelyVisible: true, Shown: not null, IsShowingStalePicture: false }, "the selected Posts stage picture");
+            GalleryEntryKey key = window.InspectorSplitCurrent!.EntryKey;
+            Assert.Equal(1, window.InspectorSplitMediaCount);
+            GalleryVideoPlayer? player = null;
+            AssertGeometry(bottom);
+
+            ReaderInlineVideoSlot slot = window.InspectorSplitVideo;
             if (video)
             {
-                Assert.True(media.TryToggleCurrentVideo());
-                await UntilAsync(downloads, () => media.ActiveVideoSlot?.Player is
-                    { IsPlaybackRequested: true, CanSeekNow: true }, "the playing inline video");
-                ReaderInlineVideoSlot slot = media.ActiveVideoSlot!;
-                GalleryVideoPlayer player = slot.Player!;
+                await slot.PlayAsync();
+                await UntilAsync(downloads, () => slot.Player is { IsPlaybackRequested: true, CanSeekNow: true }, "playing on the Posts stage");
+                player = Assert.IsType<GalleryVideoPlayer>(slot.Player);
                 Assert.True(player.SeekRelative(TimeSpan.FromSeconds(4)));
-                await UntilAsync(downloads, () => player.PositionMs >= 3000 && !player.IsSeekInteracting, "the new position");
-                Assert.True(picture.Focus(NavigationMethod.Tab));
-                var scroll = Assert.IsType<ScrollViewer>(recent.Scroll);
-                var viewport = scroll.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
-                double anchor = post.TranslatePoint(default, viewport)!.Value.Y;
-
-                foreach (bool beside in new[] { false, true })
-                {
-                    window.PlatformImpl!.Resize(new Size(beside ? 1000 : 620, 730), WindowResizeReason.User);
-                    await UntilAsync(downloads, () => (BoundsIn(header).Left > BoundsIn(picture).Right) == beside,
-                        "the inline post changing arrangement");
-                    AssertOrder(beside);
-                    Assert.Same(post, Row(recent, "105"));
-                    Assert.Same(slot, media.ActiveVideoSlot);
-                    Assert.True(picture.Bounds.Width > 0 && picture.Bounds.Height > 0,
-                        $"Picture {picture.Bounds} in {media.Bounds}, controls {media.InlineChromeHeight}, viewport {viewport.Bounds}");
-                    Assert.Same(player, slot.Player);
-                    Assert.True(player.IsPlaybackRequested);
-                    Assert.True(player.PositionMs >= 3000);
-                    Assert.True(picture.IsFocused);
-                    Assert.True(IsVisibleInPostViewport(recent, post));
-                    Assert.InRange(post.TranslatePoint(default, viewport)!.Value.Y, anchor - 1, anchor + 1);
-                }
+                await UntilAsync(downloads, () => player.PositionMs >= 3000 && !player.IsSeekInteracting, "the new playback position");
+                Assert.True(stage.Focus(NavigationMethod.Tab));
             }
-            cycles.AssertNoCycles("Downloads inline post layout");
 
-            Rect BoundsIn(Control control) => new(control.TranslatePoint(default, post)!.Value, control.Bounds.Size);
-
-            void AssertOrder(bool beside)
+            Assert.True(window.TryRunDownloadsDockPlacement(bottom ? MediaPanelKeys.PlacementRightCommandId : MediaPanelKeys.PlacementBottomCommandId));
+            await UntilAsync(downloads, () => Grid.GetRow(dock) == (bottom ? 0 : 2)
+                && window.InspectorSplitCurrent?.EntryKey == key && stage.IsEffectivelyVisible, "the same attachment after redocking");
+            AssertGeometry(!bottom);
+            if (player != null)
             {
-                Rect imageBounds = BoundsIn(picture), textBounds = BoundsIn(text), headerBounds = BoundsIn(header);
-                Assert.True(BoundsIn(actions).Top >= textBounds.Bottom - 1);
-                if (beside)
+                Assert.Same(slot, window.InspectorSplitVideo);
+                Assert.Same(player, slot.Player);
+                Assert.True(player.IsPlaybackRequested);
+                Assert.True(player.PositionMs >= 3000);
+                Assert.True(stage.IsKeyboardFocusWithin);
+            }
+            cycles.AssertNoCycles("Downloads Posts stage layout");
+
+            void AssertGeometry(bool atBottom)
+            {
+                Assert.Equal(atBottom ? 2 : 0, Grid.GetRow(dock));
+                ListBoxItem row = Row(recent, "105");
+                Assert.Equal("105", Assert.IsType<InspectorRecentPost>(recent.SelectedItem).Id);
+                Assert.True(IsVisibleInPostViewport(recent, row));
+                Assert.True(Part<ReaderBodyTextBlock>(row, "RecentPostText").IsEffectivelyVisible);
+                Assert.False(Media(row).IsEffectivelyVisible);
+                Rect list = StageBoundsIn(recent, dock), split = StageBoundsIn(pane, dock);
+                Assert.True(window.InspectorSplitStacked ? split.Bottom <= list.Top + 1
+                    : list.Right <= split.Left + 1 || split.Right <= list.Left + 1);
+                Rect frame = StageBoundsIn(stage.Frame, pane);
+                Rect picture = StageBoundsIn(stage.Picture, pane);
+                Assert.True(frame.Width > 0 && frame.Height > 0);
+                if (player == null)
                 {
-                    Assert.True(headerBounds.Left > imageBounds.Right);
-                    Assert.InRange(textBounds.Left, headerBounds.Left - 1, headerBounds.Left + 1);
-                    Assert.InRange(headerBounds.Top, imageBounds.Top - 1, imageBounds.Top + 1);
-                    Assert.True(textBounds.Width >= 359);
-                }
-                else
-                {
-                    Assert.True(imageBounds.Top >= headerBounds.Bottom - 1);
-                    Assert.True(textBounds.Top >= imageBounds.Bottom - 1);
+                    Assert.True(picture.Width > 0 && picture.Height > 0);
+                    Assert.True(frame.Inflate(1).Contains(picture));
+                    Assert.True(Math.Abs(picture.Width - frame.Width) <= 1 || Math.Abs(picture.Height - frame.Height) <= 1);
                 }
             }
         }, videoOnNewestPost: video, configure: config =>
         {
             config.ThreadPreviewPlacement = placement;
-            config.InspectorSplitMode = InspectorSplitMode.Off;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+            config.DownloadsInspectorDockWidth = 520;
+            config.InspectorSplitMode = InspectorSplitMode.On;
         });
 
     [Theory]
@@ -3446,39 +3392,61 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(placement == ThreadPreviewPlacement.Bottom ? 2 : 0,
                 Grid.GetRow(downloads.Find<Border>("WorkspaceInspector")));
 
+            Assert.True(recent.TryRevealPost("105"));
+            await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "105"
+                && window.InspectorSplitMedia is { IsEffectivelyVisible: true, Shown: not null }, "the initial Posts stage");
             ListBoxItem[] rows = [Row(recent, "43"), Row(recent, "105"), Row(recent, "104"), Row(recent, "103")];
-            Border[] thumbnails = rows.Skip(1).Select(row => Part<Border>(row, "RecentPostThumbnail")).ToArray();
-            await UntilAsync(downloads, () => thumbnails.Take(2).All(thumbnail => ThumbnailSource(thumbnail) is Bitmap),
+            Border[] thumbnails = rows.Skip(1).Take(2).Select(Thumbnail).ToArray();
+            await UntilAsync(downloads, () => thumbnails.All(thumbnail => ThumbnailSource(thumbnail) is Bitmap),
                 "both visible thumbnails to finish loading");
             var sources = thumbnails.Select(ThumbnailSource).ToArray();
             Rect[] originalRows = rows.Select(row => BoundsIn(row, recent)).ToArray();
             Rect[] originalHeaders = rows.Select(row => BoundsIn(Header(row), recent)).ToArray();
             double[] originalTextLeft = rows.Select(row => BoundsIn(Part<Grid>(row, "RecentPostSummary").Children[1], recent).Left).ToArray();
-            using ScrollWorkProbe work = new();
-            foreach (int index in new[] { 1, 2, 1, 3, 2 })
+            using (ScrollWorkProbe work = new())
             {
-                TextBlock header = Header(rows[index]);
+                foreach (int index in new[] { 2, 1, 2 })
+                {
+                    ClickPost(rows[index]);
+                    Assert.False(Media(rows[index]).IsVisible);
+                    Assert.False(Part<ActionLabelRow>(rows[index], "RecentPostActions").IsEffectivelyVisible);
+                    Assert.Equal(originalRows[index].Height, rows[index].Bounds.Height, 0);
+                    Assert.Equal(originalTextLeft[index], BoundsIn(Part<ReaderBodyTextBlock>(rows[index], "RecentPostText"), recent).Left, 0);
+                    for (int earlier = 0; earlier <= index; earlier++)
+                    {
+                        Assert.Equal(originalRows[earlier].Top, BoundsIn(rows[earlier], recent).Top, 0);
+                        Assert.Equal(originalHeaders[earlier].TopLeft, BoundsIn(Header(rows[earlier]), recent).TopLeft);
+                    }
+                    Assert.All(thumbnails, thumbnail => Assert.True(thumbnail.IsEffectivelyVisible));
+                    Assert.Equal(default(Thickness), thumbnails[index - 1].FindAncestorOfType<Border>()!.BorderThickness);
+                    for (int image = 0; image < thumbnails.Length; image++)
+                        Assert.Same(sources[image], ThumbnailSource(thumbnails[image]));
+                }
+                Assert.Equal(0, work[ScrollWorkProbe.Phase.ThumbnailRequest].Calls);
+            }
+
+            ListBoxItem textOnly = rows[3];
+            ClickPost(textOnly);
+            Assert.False(Thumbnail(textOnly).IsEffectivelyVisible);
+            Assert.False(window.InspectorSplitMedia.IsEffectivelyVisible);
+            ActionLabelRow actions = Part<ActionLabelRow>(textOnly, "RecentPostActions");
+            Assert.True(actions.IsEffectivelyVisible);
+            ReaderBodyTextBlock body = Part<ReaderBodyTextBlock>(textOnly, "RecentPostText");
+            Assert.True(body.IsEffectivelyVisible);
+            Assert.Equal(WorkspaceMetrics.InputHeight, actions.Bounds.Height, 0);
+            Assert.Equal(WorkspaceMetrics.Space8, BoundsIn(actions, textOnly).Top - BoundsIn(body, textOnly).Bottom, 0);
+            Assert.Equal(textOnly.Padding.Bottom + textOnly.BorderThickness.Bottom,
+                textOnly.Bounds.Height - BoundsIn(actions, textOnly).Bottom, 0);
+
+            void ClickPost(ListBoxItem row)
+            {
+                TextBlock header = Header(row);
                 Point point = header.TranslatePoint(new Point(8, header.Bounds.Height / 2), window)!.Value;
                 window.MouseDown(point, MouseButton.Left);
                 window.MouseUp(point, MouseButton.Left);
                 downloads.Layout();
-                Assert.True(rows[index].IsSelected);
-                Assert.False(Media(rows[index]).IsVisible);
-                Assert.Equal(originalRows[index].Height, rows[index].Bounds.Height, 0);
-                Assert.Equal(originalTextLeft[index], BoundsIn(Part<ReaderBodyTextBlock>(rows[index], "RecentPostText"), recent).Left, 0);
-                for (int earlier = 0; earlier <= index; earlier++)
-                {
-                    Assert.Equal(originalRows[earlier].Top, BoundsIn(rows[earlier], recent).Top, 0);
-                    Assert.Equal(originalHeaders[earlier].TopLeft, BoundsIn(Header(rows[earlier]), recent).TopLeft);
-                }
-                Assert.All(thumbnails.Take(2), thumbnail => Assert.True(thumbnail.IsEffectivelyVisible));
-                Assert.False(thumbnails[2].IsEffectivelyVisible);
-                if (index < 3)
-                    Assert.Equal(default(Thickness), thumbnails[index - 1].FindAncestorOfType<Border>()!.BorderThickness);
-                for (int image = 0; image < thumbnails.Length; image++)
-                    Assert.Same(sources[image], ThumbnailSource(thumbnails[image]));
+                Assert.True(row.IsSelected);
             }
-            Assert.Equal(0, work[ScrollWorkProbe.Phase.ThumbnailRequest].Calls);
 
             static Rect BoundsIn(Control control, Control target) => new(control.TranslatePoint(default, target)!.Value, control.Bounds.Size);
             static TextBlock Header(ListBoxItem row) => row.GetVisualDescendants().OfType<TextBlock>()
@@ -3671,9 +3639,19 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ReaderMediaSidebar sidebar = window.InspectorSplitMedia;
         Assert.True(Assert.Single(pane.Children.OfType<MediaStageLayout>()).Horizontal);
         Control frameSlot = Assert.IsAssignableFrom<Control>(sidebar.Frame.GetVisualParent());
+        Grid card = Assert.IsType<Grid>(sidebar.Card);
+        Control facts = Assert.Single(card.Children, child => child.Name == "ReaderMediaSidebarFactSummary");
+        Assert.True(facts.IsEffectivelyVisible);
+        Assert.False(sidebar.VideoRow.IsEffectivelyVisible);
+        Assert.False(sidebar.StripVisible);
+        double factsRow = facts.Bounds.Height + facts.Margin.Top + facts.Margin.Bottom;
         double chrome = sidebar.Padding.Top + sidebar.Padding.Bottom
-            + sidebar.BorderThickness.Top + sidebar.BorderThickness.Bottom + frameSlot.Margin.Top + frameSlot.Margin.Bottom;
-        Assert.InRange(Math.Abs(sidebar.Bounds.Height - chrome - sidebar.Frame.Bounds.Height), 0, 2);
+            + sidebar.BorderThickness.Top + sidebar.BorderThickness.Bottom
+            + card.Margin.Top + card.Margin.Bottom + card.RowSpacing * (card.RowDefinitions.Count - 1)
+            + frameSlot.Margin.Top + frameSlot.Margin.Bottom;
+        Assert.Equal(sidebar.Bounds.Height, frameSlot.Bounds.Height + factsRow + chrome, tolerance: 1);
+        Assert.Equal(frameSlot.Bounds.Height, sidebar.Frame.Bounds.Height, tolerance: 1);
+        Assert.Equal(StageBoundsIn(frameSlot, card).Bottom + facts.Margin.Top, facts.Bounds.Top, tolerance: 1);
         // The shared layout owns the bar, including its compact overlay.
         Assert.Empty(pane.Children.OfType<ActionLabelRow>());
         MediaStageBar actions = AssertSplitBar(pane, sidebar);
@@ -4148,6 +4126,19 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
     private static StackPanel Details(ListBoxItem row) => Part<StackPanel>(row, "RecentPostDetails");
     private static PostMediaView Media(ListBoxItem row) => Part<PostMediaView>(row, "RecentPostMedia");
+
+    private static Border Thumbnail(ListBoxItem row) => Part<Border>(row, "RecentPostThumbnail");
+
+    private static async Task<GalleryEntry> FindPostAttachmentAsync(DownloadWindowFixture downloads, string postId, int position)
+    {
+        downloads.SelectInspectorTab("InspectorMediaTab");
+        InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+        bool IsTarget(GalleryEntry entry) => entry.Post?.PostId == postId && entry.Attachment?.Position == position;
+        await UntilAsync(downloads, () => media.Items.OfType<GalleryEntry>().Any(IsTarget), $"attachment {position} of post {postId}");
+        GalleryEntry result = Assert.Single(media.Items.OfType<GalleryEntry>(), IsTarget);
+        downloads.SelectInspectorTab("InspectorPostTab");
+        return result;
+    }
 
     private static T Part<T>(ListBoxItem row, string name) where T : Control =>
         row.GetVisualDescendants().OfType<T>().Single(part => part.Name == name);
