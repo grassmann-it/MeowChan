@@ -313,7 +313,7 @@ public sealed class MediaStageContractTests
                 window.UpdateLayout();
                 AssertBarContract(bar, $"{width} DIP");
                 IReadOnlyList<Control> shown = bar.VisibleControls();
-                Assert.Equal("814 / 55063", bar.Position.Text);
+                Assert.Equal("814 / 55,063", bar.Position.Text);
                 Assert.Same(favorite, shown[3]);
                 ToggleButton[] stars = shown.Skip(4).Take(5).Cast<ToggleButton>().ToArray();
                 Assert.Equal(5, stars.Length);
@@ -678,6 +678,8 @@ public sealed class MediaStageContractTests
                     Rect header = Bounds(panel.HeaderRow, panel);
                     Rect card = Bounds(panel.Card, panel);
                     Rect barRect = Bounds(bar, panel);
+                    Control pictureSlot = panel.Frame.GetVisualParent() as ReaderMediaSidebar.VideoFrame ?? panel.Frame;
+                    Rect field = Bounds(pictureSlot, panel);
                     Rect picture = Bounds(video ? panel.Frame : panel.Picture, panel);
                     Assert.InRange(card.Top - header.Bottom, -0.5, 0.5);
                     if (bottom && expanded)
@@ -692,6 +694,8 @@ public sealed class MediaStageContractTests
                     }
                     Assert.True(card.Height > 0);
                     double available = dock.Bounds.Height - DockStageMetrics.BandHeight;
+                    double chrome = card.Height - field.Height;
+                    double LandscapeHeight() => DockStageMetrics.SidePictureHeight(field.Width, available - chrome, ratio) + chrome;
                     if (expanded)
                     {
                         Rect post = Bounds((Control)dock.Disclosure.Parent!, panel);
@@ -704,22 +708,21 @@ public sealed class MediaStageContractTests
                         else
                         {
                             Assert.True(post.Top >= barRect.Bottom - 0.5);
-                            double expected = landscapeSide ? DockStageMetrics.SidePictureHeight(card.Width, available, ratio)
+                            double expected = landscapeSide ? LandscapeHeight()
                                 : DockStageMetrics.InfoSlotHeight(available);
                             Assert.Equal(expected, card.Height, 0.5);
                         }
                     }
                     else
                     {
-                        double expected = landscapeSide ? DockStageMetrics.SidePictureHeight(card.Width, available, ratio) : available;
+                        double expected = landscapeSide ? LandscapeHeight() : available;
                         Assert.Equal(expected, card.Height, 0.5);
                         Assert.Equal(dock.Bounds.Width, card.Width, 0.5);
                         Assert.Null(panel.SectionFocusTarget);
                     }
-                    Assert.True(picture.Width > 0 && picture.Height > 0 && card.Inflate(0.5).Contains(picture),
-                        $"{state}: picture {picture} must be inside stage {card}");
-                    double fitted = Math.Min(card.Width / pictureWidth, card.Height / pictureHeight);
-                    if (!video) fitted = Math.Min(1, fitted);
+                    Assert.True(picture.Width > 0 && picture.Height > 0 && field.Inflate(0.5).Contains(picture),
+                        $"{state}: picture {picture} must be inside its field {field}");
+                    double fitted = Math.Min(field.Width / pictureWidth, field.Height / pictureHeight);
                     if (!video)
                     {
                         // A wider dock requests a larger picture without removing the current decode.
@@ -732,8 +735,8 @@ public sealed class MediaStageContractTests
                     }
                     Assert.InRange(picture.Width, pictureWidth * fitted - 2, pictureWidth * fitted + 2);
                     Assert.InRange(picture.Height, pictureHeight * fitted - 2, pictureHeight * fitted + 2);
-                    Assert.InRange(picture.Center.X, card.Center.X - 1.5, card.Center.X + 1.5);
-                    Assert.InRange(picture.Center.Y, card.Center.Y - 1.5, card.Center.Y + 1.5);
+                    Assert.InRange(picture.Center.X, field.Center.X - 1.5, field.Center.X + 1.5);
+                    Assert.InRange(picture.Center.Y, field.Center.Y - 1.5, field.Center.Y + 1.5);
                     Assert.DoesNotContain(panel.Card.GetVisualDescendants().OfType<Border>(), border => border.IsEffectivelyVisible
                         && border.TemplatedParent == null && border.BorderThickness != default);
                     Assert.True(expanded == (dock.Replies.IsEffectivelyVisible && dock.Replies.IsAttachedToVisualTree()),
@@ -784,7 +787,7 @@ public sealed class MediaStageContractTests
             if (tagging)
             {
                 Assert.Null(bar.RateAndTag);
-                Assert.Null(bar[MediaStageSlot.Rating]);
+                Assert.NotNull(bar[MediaStageSlot.Rating]);
             }
             else
             {
@@ -797,15 +800,16 @@ public sealed class MediaStageContractTests
 
             Rect card = Bounds(stage.Card, stage);
             Rect barRect = Bounds(bar, stage);
+            Rect field = Bounds(stage.Frame, stage);
             Rect picture = Bounds(stage.Picture, stage);
             Rect header = Bounds(stage.HeaderRow, stage);
             Assert.True(card.Height > 0 && card.Bottom <= barRect.Top + 0.5, $"{kind}: stage {card} overlaps the bar {barRect}");
             Assert.True(barRect.Top - card.Bottom < 1, $"{kind}: a gap stays between stage and bar");
             Assert.True(header.Bottom <= card.Top + 0.5, $"{kind}: the header {header} floats over the stage {card}");
             Assert.True(card.Top <= DockStageMetrics.HeaderHeight + 1, $"{kind}: the stage starts at {card.Top}");
-            Assert.True(card.Inflate(0.5).Contains(picture), $"{kind}: picture {picture} is cut by the stage {card}");
-            Assert.True(Math.Abs(picture.Center.X - card.Center.X) < 1.5 && Math.Abs(picture.Center.Y - card.Center.Y) < 1.5,
-                $"{kind}: the picture {picture} is not centred in {card}");
+            Assert.True(field.Inflate(0.5).Contains(picture), $"{kind}: picture {picture} is cut by the field {field}");
+            Assert.True(Math.Abs(picture.Center.X - field.Center.X) < 1.5 && Math.Abs(picture.Center.Y - field.Center.Y) < 1.5,
+                $"{kind}: the picture {picture} is not centred in {field}");
             Assert.False(stage.HeaderRow.IsVisualAncestorOf(stage.Picture));
             Assert.True(stage.InfoToggle.IsEffectivelyVisible && card.Inflate(0.5).Contains(Bounds(stage.InfoToggle, stage)),
                 $"{kind}: ⓘ is not at the picture corner");
