@@ -106,7 +106,8 @@ public sealed class ArchiveThreadStampTests
             ArchiveThreadRow empty = threads.ItemsSource!.Cast<ArchiveThreadRow>().Single(row => row.Summary.Id == EmptyThread);
             threads.SelectedItems.Add(empty);
             menu = OpenThreadMenu(threads);
-            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) is "thread.tag-media" or "thread.stamp-media");
+            Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item)
+                is "media.sections.tags" or "thread.tag-media" or "thread.stamp-media");
             menu.Close();
             threads.SelectedItem = empty;
             await page.LoadThreadAsync(EmptyThread);
@@ -276,8 +277,11 @@ public sealed class ArchiveThreadStampTests
         return menu;
     }
 
-    private static MenuItem MenuItem(ContextMenu menu, string id) =>
-        Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == id);
+    private static MenuItem MenuItem(ContextMenu menu, string id)
+    {
+        MenuItem tags = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "media.sections.tags");
+        return Assert.Single(tags.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == id);
+    }
 
     private static void ExecuteAndClose(ContextMenu menu, string id)
     {

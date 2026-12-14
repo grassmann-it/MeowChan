@@ -229,7 +229,10 @@ public sealed class ArchiveReaderLightModeContrastTests
         Assert.Contains("{DynamicResource Workspace.Hover}", findStyles);
         Assert.Contains("{DynamicResource Workspace.SegmentPressed}", findStyles);
         Assert.Contains("{DynamicResource Workspace.AccentSurface}", findStyles);
-        Assert.Contains("{DynamicResource Workspace.SelectionBorder}", findStyles);
+        XElement checkedStyle = findSurface.Descendants(A + "Style").Single(style =>
+            ((string?)style.Attribute("Selector"))?.StartsWith("ToggleButton.find-option:checked /template/", StringComparison.Ordinal) == true);
+        Assert.Contains(checkedStyle.Elements(A + "Setter"), setter =>
+            (string?)setter.Attribute("Property") == "BorderBrush" && (string?)setter.Attribute("Value") == "Transparent");
         Assert.Contains("{DynamicResource Workspace.SelectionSurface}", findStyles);
         Assert.Contains("{DynamicResource Workspace.FocusRing}", findStyles);
         Assert.Contains(":disabled", findStyles);
