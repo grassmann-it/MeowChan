@@ -32,20 +32,31 @@ public sealed class PageGridStyleTests
     }
 
     [Fact]
-    public void DividerRowsHaveEightAboveAndBelowWithoutAPerPageOverride()
+    public void DividerRowsUseSharedDefaultAndCompactInsets()
     {
         const string insetKey = "Workspace.Inset.SettingsRow";
+        const string compactInsetKey = "Workspace.Inset.SettingsCompactRow";
         Assert.Equal("{StaticResource " + insetKey + "}", Setting("Border.settings-divider", "Padding"));
-        XElement inset = Assert.Single(XDocument.Load(Root("Desktop/WorkspaceStyles.axaml")).Descendants(A + "Thickness"),
-            resource => (string?)resource.Attribute(X + "Key") == insetKey);
-        Assert.Equal(new Thickness(0, 8), Thickness.Parse(inset.Value));
+        XDocument workspace = XDocument.Load(Root("Desktop/WorkspaceStyles.axaml"));
+        AssertInset(insetKey, 8);
+        AssertInset(compactInsetKey, 6);
 
         foreach (string file in new[] { "Desktop/Views/Rules/RulesPage.axaml", "Desktop/Views/Settings/SettingsEditor.axaml" })
         {
             XDocument page = XDocument.Load(Root(file));
-            Assert.DoesNotContain(page.Descendants(A + "Style"),
-                style => ((string?)style.Attribute("Selector") ?? "").Contains("settings-divider", StringComparison.Ordinal));
-            Assert.DoesNotContain(page.Descendants(), resource => (string?)resource.Attribute(X + "Key") == insetKey);
+            XElement[] styles = page.Descendants(A + "Style")
+                .Where(style => ((string?)style.Attribute("Selector") ?? "").Contains("settings-divider", StringComparison.Ordinal)).ToArray();
+            if (file.EndsWith("SettingsEditor.axaml", StringComparison.Ordinal))
+            {
+                XElement style = Assert.Single(styles);
+                Assert.Equal("Border.settings-divider", (string?)style.Attribute("Selector"));
+                XElement padding = Assert.Single(style.Elements(A + "Setter"));
+                Assert.Equal("Padding", (string?)padding.Attribute("Property"));
+                Assert.Equal("{StaticResource " + compactInsetKey + "}", (string?)padding.Attribute("Value"));
+            }
+            else Assert.Empty(styles);
+            Assert.DoesNotContain(page.Descendants(),
+                resource => (string?)resource.Attribute(X + "Key") is insetKey or compactInsetKey);
             XElement[] dividers = page.Descendants(A + "Border").Where(border => HasClass(border, "settings-divider")).ToArray();
             Assert.NotEmpty(dividers);
             Assert.All(dividers, border =>
@@ -53,6 +64,13 @@ public sealed class PageGridStyleTests
                 Assert.Null(border.Attribute("Padding"));
                 Assert.Null(border.Element(A + "Border.Padding"));
             });
+        }
+
+        void AssertInset(string key, double vertical)
+        {
+            XElement inset = Assert.Single(workspace.Descendants(A + "Thickness"),
+                resource => (string?)resource.Attribute(X + "Key") == key);
+            Assert.Equal(new Thickness(0, vertical), Thickness.Parse(inset.Value));
         }
     }
 

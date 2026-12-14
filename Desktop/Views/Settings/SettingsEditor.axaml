@@ -139,7 +139,7 @@
             <Setter Property="BorderBrush" Value="Transparent" />
         </Style>
         <Style Selector="Border.settings-divider">
-            <Setter Property="Padding" Value="{StaticResource Workspace.Inset.Vertical4}" />
+            <Setter Property="Padding" Value="{StaticResource Workspace.Inset.SettingsCompactRow}" />
         </Style>
         <Style Selector="Grid.settings-row">
             <Setter Property="MinHeight" Value="38" />
