@@ -665,11 +665,13 @@ public sealed class TaggingPagePanelTests
         fixture.ClickEntry(3);
         await fixture.ShowsAsync(3);
         QuickTagSurface editor = await fixture.OpenInlineEditorAsync();
-        editor.Input.Text = "available file tag";
+        const string tag = "available file tag";
+        fixture.Window.KeyTextInput(tag);
+        Assert.Equal(tag, editor.Input.DraftText);
         Assert.True(await editor.CommitTypedAsync());
-        await fixture.WaitAsync(() => fixture.StoredTags(3).Contains("available file tag"), "the tag on the next available asset");
+        await fixture.WaitAsync(() => fixture.StoredTags(3).Contains(tag), "the tag on the next available asset");
         for (int number = 1; number <= fixture.Items.Length; number++)
-            Assert.Equal(number == 3 ? new[] { "available file tag" } : Array.Empty<string>(), fixture.StoredTags(number));
+            Assert.Equal(number == 3 ? new[] { tag } : Array.Empty<string>(), fixture.StoredTags(number));
         fixture.Key(PhysicalKey.Escape);
     }, missing: 2, configure: ConfigureInlineTagDock);
 

@@ -768,7 +768,8 @@ internal sealed partial class ReaderMediaSidebar
             return;
         }
         Control? focused = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is Control active
-            && (InBar(_headBar, active) || InBar(_details, active) || ReferenceEquals(active, Open)) ? active : null;
+            && (InBar(_headBar, active) || InBar(_details, active) || InBar(_bottomTagSlot, active)
+                || ReferenceEquals(active, Open)) ? active : null;
         NavigationMethod focusMethod = WorkspaceFocusInput.ForTransfer(focused);
         _horizontalContentApplied = horizontal;
         _bottomColumns.HasDetails = horizontal;
