@@ -13,7 +13,8 @@ internal sealed record PhotoHashMatch(MediaLibraryEntry Entry, int Distance, int
 }
 internal sealed record VideoPosterCoverage(int Indexed, int WithPoster, int WithoutPoster);
 internal sealed record PhotoHashSearchResult(PhotoHashSearchStatus Status, long ContentGeneration,
-    IReadOnlyList<PhotoHashMatch> Matches, int IndexedCount, int EligibleCount, VideoPosterCoverage? VideoPosters = null);
+    IReadOnlyList<PhotoHashMatch> Matches, int IndexedCount, int EligibleCount, VideoPosterCoverage? VideoPosters = null,
+    int SkippedCount = 0);
 
 internal readonly record struct PhotoHashKey(string Sha256, long Length, string? PosterSha256 = null) : IComparable<PhotoHashKey>
 {

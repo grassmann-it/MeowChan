@@ -970,6 +970,7 @@ public sealed class PhotoHashSessionTests
         Assert.Equal(PhotoHashSearchStatus.Ready, result.Status);
         Assert.Equal(1, result.EligibleCount);
         Assert.Equal(1, result.IndexedCount);
+        Assert.Equal(0, result.SkippedCount);
         PhotoHashMatch match = Assert.Single(result.Matches);
         Assert.Equal("henry-small.jpg", match.Entry.Name);
 
@@ -1032,12 +1033,99 @@ public sealed class PhotoHashSessionTests
         Assert.True(host.PhotoIndexRevision > revisionBefore, "Indexing skipped/failed and valid photos must advance PhotoIndexRevision.");
         PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(validA, deadline.Token);
         Assert.Equal(PhotoHashSearchStatus.Ready, result.Status);
-        Assert.Equal(1, result.EligibleCount);
+        Assert.Equal(5, result.EligibleCount);
         Assert.Equal(1, result.IndexedCount);
+        Assert.Equal(4, result.SkippedCount);
         Assert.Equal(validB.AssetId, Assert.Single(result.Matches).Entry.AssetId);
 
         Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(gif, deadline.Token)).Status);
         Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(corrupt, deadline.Token)).Status);
+    }
+
+    [Fact]
+    public async Task OversizedAndUnadmittedPhotosAreCountedAsSkippedInsteadOfCompleted()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
+            BackgroundProfileEnabled = true, PhotoHashDistance = 16, PhotoHashStartupSeconds = 0,
+            PhotoHashFileMiB = 1
+        }.SaveConfig(profile.Path);
+
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        await host.StartAsync().WaitAsync(deadline.Token);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        host.ManualImportFreeSpaceForTests = _ => null;
+
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "01-small-a.jpg"), GradientJpeg(128, 128), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "02-small-b.jpg"), GradientJpeg(64, 64), deadline.Token);
+        // Exceeds PhotoHashFileMiB = 1 (1_048_576 bytes).
+        byte[] oversized = new byte[1_200_000];
+        GradientJpeg(64, 64).CopyTo(oversized, 0);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "03-over-file-limit.jpg"), oversized, deadline.Token);
+
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source.Path]),
+            _ => Task.FromResult(ManualImportKnownMedia.Empty), null, deadline.Token);
+        Assert.Equal(3, plan.Count(ManualImportDisposition.New));
+        await host.RunManualImportAsync(plan, new("Oversized", []), null, deadline.Token);
+
+        MediaLibrarySnapshot library = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, host.OpenMediaManifestAsync,
+            cancellationToken: deadline.Token, readImportCatalog: host.ReadManualImportCatalog);
+        MediaLibraryEntry smallA = Assert.Single(library.Entries, e => e.Name == "01-small-a.jpg");
+        MediaLibraryEntry smallB = Assert.Single(library.Entries, e => e.Name == "02-small-b.jpg");
+
+        TaskCompletionSource pass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoBackgroundPassFinishedForTests = () => pass.TrySetResult();
+        host.SetPhotoIndexRequested(true);
+        host.SetWindowHiddenInTray(false);
+        await pass.Task.WaitAsync(deadline.Token);
+
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(smallA, deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, result.Status);
+        Assert.Equal(2, result.EligibleCount);
+        Assert.Equal(1, result.IndexedCount);
+        Assert.Equal(1, result.SkippedCount);
+        Assert.Equal(smallB.AssetId, Assert.Single(result.Matches).Entry.AssetId);
+
+        // Projection-level check: an unadmitted folder (generation == null) and oversized photos are counted as skipped,
+        // while an identical copy that IS admitted in another folder is not double-counted.
+        using PhotoLibraryProjection projection = new(1024 * 1024);
+        MediaLibraryEntry origin = QuickTagSurfaceTests.Entry("1", 'a') with
+        {
+            Directory = "/admitted", AssetId = "origin", Length = 100, Thread = new("4chan", "an", "1")
+        };
+        MediaLibraryEntry admittedCopy = QuickTagSurfaceTests.Entry("2", 'b') with
+        {
+            Directory = "/admitted", AssetId = "admitted-b", Length = 200, Thread = new("4chan", "an", "1")
+        };
+        MediaLibraryEntry unadmittedDuplicate = QuickTagSurfaceTests.Entry("3", 'b') with
+        {
+            Directory = "/unadmitted", AssetId = "unadmitted-b", Length = 200, Thread = new("4chan", "an", "2")
+        };
+        MediaLibraryEntry unadmittedOnly = QuickTagSurfaceTests.Entry("4", 'c') with
+        {
+            Directory = "/unadmitted", AssetId = "unadmitted-c", Length = 300, Thread = new("4chan", "an", "2")
+        };
+        MediaLibraryEntry tooLarge = QuickTagSurfaceTests.Entry("5", 'd') with
+        {
+            Directory = "/admitted", AssetId = "too-large", Length = 2 * 1024 * 1024, Thread = new("4chan", "an", "1")
+        };
+        projection.Add(origin);
+        projection.Add(admittedCopy);
+        projection.Add(unadmittedDuplicate);
+        projection.Add(unadmittedOnly);
+        projection.Add(tooLarge);
+        projection.AddManifest(new("/admitted", "gen-1"));
+        projection.AddManifest(new("/unadmitted", null));
+        projection.Seal();
+
+        PhotoLibraryOccurrence originRow = Assert.IsType<PhotoLibraryOccurrence>(projection.Find(PhotoHashOccurrence.Of(origin)));
+        // unadmittedOnly + tooLarge = 2 skipped (unadmittedDuplicate is admitted via /admitted).
+        Assert.Equal(2, projection.CountSkippedPhotos(originRow.Row, deadline.Token));
     }
 
     private static byte[] GradientJpeg(int width, int height)

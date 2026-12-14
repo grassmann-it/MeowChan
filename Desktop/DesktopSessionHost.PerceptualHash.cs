@@ -1097,10 +1097,10 @@ internal sealed partial class DesktopSessionHost
             if (poster is { IsCurrent: false })
                 return PhotoStatus(SavedPhotoPoster.Probe(ProfileDirectory, original.Sha256) == null
                     ? PhotoHashSearchStatus.NoPoster : PhotoHashSearchStatus.Indexing, generation) with { VideoPosters = rank.Coverage };
-            bool incomplete = rank.Indexed < rank.Eligible || rank.HasPendingPoster || !frame.Complete;
+            bool incomplete = rank.Indexed + rank.Skipped < rank.Eligible || rank.HasPendingPoster || !frame.Complete;
             if (incomplete && !store.Full) WakePhotoLibrary();
             return new(incomplete ? PhotoHashSearchStatus.Indexing : PhotoHashSearchStatus.Ready,
-                generation, matches.AsReadOnly(), rank.Indexed, rank.Eligible, rank.Coverage);
+                generation, matches.AsReadOnly(), rank.Indexed, rank.Eligible, rank.Coverage, rank.Skipped);
         }
         catch (FileNotFoundException)
         {
@@ -1116,7 +1116,7 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    private sealed record PhotoRanking(List<RankedPhoto> Matches, int Indexed, int Eligible,
+    private sealed record PhotoRanking(List<RankedPhoto> Matches, int Indexed, int Eligible, int Skipped,
         VideoPosterCoverage? Coverage, bool HasPendingPoster);
 
     private PhotoRanking RankCandidates(PhotoLibraryProjection index, PerceptualHashStore store, PhotoLibraryOccurrence origin,
@@ -1124,12 +1124,21 @@ internal sealed partial class DesktopSessionHost
         bool probePosters, CancellationToken token)
     {
         var best = new PhotoHashTopMatches<RankedPhoto>(sourceHash.GetValueOrDefault(), options.Distance, options.MaxResults, after);
-        int eligible = 0, indexed = 0, withPoster = 0, withoutPoster = 0, indexedPosters = 0;
+        int eligible = 0, indexed = 0, skipped = 0, withPoster = 0, withoutPoster = 0, indexedPosters = 0;
         bool pendingPoster = false;
         using var lookup = store.OpenLookup();
-        if (sourceHash.HasValue) Scan(video: false);
+        if (sourceHash.HasValue)
+        {
+            Scan(video: false);
+            if (after == null)
+            {
+                int projectionSkipped = index.CountSkippedPhotos(origin.Row, token);
+                eligible += projectionSkipped;
+                skipped += projectionSkipped;
+            }
+        }
         if (options.VideoPostersEnabled) Scan(video: true);
-        return new(best.Ordered(), indexed, eligible, options.VideoPostersEnabled ? new(indexedPosters, withPoster, withoutPoster) : null, pendingPoster);
+        return new(best.Ordered(), indexed, eligible, skipped, options.VideoPostersEnabled ? new(indexedPosters, withPoster, withoutPoster) : null, pendingPoster);
 
         void Scan(bool video)
         {
@@ -1155,7 +1164,15 @@ internal sealed partial class DesktopSessionHost
 
                     PhotoInput input = new(original, poster);
                     PhotoHashKey? key = FindPhotoKey(index, input);
-                    if (key is { } skipped && _photoSkipped.Contains(skipped)) continue;
+                    if (key is { } skippedKey && _photoSkipped.Contains(skippedKey))
+                    {
+                        if (!video)
+                        {
+                            eligible++;
+                            skipped++;
+                        }
+                        continue;
+                    }
                     ulong hash = 0;
                     bool hasHash;
                     if (photos != null)
@@ -1174,9 +1191,9 @@ internal sealed partial class DesktopSessionHost
                     }
                     else
                     {
-                        if (!hasHash && _photoUnreadable.Contains(original)) continue;
                         eligible++;
                         if (hasHash) indexed++;
+                        else if (_photoUnreadable.Contains(original)) skipped++;
                     }
 
                     if (!hasHash || occurrences == 0 || !sourceHash.HasValue) continue;
