@@ -1162,7 +1162,7 @@ public partial class ArchivePage
             // Buttons and native editors retain their activation gestures.
             if (e.Source is Visual visual && visual.GetSelfAndVisualAncestors().Any(node => node is Button or Slider or TabItem)) return;
             e.Handled = true;
-            await OpenThreadGalleryAsync(_thread.Summary.Id, null, e.Source as Control);
+            await OpenCurrentThreadGalleryAsync(_thread.Summary.Id, e.Source as Control);
             return;
         }
         // The selected post's video: Enter and the gallery's video keys (from the bindings) act on it before Enter or Space would open the gallery.

@@ -373,6 +373,8 @@ internal sealed class GalleryFilmstrip : Border
     {
         index = index < 0 || index >= _count ? -1 : index;
         bool changed = index != _current;
+        bool followFocus = changed && (IsFocused || _live.TryGetValue(_current, out FilmstripTile? previous) && previous.IsFocused);
+        bool keyboardFocus = _keyboardFocus || WorkspaceFocusInput.IsKeyboard(WorkspaceFocusInput.Current);
         _current = index;
         foreach (FilmstripTile tile in _live.Values) tile.SetCurrent(tile.Index == _current);
         UpdateTileFocus();
@@ -385,8 +387,8 @@ internal sealed class GalleryFilmstrip : Border
         else Refresh();
         _fromStrip = false;
         if (changed) UpdateTileNames();
-        if (_focusLoadedMedia && _live.TryGetValue(index, out FilmstripTile? loaded))
-            loaded.Focus(NavigationMethod.Directional);
+        if ((_focusLoadedMedia || followFocus) && _live.TryGetValue(index, out FilmstripTile? loaded))
+            loaded.Focus(_focusLoadedMedia || keyboardFocus ? NavigationMethod.Directional : NavigationMethod.Pointer);
         _focusLoadedMedia = false;
     }
 
@@ -491,6 +493,14 @@ internal sealed class GalleryFilmstrip : Border
 
     internal bool FocusCurrentTile(NavigationMethod method) =>
         IsEffectivelyVisible && _live.TryGetValue(_current, out FilmstripTile? tile) && tile.Focus(method);
+
+    internal bool RevealAndFocusCurrentTile(NavigationMethod method)
+    {
+        if (!IsEffectivelyVisible || _current < 0) return false;
+        _followCurrent = true;
+        ScrollTo(GalleryFilmstripPlan.RevealOffset(_offset, _current, Slots, _tile, _viewport, _gap));
+        return FocusCurrentTile(method);
+    }
 
     // ---- pointer ----
 

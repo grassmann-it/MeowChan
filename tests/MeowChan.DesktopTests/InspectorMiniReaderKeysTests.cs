@@ -1277,6 +1277,35 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     [Fact]
+    public Task GalleryEntryFocusFollowsTheDownloadsThreadToolbarMedium() => RunAsync(async (window, downloads, recent) =>
+    {
+        downloads.CallWindow("OpenWorkspaceDetails");
+        await UntilAsync(downloads, () => recent.SplitMode && recent.ItemCount == 6, "the Downloads thread stage");
+        Assert.True(recent.TryRevealPost("102", null));
+        await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "102"
+            && !window.InspectorSplitMedia.IsShowingStalePicture, "the image of post 102");
+        GalleryEntry expected = window.InspectorSplitCurrent!;
+        Button open = Assert.Single(window.GetVisualDescendants().OfType<Button>(), button => button.Name == "InspectorSplitGallery");
+        Assert.True(open.IsEffectivelyVisible && open.IsEnabled);
+        ContextGestures.Click(open);
+
+        ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
+        await UntilAsync(downloads, () => gallery.Content is GalleryViewer viewer && viewer.CurrentEntry?.EntryKey == expected.EntryKey,
+            "the gallery at the Downloads stage image");
+        GalleryFilmstrip strip = Assert.IsType<GalleryViewer>(gallery.Content).Filmstrip;
+        int start = strip.CurrentIndex;
+        Control tile = Assert.IsAssignableFrom<Control>(strip.TileControl(start));
+        Assert.Same(tile, window.FocusManager!.GetFocusedElement());
+        Press(window, Key.Right);
+        await UntilAsync(downloads, () => strip.CurrentIndex == start + 1, "the next gallery image after Right");
+    }, configure: config =>
+    {
+        config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
+        config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        config.InspectorSplitMode = InspectorSplitMode.On;
+    });
+
+    [Fact]
     public void MediaGridEnterOpensTheExactAttachmentInTheGallery() => RunAsync(async (window, downloads, recent) =>
     {
         window.PlatformImpl!.Resize(new Size(1000, 730), WindowResizeReason.User);

@@ -669,6 +669,7 @@ internal sealed partial class GalleryViewer
     private void StopViewerInteraction()
     {
         _viewerInteractionStopped = true;
+        CancelEntryFocus();
         ClearSpread();
         _gif?.SetActive(false);
         _interactionTimer.Stop();
