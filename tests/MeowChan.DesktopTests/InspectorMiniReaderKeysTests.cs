@@ -340,8 +340,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Equal(new[] { "Im Reader öffnen", "In der Galerie öffnen", "Zur Tagging-Warteschlange", "Weitere Aktionen" },
             buttons.Select(button => AutomationProperties.GetName(button)));
         Assert.All(buttons, button => Assert.True(button.IsEffectivelyVisible));
-        Control body = Part<Control>(opening, "RecentPostText");
-        Assert.Equal(body.TranslatePoint(default, opening)!.Value.X, buttons[0].TranslatePoint(default, opening)!.Value.X, 1);
+        Assert.Equal(Thumbnail(opening).TranslatePoint(default, opening)!.Value.X,
+            buttons[0].TranslatePoint(default, opening)!.Value.X, 1);
         for (int i = 1; i < buttons.Length; i++)
             Assert.Equal(ActionLabelRow.ItemGap, buttons[i].Bounds.Left - buttons[i - 1].Bounds.Right, 1);
 
@@ -386,7 +386,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(menu.IsOpen);
         MenuProbe.Entry queue = Assert.Single(MenuProbe.Entries(menu).SelectMany(MenuCommands), option => option.Id == "media.queue.add");
         Assert.False(queue.Enabled);
-        Assert.Equal(Texts.T("booru.media.tags.unavailable"), queue.DisabledReason);
+        Assert.Contains(Texts.T("booru.media.tags.unavailable"), queue.DisabledReason, StringComparison.Ordinal);
         Assert.Equal(CommandCatalog.Label("media.queue.add"), queue.Item.Header);
     }, openingHasMedia: true, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
@@ -454,6 +454,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await AtAttachmentAsync("104", 3, 3);
         GalleryEntryKey third = window.InspectorSplitCurrent!.EntryKey;
         Assert.Equal(3, new[] { first, second, third }.Distinct().Count());
+        Press(window, Key.Right);
+        await AtAttachmentAsync("102", 1, 2);
+        Assert.True(window.InspectorSplitMedia.Focus(NavigationMethod.Tab));
+        Press(window, Key.Left);
+        await AtAttachmentAsync("104", 3, 3);
+        Assert.Equal(third, window.InspectorSplitCurrent!.EntryKey);
+        Assert.True(row.Focus());
         Press(window, Key.Left);
         await AtAttachmentAsync("104", 2, 3);
         Assert.Equal(second, window.InspectorSplitCurrent!.EntryKey);
@@ -482,7 +489,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Press(window, Key.Tab);
         Assert.True(Assert.IsType<Border>(Assert.IsType<Grid>(Thumbnail(row).Parent).Parent).IsFocused);
         Press(window, Key.Tab);
-        Assert.True(DetailsTabFocused(downloads));
+        Assert.True(window.InspectorSplitMedia.IsFocused);
         AssertInspectorMenuKeepsNoFocus(downloads);
 
         Task AtAttachmentAsync(string post, int position, int count) => UntilAsync(downloads,
@@ -666,7 +673,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.False(shown.IsVisible);
         Assert.True(Details(answered).IsVisible);
         Press(window, Key.Escape);
-        Assert.False(Details(answered).IsVisible);
+        Assert.False(recent.IsPostExpanded("102"));
+        Assert.False(Part<ReaderBodyTextBlock>(answered, "RecentPostText").IsEffectivelyVisible);
+        Assert.True(answered.IsFocused);
         Assert.True(panel.IsVisible);
     }, configure: config => config.InspectorSplitMode = InspectorSplitMode.Off);
 
@@ -2969,7 +2978,12 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 {
                     Assert.True(picture.Width > 0 && picture.Height > 0);
                     Assert.True(frame.Inflate(1).Contains(picture));
-                    Assert.True(Math.Abs(picture.Width - frame.Width) <= 1 || Math.Abs(picture.Height - frame.Height) <= 1);
+                    Size source = Assert.IsAssignableFrom<Bitmap>(stage.Picture.Source).Size;
+                    double scale = Math.Min(1, Math.Min(frame.Width / source.Width, frame.Height / source.Height));
+                    Assert.Equal(source.Width * scale, picture.Width, tolerance: 1);
+                    Assert.Equal(source.Height * scale, picture.Height, tolerance: 1);
+                    Assert.Equal(frame.Center.X, picture.Center.X, tolerance: 1);
+                    Assert.Equal(frame.Center.Y, picture.Center.Y, tolerance: 1);
                 }
             }
         }, videoOnNewestPost: video, configure: config =>
@@ -3003,7 +3017,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         GalleryEntry postEntry = Assert.IsType<GalleryEntry>(window.InspectorSplitCurrent);
         // r87: the Posts ★ sits in the shared stage bar under the picture, not inside the stage itself.
         Button postStar = SidePanelDesignTests.ById<Button>(downloads.Find<Grid>("InspectorSplitPane"), "InspectorSplitRateAndTag");
-        MediaStageBar postsBar = StageBarOf(downloads.Find<Grid>("InspectorSplitPane"));
+        MediaStageBar postsBar = Assert.Single(downloads.Find<Grid>("InspectorSplitPane").GetVisualDescendants().OfType<MediaStageBar>());
+        Assert.Equal("InspectorSplitBar", postsBar.Name);
         Assert.Same(postStar, postsBar.RateAndTag);
         AssertNoEditor(postsBar);
         await CheckWritesAsync(postEntry, postStar, postsPanel.Frame, "downloads-posts");
@@ -3086,19 +3101,25 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(), control =>
                 control.IsEffectivelyVisible && control is QuickTagSurface or GalleryDecisionRow);
             var colors = inspector.GetVisualDescendants().OfType<MediaColorLabelEditor>()
-                .Where(control => control.IsEffectivelyVisible);
+                .Where(control => control.IsEffectivelyVisible && control.Opacity > 0 && control.Bounds.Width > 0);
             if (activeBar == null)
             {
                 Assert.Empty(colors);
                 return;
             }
-            MediaColorLabelEditor dot = Assert.Single(colors);
-            Assert.Same(activeBar.DirectColorEditor, dot);
+            MediaColorLabelEditor dot = Assert.IsType<MediaColorLabelEditor>(activeBar.DirectColorEditor);
+            Assert.False(dot.Flyout!.IsOpen);
+            if (activeBar.IsOverflowed(MediaStageSlot.ColorLabel))
+            {
+                Assert.Empty(colors);
+                Assert.False(dot.IsHitTestVisible);
+                return;
+            }
+            Assert.Same(dot, Assert.Single(colors));
             Assert.True(OnBar(activeBar, dot));
-            Assert.Equal(new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight), dot.Bounds.Size);
+            Assert.Equal(new Size(DockStageMetrics.CompactControl, WorkspaceMetrics.InputHeight), dot.Bounds.Size);
             Assert.Equal(new Size(11, 11), Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(dot.Content).Bounds.Size);
             Assert.True(new Rect(activeBar.Bounds.Size).Contains(StageBoundsIn(dot, activeBar)));
-            Assert.False(dot.Flyout!.IsOpen);
         }
     }, configure: config =>
     {
@@ -3851,14 +3872,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             async Task AssertPostRevealedAndFocusedAsync()
             {
-                // The shared stage is stacked at the right and beside the list at the bottom.
-                // The 380 DIP bottom fixture deliberately disables the reading split.
+                // Narrow bottom docks can stack too. The 380 DIP bottom fixture disables the Posts stage.
                 bool split = !bottom || dockWidth == 320;
+                Grid posts = downloads.Find<Grid>("InspectorRecentPosts");
                 try
                 {
                     await UntilAsync(downloads, () => ReferenceEquals(previewTabs.SelectedItem, postTab)
                         && recent.SplitMode == split
-                        && window.InspectorSplitStacked == !bottom
+                        && (!split || window.InspectorSplitStacked == ThreadPreviewRules.StackPostsStage(bottom,
+                            posts.Bounds.Width, posts.Bounds.Height))
                         && recent.ItemCount == 6
                         && recent.ContainerFromIndex(Index(recent, "102")) is ListBoxItem { IsEffectivelyVisible: true, IsFocused: true } row
                         && recent.SelectedItem is InspectorRecentPost { Id: "102" }
