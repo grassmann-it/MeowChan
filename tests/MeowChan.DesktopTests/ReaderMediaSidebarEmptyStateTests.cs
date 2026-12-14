@@ -45,7 +45,6 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                 window.Show();
 
                 WorkspaceEmptyState centre = page.FindControl<WorkspaceEmptyState>("ArchiveSelectHintState")!;
-                Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
                 foreach (int width in new[] { 480, 279, 280 })
                 {
                     page.ApplyReaderMediaPreferences(preferences with { SidebarWidth = width });
@@ -94,7 +93,8 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                     Assert.Equal(hideMascots, icon.IsEffectivelyVisible);
                     if (hideMascots) Assert.Equal(new Size(40, 40), icon.Bounds.Size);
 
-                    Panel emptyStates = SidePanelDesignTests.ById<Panel>(pane, "ArchiveReaderEmptyStates");
+                    Panel emptyStates = Assert.IsType<Panel>(centre.Parent);
+                    Assert.Equal("ArchiveReaderEmptyStates", emptyStates.Name);
                     double centreY = centre.TranslatePoint(new Point(0, centre.Bounds.Height / 2), emptyStates)!.Value.Y;
                     Assert.InRange(Math.Abs(centreY - emptyStates.Bounds.Height / 2), 0, 1);
                     Grid previewHost = Assert.IsType<Grid>(preview.Parent);

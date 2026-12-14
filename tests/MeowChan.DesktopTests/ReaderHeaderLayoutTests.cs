@@ -322,8 +322,11 @@ public sealed class ReaderHeaderLayoutTests(ITestOutputHelper output)
                 Assert.Equal(330, Find<Grid>("ArchiveListPane").Bounds.Width, precision: 1);
                 Assert.Equal(480, Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar).Bounds.Width, precision: 1);
                 Assert.Contains(pane.Children, item => item is GridSplitter { IsEffectivelyVisible: true });
-                Assert.All(new[] { "ArchiveOpenGallery", "ArchiveReadPosts", "ReaderFindOpen", "ReaderThreadOpen" },
+                Assert.All(new[] { "ArchiveOpenGallery", "ArchiveReadPosts", "ReaderThreadOpen" },
                     name => Assert.True(HasInlineLabel(Find<Button>(name)), name));
+                Button find = Find<Button>("ReaderFindOpen");
+                Assert.Contains(find, inline.Children);
+                Assert.Equal(CommandCatalog.Label("reader.find"), AutomationProperties.GetName(find));
                 Assert.Contains(Find<Button>("ReaderSettingsOpen"), inline.Children);
             }
 
