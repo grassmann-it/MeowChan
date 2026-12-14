@@ -17,10 +17,12 @@ public partial class MainWindow
     private MenuItem? _booruMenu;
 
     private bool HasLiveBooruWorkbench => !_isClosing && _config.ShowBooruTools
-        && _session.State == DesktopSessionState.Ready && (_session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
+        && _session.State == DesktopSessionState.Ready && _session.BooruInitialStartCompleted
+        && (_session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
 
     private bool CanOpenEarlyBooruPlaceholder => !_isClosing && _config.ShowBooruTools
-        && _session.State == DesktopSessionState.Starting
+        && (_session.State == DesktopSessionState.Starting
+            || (_session.State == DesktopSessionState.Ready && !_session.BooruInitialStartCompleted))
         && (_session.Plugins != null || _session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
 
     private bool CanOpenBooru => HasLiveBooruWorkbench || CanOpenEarlyBooruPlaceholder;
