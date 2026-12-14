@@ -134,12 +134,12 @@ namespace MeowChan
         /// <summary>
         /// Revision of the one-shot preference-default migrations (1: archive list width 270 to 330,
         /// 2: Booru tag count 12 to automatic, 3: media verification interval 24 to 72 hours,
-        /// 11: media sidebar overlay auto-hide default on).
+        /// 11: media sidebar overlay auto-hide default on, 12: tile and post-thumbnail hover enlargement default on).
         /// A new profile starts at the current value; a file without the field is read as 0 (see OnDeserializing), so an old value is
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 11;
+        internal const int CurrentPreferenceDefaultsRevision = 12;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1057,7 +1057,7 @@ namespace MeowChan
         internal const int ReaderFocusedPostTopPaddingPercentMinimum = ReaderDisplayPreferences.FocusedPostTopPaddingPercentMinimum;
         internal const int ReaderFocusedPostTopPaddingPercentMaximum = ReaderDisplayPreferences.FocusedPostTopPaddingPercentMaximum;
         public bool ReaderTextlessLargeImages { get; set; } = true;
-        public bool ReaderHoverEnlarge { get; set; } = false;
+        public bool ReaderHoverEnlarge { get; set; } = true;
         public bool ReaderFocusedMediaEnlarge { get; set; } = false;
         // The media sidebar of the large reader (R8): on by default (Tom, 15.11.2026; a saved choice stays), switched in the View menu or Settings, on the left unless set to the right.
         public bool ReaderMediaSidebar { get; set; } = true;
@@ -1824,6 +1824,11 @@ namespace MeowChan
             }
             if (PreferenceDefaultsRevision < 11)
                 MediaSidebarAutoHide = true;
+            if (PreferenceDefaultsRevision < 12)
+            {
+                TileHoverPreview = true;
+                ReaderHoverEnlarge = true;
+            }
             // Dock disclosure defaults are evaluated per surface so an older explicit choice stays effective.
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }
@@ -2151,8 +2156,8 @@ namespace MeowChan
             set => _fullscreenHeaderHideDelayMs = Math.Clamp(value, FullscreenHeaderHideDelayMsMinimum, FullscreenHeaderHideDelayMsMaximum);
         }
 
-        [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
-        public bool TileHoverPreview { get; set; }
+        [JsonConverter(typeof(DesktopPreferenceTrueBooleanConverter))]
+        public bool TileHoverPreview { get; set; } = true;
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]
         public bool GalleryContextOpen { get; set; }
         [JsonConverter(typeof(DesktopPreferenceBooleanConverter))]

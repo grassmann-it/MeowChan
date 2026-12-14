@@ -784,6 +784,8 @@ public sealed class UpgradeProfileStartupTests
 
             // Every new 1.2 limit/budget must default cleanly without rewriting settings.json on load.
             Assert.Equal(Config.CurrentPreferenceDefaultsRevision, cfg.PreferenceDefaultsRevision);
+            Assert.True(cfg.TileHoverPreview);
+            Assert.True(cfg.ReaderHoverEnlarge);
             Assert.Equal(DownloadQueue.CompletedMediaVerificationDefaultHours, cfg.CompletedMediaVerificationHours);
             Assert.Equal(DownloadQueue.CompletedMediaVerificationsDefaultPerMinute, cfg.CompletedMediaVerificationsPerMinute);
             Assert.Equal(Config.CompletedMediaVerificationBacklogDefault, cfg.CompletedMediaVerificationBacklog);
@@ -835,8 +837,10 @@ public sealed class UpgradeProfileStartupTests
             await host.StartAsync().WaitAsync(Deadline);
             Assert.True(host.State == DesktopSessionState.Ready, host.StartupError);
             Assert.Equal(early12Profile, host.ProfileDirectory);
-            // Start 0 migrates early-1.2 revision-2 default 24 h -> 72 h; after saving 24 h at revision 3, start 1 keeps 24 h.
+            // Start 0 migrates early-1.2 revision-2 defaults (24 h -> 72 h, hover on); after saving opt-out, start 1 keeps them.
             Assert.Equal(start == 0 ? 72 : 24, host.Config.CompletedMediaVerificationHours);
+            Assert.Equal(start == 0, host.Config.TileHoverPreview);
+            Assert.Equal(start == 0, host.Config.ReaderHoverEnlarge);
             Assert.Equal(45, host.Config.CompletedMediaVerificationsPerMinute);
             Assert.Equal(42, host.Config.VideoVolume);
             Assert.Equal(Config.CurrentPreferenceDefaultsRevision, host.Config.PreferenceDefaultsRevision);
@@ -847,6 +851,8 @@ public sealed class UpgradeProfileStartupTests
                 Assert.Equal(originalEarly12Bytes, File.ReadAllBytes(early12SettingsPath));
                 Config draft = host.Config.Clone();
                 draft.CompletedMediaVerificationHours = 24;
+                draft.TileHoverPreview = false;
+                draft.ReaderHoverEnlarge = false;
                 Assert.True(await host.ApplySettingsAsync(draft).WaitAsync(Deadline));
                 Assert.Equal(originalEarly12Bytes, File.ReadAllBytes(early12SettingsPath + ".bak"));
             }

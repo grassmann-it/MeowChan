@@ -157,6 +157,7 @@ internal sealed partial class BooruWorkbenchView
         _selectionMenu?.Close();
         _sidebarPostMenu?.Close();
         _pageMenu?.Close();
+        _booruView?.Hide();
         CloseObjectMenus();
     }
 
@@ -170,7 +171,6 @@ internal sealed partial class BooruWorkbenchView
         }
         _sidebarPictureMenu?.Close();
         _sidebarViewMenu?.Close();
-        _booruView?.Hide();
     }
 
     private void ToggleCatalogUsage()
