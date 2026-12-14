@@ -73,7 +73,7 @@ public sealed class MediaNonBlockingIndexTests
 
         List<MediaLibraryEntry> openedGallery = new();
         List<string> executedCommands = new();
-        MediaPage page = new(token => ArchiveReader.OpenAsync(profile, token), profileDirectory: profile)
+        MediaPage page = new(token => ArchiveReader.OpenAsync(profile, token), profileDirectory: profile, deferSetup: true)
         {
             ArchiveIndex = index,
             IsAvailable = true,
@@ -90,6 +90,7 @@ public sealed class MediaNonBlockingIndexTests
         };
         // Non-default sort used to skip cached preview and wait on the full rebuild.
         page.RestoreSort(MediaLibrarySort.Name, MediaLibrarySortDirection.Default);
+        page.CompleteInitialSetup();
 
         Window window = new()
         {
@@ -166,7 +167,8 @@ public sealed class MediaNonBlockingIndexTests
             Assert.Equal(firstRow.Entry.Name, Assert.IsType<MediaLibraryTileRow>(page.Grid.SelectedItem).Entry.Name);
 
             UiResponsivenessSummary responsiveness = probe.Summarize();
-            Assert.Equal(0, responsiveness.HardStalls);
+            Assert.True(responsiveness.HardStalls == 0,
+                $"The Media UI watchdog recorded {responsiveness.HardStalls} stalls. The longest gap was {responsiveness.MaxGapMilliseconds:F1} ms.");
             Assert.True(responsiveness.MaxGapMilliseconds <= 50,
                 $"UI thread max gap during Media activation, interaction and index update was {responsiveness.MaxGapMilliseconds:F1} ms (> 50 ms).");
         }
