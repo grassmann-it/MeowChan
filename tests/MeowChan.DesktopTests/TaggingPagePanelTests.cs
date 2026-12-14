@@ -64,13 +64,14 @@ public sealed class TaggingPagePanelTests
     {
         await fixture.ShowsAsync(1);
         await WaitForPreviewAsync(1, BooruPreviewTreatment.Show, "initial preview");
+        string previewKey = Assert.IsType<string>(fixture.Panel.Load.ShownKey);
         fixture.ClickEntry(1);
         TagQueueKey selected = fixture.Items[0].Key;
         fixture.Session.LocalMediaContent.SetPreviewPrivacy(true);
-        await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "live privacy change");
+        await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "live privacy change", previewKey);
         AssertProtectedThumbnail();
         fixture.Page.SetViewMode(grid ? TaggingViewMode.List : TaggingViewMode.Grid, save: false);
-        await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "view change with privacy active");
+        await WaitForPreviewAsync(1, BooruPreviewTreatment.Blur, "view change with privacy active", previewKey);
         AssertProtectedThumbnail();
         Assert.Equal("42", fixture.Session.GetTagQueue()!.Items[0].BooruPost);
 
@@ -86,9 +87,9 @@ public sealed class TaggingPagePanelTests
 
         BooruPreviewPresentation? Presentation() => fixture.Picture.FindAncestorOfType<BooruPreviewPresentation>();
 
-        async Task WaitForPreviewAsync(int number, BooruPreviewTreatment expected, string phase)
+        async Task WaitForPreviewAsync(int number, BooruPreviewTreatment expected, string phase, string? protectedKey = null)
         {
-            await fixture.ShowsAsync(number);
+            if (expected == BooruPreviewTreatment.Show) await fixture.ShowsAsync(number);
             try
             {
                 await fixture.WaitAsync(() => fixture.Picture.Source is Bitmap && fixture.Picture.IsEffectivelyVisible
@@ -100,6 +101,11 @@ public sealed class TaggingPagePanelTests
                 throw new TimeoutException($"{phase} for {fixture.Items[number - 1].Key}. Expected {expected}, "
                     + $"treatment {Presentation()?.Treatment}, shown {fixture.Panel.Load.ShownKey}, "
                     + $"bitmap {fixture.Picture.Source is Bitmap}, visible {fixture.Picture.IsEffectivelyVisible}.", error);
+            }
+            if (expected == BooruPreviewTreatment.Blur)
+            {
+                Assert.Equal(protectedKey, fixture.Panel.Load.ShownKey);
+                Assert.Null(fixture.Panel.Title.Text);
             }
         }
 

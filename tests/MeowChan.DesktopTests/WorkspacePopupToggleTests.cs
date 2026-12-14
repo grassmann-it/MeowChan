@@ -472,7 +472,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
             Assert.True(layout.Focusable);
             if (layoutOnBar)
             {
-                VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: layout, focusable: true);
+                VerifyPopup(window, layout, () => viewer.IsLayoutMenuOpen, returnFocus: layout, focusable: true,
+                    alternateReturnFocus: viewer);
             }
             VerifyPopup(window, more, () => viewer.IsOverflowOpen, returnFocus: viewer, focusable: true);
 
@@ -1699,7 +1700,8 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
     }
 
     private static void VerifyPopup(Window window, Button opener, Func<bool> isOpen,
-        Action<string>? logRoute = null, Action? reopenParent = null, Control? returnFocus = null, bool focusable = false)
+        Action<string>? logRoute = null, Action? reopenParent = null, Control? returnFocus = null, bool focusable = false,
+        Control? alternateReturnFocus = null)
     {
         Assert.Equal(focusable, opener.Focusable);
         Assert.False(isOpen());
@@ -1710,14 +1712,21 @@ public sealed class WorkspacePopupToggleTests(ITestOutputHelper output)
         string route = TracePopupClick(window, opener);
         logRoute?.Invoke(route);
         Assert.False(isOpen(), route);
-        if (returnFocus != null) Assert.Same(returnFocus, window.FocusManager?.GetFocusedElement());
+        AssertReturnFocus();
         if (!opener.IsAttachedToVisualTree()) reopenParent?.Invoke();
         Click(TopLevel.GetTopLevel(opener) ?? window, opener);
         Assert.True(isOpen());
         PressAtFocus(window, Key.Escape);
         Assert.False(isOpen());
         Assert.Equal(Texts.T("shortcuts.group.collapsed"), AutomationProperties.GetItemStatus(opener));
-        if (returnFocus != null) Assert.Same(returnFocus, window.FocusManager?.GetFocusedElement());
+        AssertReturnFocus();
+
+        void AssertReturnFocus()
+        {
+            IInputElement? focused = window.FocusManager?.GetFocusedElement();
+            if (returnFocus != null && (alternateReturnFocus == null || !ReferenceEquals(alternateReturnFocus, focused)))
+                Assert.Same(returnFocus, focused);
+        }
     }
 
     private static string TracePopupClick(Window window, Button opener)

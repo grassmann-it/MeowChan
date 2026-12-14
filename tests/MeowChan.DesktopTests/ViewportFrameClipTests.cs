@@ -152,7 +152,8 @@ public sealed class ViewportFrameClipTests
 
             if (decoration == BooruDecoration.RatingTip)
             {
-                const double tooltipReserve = 64;
+                // Allow the rating tip to wrap in the 280 DIP viewport at 200% scale.
+                const double tooltipReserve = 96;
                 double tallestTile = view.TilePanel!.Children.Max(tile => tile.Bounds.Height);
                 scroll.MaxHeight = Math.Max(scroll.MaxHeight, tallestTile + tooltipReserve);
                 Layout(window);
@@ -245,7 +246,13 @@ public sealed class ViewportFrameClipTests
                     page.MediaTilesPreference = !table;
                     Layout(window);
                     if (table) CheckTable(window, Find<DataGrid>(window, "ArchiveMediaGrid"));
-                    else CheckList(window, Find<ListBox>(window, "ArchiveMediaTiles"));
+                    else
+                    {
+                        // Keep the viewport fixed while the fixture selects and clears a tile.
+                        using var selectionVisibility = Find<Control>(window, "ArchiveMediaSelectionStrip")
+                            .SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation);
+                        CheckList(window, Find<ListBox>(window, "ArchiveMediaTiles"));
+                    }
                 }, scale);
                 return;
             }
@@ -345,6 +352,7 @@ public sealed class ViewportFrameClipTests
 
     private static void CheckList(Window window, ListBox list)
     {
+        list.SelectedIndex = -1;
         Layout(window);
         ScrollViewer scroll = Find<ScrollViewer>(list, "PART_ScrollViewer");
         Control viewport = Viewport(scroll);
@@ -354,8 +362,7 @@ public sealed class ViewportFrameClipTests
         {
             list.SelectedItem = entry;
             Assert.Same(entry, list.SelectedItem);
-        }, Edge.Top, insetFocus: true);
-        Assert.Same(entry, list.SelectedItem);
+        }, Edge.Top, clearSelectionForFocus: () => list.SelectedIndex = -1);
 
         window.FocusManager!.Focus(null);
         scroll.Offset = default;
@@ -365,13 +372,22 @@ public sealed class ViewportFrameClipTests
         Rect area = Bounds(viewport, window);
         Assert.True(area.Contains(bounds), $"The whole item {bounds} must be visible inside {area}.");
         Assert.False(item.IsFocused);
-        Assert.True(item.IsSelected);
-        using SKBitmap selected = Render(window);
+        Assert.False(item.IsSelected);
+        using SKBitmap idle = Render(window);
         Assert.True(item.Focus(NavigationMethod.Tab));
         using SKBitmap focused = Render(window);
         Assert.Equal(bounds, Bounds(item, window));
-        Assert.Same(entry, list.SelectedItem);
-        CheckInsetFocusEdges(window, selected, focused, bounds, area);
+        Assert.False(item.IsSelected);
+        CheckInsetFocusEdges(window, idle, focused, InsetFocusBounds(window, item), area, clipped: null);
+    }
+
+    private static Rect InsetFocusBounds(Window window, Control target)
+    {
+        if (target.FindAncestorOfType<ListBox>()?.Classes.Contains("media-tile-grid") != true)
+            return Bounds(target, window);
+        Border ring = Assert.Single(target.GetVisualDescendants().OfType<Border>(),
+            border => border.Classes.Contains("tile-selection-ring") && border.Classes.Contains("tile-grid-outline"));
+        return Bounds(ring, window);
     }
 
     private static void CheckTable(Window window, DataGrid grid)
@@ -396,7 +412,7 @@ public sealed class ViewportFrameClipTests
     }
 
     private static void CheckFrame(Window window, Control viewport, Func<Control> target, Action<double> scroll,
-        Action select, Edge edge, Control? focus = null, bool insetFocus = false)
+        Action select, Edge edge, Control? focus = null, Action? clearSelectionForFocus = null)
     {
         Rect area = Bounds(viewport, window);
         Rect start = Bounds(target(), window);
@@ -429,6 +445,8 @@ public sealed class ViewportFrameClipTests
         Assert.False(focusTarget.IsKeyboardFocusWithin);
         using SKBitmap selected = Render(window);
 
+        // The selection bar can already use the focus color. Exercise the focus stroke on an unselected item.
+        clearSelectionForFocus?.Invoke();
         Assert.True(focusTarget.Focus(NavigationMethod.Tab), context);
         Layout(window);
         scroll(offset); // Keyboard focus may first bring the item fully into view.
@@ -440,11 +458,15 @@ public sealed class ViewportFrameClipTests
         Rect visible = item.Intersect(area);
         double scale = window.RenderScaling;
         int selectionPixels = ChangedPixels(idle, selected, visible, scale);
-        int focusPixels = ChangedPixels(selected, focused, visible, scale);
+        SKBitmap beforeFocus = clearSelectionForFocus == null ? selected : idle;
+        int focusPixels = ChangedPixels(beforeFocus, focused, visible, scale);
         Assert.True(Math.Max(selectionPixels, focusPixels) >= Math.Min(visible.Width, visible.Height) * scale,
             $"Only {selectionPixels} selection pixels and {focusPixels} focus pixels changed inside {visible}. {context}");
-        if (insetFocus)
-            CheckInsetFocusEdges(window, selected, focused, item, area);
+        if (clearSelectionForFocus != null)
+        {
+            Assert.False(Assert.IsType<ListBoxItem>(focusTarget).IsSelected);
+            CheckInsetFocusEdges(window, idle, focused, InsetFocusBounds(window, focusTarget), area);
+        }
         Rect nearby = item.Inflate(4);
         Rect outside = edge switch
         {
@@ -454,7 +476,7 @@ public sealed class ViewportFrameClipTests
             _ => throw new ArgumentOutOfRangeException(nameof(edge))
         };
         int escapedSelection = ChangedPixels(idle, selected, outside, scale);
-        int escapedFocus = ChangedPixels(selected, focused, outside, scale);
+        int escapedFocus = ChangedPixels(beforeFocus, focused, outside, scale);
         Assert.True(escapedSelection == 0 && escapedFocus == 0,
             $"{escapedSelection} selection pixels and {escapedFocus} focus pixels escaped at the {edge} edge into {outside} (viewport {area}, item {item}). {context}");
     }

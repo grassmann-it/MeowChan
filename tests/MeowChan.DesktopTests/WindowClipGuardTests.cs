@@ -725,7 +725,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     .First(width => width > startWidth + ToolbarLabelTiers.LabelReturnRoom + 3 && width < endWidth - 3);
                 int criticalPixel = (int)Math.Round(criticalWidth);
                 // Sweep both hysteresis edges at one DIP per move, with a coarser sweep across the rest of the track.
-                double[] sweep = Enumerable.Range(0, steps + 1).Select(step => startWidth + (endWidth - startWidth) * step / steps)
+                double[] sweep = Enumerable.Range(0, steps + 1).Select(step => Math.Round(startWidth + (endWidth - startWidth) * step / steps))
                     .Concat(Enumerable.Range(criticalPixel - (int)ToolbarLabelTiers.LabelReturnRoom - 2,
                         (int)ToolbarLabelTiers.LabelReturnRoom + 5).Select(width => (double)width))
                     .Distinct().Order().ToArray();
@@ -841,7 +841,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.True(bar.StepNeeds[bar.SpaceStep] <= bar.LabelBudget + 0.5);
                     Assert.InRange(bar.UnusedWidth, -ActionToolBarPanel.SlotTolerance, double.PositiveInfinity);
                     Assert.Same(switches, inline.Children[^1]);
-                    Assert.Same(fullscreen, inline.Children[^2]);
+                    Assert.Same(Find<Button>(archive, "ReaderSettingsOpen"), inline.Children[^2]);
+                    Assert.Same(fullscreen, inline.Children[^3]);
                     Assert.True(threadsToggle.IsEffectivelyVisible && mediaToggle.IsEffectivelyVisible);
                     Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
                         item => Assert.NotEqual(inline.Children.Contains(item), bar.IsInOverflow(item)));

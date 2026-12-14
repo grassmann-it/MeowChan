@@ -1999,6 +1999,18 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         };
         chip.ContextMenu = menu;
         chip.AddHandler(InputElement.PointerPressedEvent, (_, e) => ContextClick.RequestOnMacControlPress(e, chip), RoutingStrategies.Tunnel);
+        chip.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (!ContextClick.IsKey(e)) return;
+            if (!menu.IsOpen)
+            {
+                ContextRequestedEventArgs request = new() { RoutedEvent = ContextRequestedEvent };
+                chip.RaiseEvent(request);
+                if (!request.Handled) return;
+                ContextClick.ConsumeOpeningKeyRelease(menu, e.Key, TopLevel.GetTopLevel(chip));
+            }
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
     }
 
     /// <summary>The context menu entries of the chip of <paramref name="tag"/>: "Add to stamp" or "Remove from stamp".</summary>

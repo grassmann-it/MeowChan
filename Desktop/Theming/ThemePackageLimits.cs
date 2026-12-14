@@ -12,7 +12,7 @@ internal readonly record struct ThemePackageLimits(int ManifestKiB, int TokenEnt
     internal const int FontFilesDefault = 12, FontFilesMinimum = 1, FontFilesMaximum = 12;
 
     internal const int IconMaskDefault = 128, IconMaskMinimum = 32, IconMaskMaximum = 256;
-    internal const int IconCacheDefault = 8, IconCacheMinimum = 2, IconCacheMaximum = 32;
+    internal const int IconCacheDefault = 8, IconCacheMinimum = 3, IconCacheMaximum = 32;
 
     internal static ThemePackageLimits Default { get; } = new(DesignTokenBounds.ThemeFileLimitKiBDefault,
         DesignTokenBounds.ThemeTokenMaxEntriesDefault, PackDefault, FontsDefault, FontFileDefault, FontFilesDefault);

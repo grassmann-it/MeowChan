@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
@@ -190,7 +191,8 @@ public partial class MainWindow
         // Include the margins so switching to compact spacing does not change the breakpoint.
         double width = WorkspaceHeader.Bounds.Width + WorkspaceHeader.Margin.Left + WorkspaceHeader.Margin.Right;
         bool compact = WorkspaceHeader.Bounds.Width > 0 && width < FullHeaderMinimumWidth;
-        bool useMenu = compact && ContinueReadingGroup.IsVisible && width < CompactHeaderWithReadingToolsMinimumWidth;
+        double readingRoom = ContinueReadingGroup.IsVisible ? 0 : ReadingControlsWidth + WorkspaceMetrics.Space4;
+        bool useMenu = compact && width + readingRoom < CompactHeaderWithReadingToolsMinimumWidth;
         // Both buttons invoke the same window command. The reader toolbar keeps it within reach even with the title bar hidden.
         bool readerOwnsFullscreen = !GalleryHost.IsVisible && (ReaderHost.IsVisible
             || ReaderHost.Content == null && ArchivePageHost.IsVisible && _archivePage?.ReaderPane.IsVisible == true);

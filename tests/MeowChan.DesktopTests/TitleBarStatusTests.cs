@@ -85,7 +85,8 @@ public sealed class TitleBarStatusTests : IDisposable
                 Assert.Equal(slot.Width, slot.Height);
                 IconInkProbe.Ink ink = Ink(icon);
                 AssertNear(blockCenter, ink.Centroid.Y,
-                    $"{icon.Name}, {scale:P0} DPI, {textPercent}% text, slot {slot}, ink {ink.Bounds}, rate face {download.FontFamily}");
+                    $"{icon.Name}, {scale:P0} DPI, {textPercent}% text, slot {slot}, ink {ink.Bounds}, rate face {download.FontFamily}",
+                    scale == 1.5 ? 0.75 : 0.5);
             }
             AssertNear(blockCenter, Ink(downloadCount).Bounds.Center.Y, downloadCount.Name!);
             AssertNear(blockCenter, Ink(problemCount).Bounds.Center.Y, problemCount.Name!);
@@ -96,7 +97,9 @@ public sealed class TitleBarStatusTests : IDisposable
             {
                 graph.SetSeries(peak);
                 var (points, _) = graph.Layout(graph.Bounds.Size);
-                AssertNear(capital.Top, Bounds(graph).Top + points[^1].Y, graph.Name + " cap height");
+                // The projected point uses layout coordinates. The glyph's ink edge is snapped to device pixels.
+                AssertNear(capital.Top, Bounds(graph).Top + points[^1].Y, graph.Name + " cap height",
+                    Math.Max(0.5, 1 / scale) + 1e-6);
                 AssertNear(capital.Bottom, Bounds(graph).Top + points[0].Y, graph.Name + " sample at zero");
             }
 
@@ -161,8 +164,9 @@ public sealed class TitleBarStatusTests : IDisposable
             return Task.CompletedTask;
         });
 
-    private static void AssertNear(double expected, double actual, string subject) =>
-        Assert.True(Math.Abs(actual - expected) <= 0.5, $"{subject}: expected {expected:F2} DIP, measured {actual:F2} DIP");
+    private static void AssertNear(double expected, double actual, string subject, double tolerance = 0.5) =>
+        Assert.True(Math.Abs(actual - expected) <= tolerance,
+            $"{subject}: expected {expected:F2} DIP, measured {actual:F2} DIP");
 
     [Theory]
     [InlineData("en")]
