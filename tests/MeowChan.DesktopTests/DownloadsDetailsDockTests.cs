@@ -22,6 +22,24 @@ namespace MeowChan.DesktopTests;
 public sealed class DownloadsDetailsDockTests
 {
     [Theory]
+    [InlineData(1920)]
+    [InlineData(640)]
+    public void AltVOpensDownloadsViewFromTheFocusedIntake(int width) => RunWithGrid(fixture =>
+    {
+        Open(fixture, width, 900);
+        Control intake = fixture.Find<Control>("UrlInput");
+        Assert.True(intake.Focus());
+        fixture.Window.KeyPress(Key.V, RawInputModifiers.Alt, PhysicalKey.V, null);
+        fixture.Window.KeyRelease(Key.V, RawInputModifiers.Alt, PhysicalKey.V, null);
+        fixture.Layout();
+        Assert.True(fixture.Window.DownloadsView.IsOpen);
+        Assert.NotNull(fixture.Window.DownloadsView.Flyout.Target);
+        Press(fixture.Window.DownloadsView.Surface, Key.V, KeyModifiers.Alt);
+        Assert.False(fixture.Window.DownloadsView.IsOpen);
+        return Task.CompletedTask;
+    });
+
+    [Theory]
     [InlineData(1380, ThreadPreviewPlacement.Right, 1)]
     [InlineData(1920, ThreadPreviewPlacement.Bottom, 0)]
     public void ReadReturnsWhenSwitchingFromWatcherDetailsToThreadDetails(int width, ThreadPreviewPlacement placement, int actionRow)

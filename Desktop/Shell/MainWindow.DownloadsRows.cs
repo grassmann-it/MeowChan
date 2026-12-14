@@ -55,7 +55,6 @@ public partial class MainWindow
         UpdatePauseControls(_restoreCompleted && !WorkspaceEditorBusy);
         RefreshEarlyDownloadsControls();
         _booruPage?.View.SetWatcherSessionPaused(projection.IsPaused);
-        FitPausedThreadStatus(projection.IsPaused);
         RefreshTray();
         NotifyNewWarnings(projection.View);
         RefreshDownloadTargetWaitBanner(projection.TargetWaitStates);
@@ -217,6 +216,7 @@ public partial class MainWindow
         // waiting for another clipboard poll would leave a stale disabled action.
         RefreshClipboardMonitor();
         RefreshStartupPreview();
+        MeasureThreadStatusColumn();
         RememberDownloadsView();
         if (!SelectedThreads().Any(row => row.WatchId == _threadLeadId)) _threadLeadId = SelectedThreads().FirstOrDefault()?.WatchId;
         if (!SelectedBoards().Any(row => row.WatchId == _boardLeadId)) _boardLeadId = SelectedBoards().FirstOrDefault()?.WatchId;

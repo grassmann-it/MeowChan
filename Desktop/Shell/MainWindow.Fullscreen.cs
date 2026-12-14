@@ -808,6 +808,11 @@ public partial class MainWindow
 
     private bool DismissShellMenu()
     {
+        if (_downloadsView?.IsOpen == true)
+        {
+            _downloadsView.Hide();
+            return true;
+        }
         if ((_downloadsWatcherDetailsMenu?.OpenMenu ?? _downloadsWatcherMenu?.OpenMenu) is { } watcherMenu)
         {
             watcherMenu.Close();
@@ -1053,6 +1058,14 @@ public partial class MainWindow
         if (!tagPopover && _gallery is { BlocksUnfocusedHostKeys: false } activeGallery && !_gallerySuspended
             && !ShellHelpOverlay.IsVisible
             && activeGallery.RouteUnfocusedHostShortcut(e)) return;
+        if (!tagWriting && _selectedPage == WorkspacePage.Downloads && !_largeReaderOpen
+            && (_gallery == null || _gallerySuspended) && CanOpenDownloadsView && MatchesDownloadsView(e)
+            && CanExecuteShellPowerCommand(e.Source, e.Key, IsDownloadsViewChord(e) || CommandBindings.IsTextSafeChord(e)))
+        {
+            e.Handled = true;
+            ToggleDownloadColumnsFromShortcut();
+            return;
+        }
         if (CanExecuteShellPowerCommand(e))
         {
             if (TryOpenCommandPaletteByKey(e)) return;
@@ -1120,8 +1133,7 @@ public partial class MainWindow
                 ToggleDownloadSearch();
                 return;
             }
-            if (DownloadsColumnsButton.IsEffectivelyVisible && (DownloadsMatches(e, DownloadsViewCommand)
-                || DownloadsMatches(e, "table.choose-columns")))
+            if (CanOpenDownloadsView && DownloadsMatches(e, "table.choose-columns"))
             {
                 e.Handled = true;
                 ToggleDownloadColumnsFromShortcut();

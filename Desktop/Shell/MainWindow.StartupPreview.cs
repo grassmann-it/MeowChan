@@ -289,6 +289,7 @@ public partial class MainWindow
         {
             BindDownloadsWarmstart(downloads);
             FilterWarmstartDownloads();
+            MeasureThreadStatusColumn();
             RestoreCachedDownloadsSelection();
             RecordWarmstartBound(DownloadsWarmstartSection.Name);
             _session.RecordDownloadsWarmstartBound(downloads.Threads.Length + downloads.Boards.Length);

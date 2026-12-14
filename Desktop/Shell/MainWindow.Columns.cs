@@ -36,8 +36,7 @@ public partial class MainWindow
         _downloadsView.Flyout.Closed += (_, _) => PopupToggle.Present(DownloadsColumnsButton, false);
         _downloadsView.Surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            if (ShortcutService.IsCapturing ||
-                !DownloadsMatches(e, DownloadsViewCommand) && !DownloadsMatches(e, "table.choose-columns")) return;
+            if (!MatchesDownloadsView(e) && !DownloadsMatches(e, "table.choose-columns")) return;
             e.Handled = true;
             _downloadsView.Hide();
         }, RoutingStrategies.Tunnel);
@@ -49,9 +48,23 @@ public partial class MainWindow
         ViewFlyout.LocalizeTrigger(DownloadsColumnsButton, _downloadsViewLabel, DownloadsViewCommand, "downloads");
     }
 
+    private bool CanOpenDownloadsView => DownloadsColumnsButton.IsVisible &&
+        (DownloadsColumnsButton.IsEffectivelyVisible || WorkspaceListActions.IsInOverflow(DownloadsColumnsButton)
+            && WorkspaceListActions.More is { IsEffectivelyVisible: true });
+
+    private static bool IsDownloadsViewChord(KeyEventArgs e) => e.Key == Key.V &&
+        (ShortcutService.Current.Platform == ShortcutPlatform.MacOS
+            ? e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Meta)
+            : e.KeyModifiers == KeyModifiers.Alt);
+
+    private static bool MatchesDownloadsView(KeyEventArgs e) => !ShortcutService.IsCapturing
+        && (IsDownloadsViewChord(e) && !TextComposition.IsComposing(e.Source)
+            ? ShortcutService.Current.Matches(e, DownloadsViewCommand, "downloads")
+            : DownloadsMatches(e, DownloadsViewCommand));
+
     private void ToggleDownloadColumnsFromShortcut()
     {
-        if (_isClosing || _selectedPage != WorkspacePage.Downloads || !DownloadsColumnsButton.IsVisible) return;
+        if (_isClosing || _selectedPage != WorkspacePage.Downloads || !CanOpenDownloadsView) return;
         if (_downloadsView.IsOpen)
         {
             _downloadsView.Hide();
@@ -71,9 +84,9 @@ public partial class MainWindow
     {
         WorkspaceListActions.OverflowKeyDown += (_, e) =>
         {
-            if (ShortcutService.IsCapturing || !DownloadsColumnsButton.IsEffectivelyVisible
+            if (ShortcutService.IsCapturing || !CanOpenDownloadsView
                 || !CanExecuteShellPowerCommand(e.Source, e.Key)
-                || !DownloadsMatches(e, DownloadsViewCommand) && !DownloadsMatches(e, "table.choose-columns")) return;
+                || !MatchesDownloadsView(e) && !DownloadsMatches(e, "table.choose-columns")) return;
             e.Handled = true;
             ToggleDownloadColumnsFromShortcut();
         };
@@ -140,7 +153,7 @@ public partial class MainWindow
         DataGridColumn? autoStatus = null;
         foreach (var column in columns.Where(c => c.IsVisible && !Counter(c)))
         {
-            if (column.SortMemberPath == nameof(ThreadRow.Status) && column.Width.IsAuto && _statusWidthPaused != null)
+            if (column.SortMemberPath == nameof(ThreadRow.Status) && column.Width.IsAuto && _statusMinimum > 0)
             {
                 autoStatus = column;
                 continue;
@@ -155,9 +168,9 @@ public partial class MainWindow
             // In a narrow split shorten the status, never a transfer count.
             double maximum = Math.Clamp(room, _statusMinimum, _statusMaximum);
             if (maximum > autoStatus.MaxWidth) autoStatus.MaxWidth = maximum;
-            autoStatus.MinWidth = Math.Min(_pausedStatusWidth, maximum);
+            autoStatus.MinWidth = Math.Min(_statusContentWidth, maximum);
             autoStatus.MaxWidth = maximum;
-            room -= maximum;
+            room -= autoStatus.MinWidth;
         }
         foreach (var column in columns.Where(Counter).OrderBy(c => c.DisplayIndex))
         {

@@ -627,6 +627,8 @@ public sealed class EffectiveShortcutBindings
             "booru.preview-privacy" => Of("Primary+Alt+P", "Primary+Shift+F9"),
             // Revision 38: Option+S types a character on macOS; Ctrl+Cmd+S matches Ctrl+Cmd+F/K/M and avoids macOS system keys.
             "media.similar.find" => Of("Control+Primary+S"),
+            "tagging.view" or "booru.view" or "media.view" or "gallery.layout-menu" or "downloads.view" or "reader.quick-settings"
+                => Of("Control+Primary+V"),
             // Revision 38: ⌘W stays on window.close (which closes the active Booru tab first on the Booru page), avoiding a shell/booru default conflict.
             // PageUp/PageDown need Fn on Apple keyboards, so ⇧⌘[ and ⇧⌘] come first for tab switching and ⌘⇞/⌘⇟ stay extras.
             "booru.tabs.close" => Array.Empty<ShortcutGesture>(),

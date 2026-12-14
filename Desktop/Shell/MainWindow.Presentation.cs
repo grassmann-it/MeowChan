@@ -402,7 +402,7 @@ public partial class MainWindow
         RefreshArchiveBridgeHint();
         RefreshThemeAction();
         RefreshBrandNavigation();
-        FitPausedThreadStatus(_session.Projection.IsPaused, relocalize: true);
+        MeasureThreadStatusColumn();
         LocalizeDownloadsColumnsButton();
         CommandBindings.Apply(ThreadsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
         CommandBindings.Apply(BoardsEmptyImportButton, "watch.import-clipboard", iconWithLabel: true);
@@ -510,26 +510,28 @@ public partial class MainWindow
 
     private bool _statusColumnVisible;
 
-    private bool? _statusWidthPaused;
-    private double _statusMinimum, _statusMaximum, _pausedStatusWidth;
+    private double _statusMinimum, _statusMaximum, _statusContentWidth;
 
-    // The grid measures Auto against its empty header before the restored rows arrive.
-    // Reserve the common pause message until the session resumes, even on a cold start.
-    private void FitPausedThreadStatus(bool paused, bool relocalize = false)
+    // Auto initially measures the empty grid. Measure the published status text
+    // so the title's star column can give up room when the restored rows arrive.
+    private void MeasureThreadStatusColumn()
     {
-        if (!relocalize && _statusWidthPaused == paused) return;
         var column = ThreadsDataGrid.Columns.FirstOrDefault(c => c.SortMemberPath == nameof(ThreadRow.Status));
         if (column == null) return;
-        if (_statusWidthPaused == null) (_statusMinimum, _statusMaximum) = (column.MinWidth, column.MaxWidth);
-        _statusWidthPaused = paused;
-        _pausedStatusWidth = _statusMinimum;
-        if (paused && column.Width.IsAuto)
+        if (_statusMinimum == 0) (_statusMinimum, _statusMaximum) = (column.MinWidth, column.MaxWidth);
+        _statusContentWidth = _statusMinimum;
+        if (column.Width.IsAuto)
         {
-            TextBlock label = new() { Text = Texts.T("work.watching") + " · " + Texts.T("work.paused"),
-                FontSize = ThreadsDataGrid.FontSize, FontFamily = ThreadsDataGrid.FontFamily };
-            label.Measure(Size.Infinity);
-            // Cell padding, dot and icon/text gap.
-            _pausedStatusWidth = Math.Clamp(Math.Ceiling(label.DesiredSize.Width) + 40, _statusMinimum, _statusMaximum);
+            TextBlock label = new() { FontSize = ThreadsDataGrid.FontSize, FontFamily = ThreadsDataGrid.FontFamily };
+            foreach (string status in VisibleThreads.Select(row => row.Status).Distinct(StringComparer.Ordinal)
+                .Prepend(column.Header?.ToString() ?? string.Empty))
+            {
+                label.Text = status;
+                label.Measure(Size.Infinity);
+                // Cell padding, dot and icon/text gap.
+                _statusContentWidth = Math.Max(_statusContentWidth, Math.Ceiling(label.DesiredSize.Width) + 40);
+                if (_statusContentWidth >= _statusMaximum) break;
+            }
         }
         FitThreadCounters(ThreadsDataGrid.Bounds.Width);
     }

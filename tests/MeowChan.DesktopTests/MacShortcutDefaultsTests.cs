@@ -66,6 +66,12 @@ public sealed class MacShortcutDefaultsTests
     [InlineData("media.return", "⌘←", "Alt+Left")]
     [InlineData("tagging.stamp", "⌥⌘S / F9 (Fn)", "F9")]
     [InlineData("settings.more", "⌃⌘M / ⇧⌘F10 (Fn)", "Ctrl+Shift+F10")]
+    [InlineData("downloads.view", "⌃⌘V", "Alt+V")]
+    [InlineData("media.view", "⌃⌘V", "Alt+V")]
+    [InlineData("tagging.view", "⌃⌘V", "Alt+V")]
+    [InlineData("booru.view", "⌃⌘V", "Alt+V")]
+    [InlineData("gallery.layout-menu", "⌃⌘V", "Alt+V")]
+    [InlineData("reader.quick-settings", "⌃⌘V", "Alt+V")]
     public void MacStandardsDifferFromWindowsAndLinuxWhichKeepTheirOwn(string id, string mac, string other)
     {
         Assert.Equal(mac, EffectiveShortcutBindings.Build(platform: ShortcutPlatform.MacOS).Display(id));
