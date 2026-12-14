@@ -160,7 +160,7 @@ public sealed partial class MediaPage
         UpdateStampFeedbackVisibility();
     }
 
-    private static string GroupCount(int count) => count.ToString("N0", Texts.Culture);
+    private static string GroupCount(int count) => Texts.Number(count);
 
     private string MatchTaggableScope() => Texts.T("media.matches.taggable", GroupCount(_taggableTiles.Length), GroupCount(StampScopeTotal));
 

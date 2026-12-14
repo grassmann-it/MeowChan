@@ -167,7 +167,7 @@ public sealed class ThreadRow : INotifyPropertyChanged, IDisposable
         new[] { CompactStatus, EndgameDetails, SavedProgress, ErrorDetails, Warmstart != null ? PriorityDescription : null }
             .Where(value => !string.IsNullOrEmpty(value)));
     public string Progress { get; private set; } = string.Empty;
-    public string SavedProgress => Texts.T("work.saved", CompletedMedia, SelectedMedia);
+    public string SavedProgress => Texts.T("work.saved", Texts.Number(CompletedMedia), Texts.Number(SelectedMedia));
     public string IssueDetails { get; private set; } = string.Empty;
     public string ContextDetails { get; private set; } = string.Empty;
     public string ErrorDetails { get; private set; } = string.Empty;

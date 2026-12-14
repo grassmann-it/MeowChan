@@ -17,7 +17,7 @@ internal sealed record TaggingQueueRow(TagQueueItem Item, int Index, bool Next, 
     internal TagQueueKey Key => Item.Key;
     /// <summary>The 1-based position shown in the # column and spoken by a screen reader.</summary>
     internal int Number => Index + 1;
-    internal string NumberText => Number.ToString(Texts.Culture);
+    internal string NumberText => Texts.Number(Number);
     internal string KindText => TaggingQueueView.KindText(Item.Kind);
     internal string Name => Item.Name.Length == 0 ? Item.AssetId : Item.Name;
     internal string SourceText => TaggingQueueView.SourceText(Item);
@@ -156,13 +156,13 @@ internal static class TaggingQueueView
         ProgressCount(Counts(queue, groupId, ungrouped, scope));
 
     internal static string ProgressCount(TaggingQueueCounts counts) =>
-        Texts.T("tagging.page.progress.reviewed", counts.Reviewed, counts.Count);
+        Texts.T("tagging.page.progress.reviewed", Texts.Number(counts.Reviewed), Texts.Number(counts.Count));
 
     internal static string ProgressText(TagQueueSnapshot queue, string? groupId, bool ungrouped, Func<TagQueueItem, bool>? scope = null) =>
         ProgressText(Counts(queue, groupId, ungrouped, scope));
 
     internal static string ProgressText(TaggingQueueCounts counts) =>
-        Texts.T("tagging.page.progress", counts.Open, counts.Done, counts.Skipped);
+        Texts.T("tagging.page.progress", Texts.Number(counts.Open), Texts.Number(counts.Done), Texts.Number(counts.Skipped));
 
     /// <summary>The percentage for the bar's tooltip (the culture writes the percent sign); never rounds a rest up to 100 %.</summary>
     internal static string PercentText(TagQueueSnapshot queue) => PercentText(queue, null, false);

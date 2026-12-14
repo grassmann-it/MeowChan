@@ -708,9 +708,9 @@ public partial class MainWindow
         // expose enabled arrows before that guard is released after decoding.
         // The tagging mode names the place in the whole queue ("Queue 12 of 200") instead of the place in the walk's list (PT3).
         string label = position.Queue ? MediaPositionText.Long(position)! : _galleryThreadPositions == null
-            ? position.Number + " / " + position.Count
-            : position.Number > 0 ? Texts.T("reader.sidebar.position", position.Number, position.Count)
-            : Texts.T("thread.media.total", position.Count);
+            ? Texts.Number(position.Number) + " / " + Texts.Number(position.Count)
+            : position.Number > 0 ? Texts.T("reader.sidebar.position", Texts.Number(position.Number), Texts.Number(position.Count))
+            : Texts.T("thread.media.total", Texts.Number(position.Count));
         _gallery.SetPosition(label,
             ready && _galleryIndex > 0,
             ready && (_galleryIndex + 1 < _galleryEntries.Count || moreThreads), position,

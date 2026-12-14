@@ -536,7 +536,7 @@ public sealed partial class MediaPage
         bool shown = _snapshot != null && !_filterFailed && count > 0;
         WorkViewGate.Apply(_untaggedLink, _workView, shown); // the view may leave the count out (Barebones); state is `shown`
         if (!shown) return;
-        _untaggedText.Text = Texts.T("media.untagged.count", count);
+        _untaggedText.Text = Texts.T("media.untagged.count", Texts.Number(count));
         string hint = Texts.Count("media.untagged.hint", count);
         ToolTip.SetTip(_untaggedLink, hint);
         AutomationProperties.SetName(_untaggedLink, hint);

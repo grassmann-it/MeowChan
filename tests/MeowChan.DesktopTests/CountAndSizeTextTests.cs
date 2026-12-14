@@ -18,6 +18,21 @@ public sealed class CountAndSizeTextTests : IDisposable
     }
 
     [Theory]
+    [InlineData("en", "57,114", "28,763", "65,536.5")]
+    [InlineData("de", "57.114", "28.763", "65.536,5")]
+    public void LargeMediaCountsAndSettingsNumbersAreGroupedInTheSelectedLanguage(
+        string language, string total, string matches, string limit)
+    {
+        Texts.SetLanguage(language);
+        Assert.Equal(total, Texts.Number(57114));
+        Assert.Equal(limit, Texts.Number(65536.5m));
+        Assert.Contains(total, CountPhrases.MediaSummary(57114, 1089));
+        string filtered = CountPhrases.MediaFilterSummary(28763, 57114);
+        Assert.Contains(total, filtered);
+        Assert.Contains(matches, filtered);
+    }
+
+    [Theory]
     [InlineData("en", 0, "0 captured posts")]
     [InlineData("en", 1, "1 captured post")]
     [InlineData("en", 2, "2 captured posts")]

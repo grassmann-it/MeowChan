@@ -372,7 +372,7 @@ internal sealed class MediaStageBar : Panel
     private void PresentPosition()
     {
         bool known = _positionExposed && _index > 0 && _count > 0;
-        string text = known ? string.Format(Texts.Culture, "{0} / {1}", _index, _count) : string.Empty;
+        string text = known ? Texts.Number(_index) + " / " + Texts.Number(_count) : string.Empty;
         if (known && _jump != null)
         {
             string hint = CommandBindings.Tooltip("media.stage.goto", keyContext: CommandCatalog.MediaStageContext);
@@ -418,7 +418,7 @@ internal sealed class MediaStageBar : Panel
                 if (_jump(target)) EndPositionEdit(restoreFocus: true);
                 else SetPositionError(Texts.T("media.stage.goToUnavailable", target));
             }
-            else SetPositionError(Texts.T("media.stage.goToRange", _count));
+            else SetPositionError(Texts.T("media.stage.goToRange", Texts.Number(_count)));
             return true;
         }
         bool matches = !CommandRouter.IsNativeInput(e.Source, e.Key)

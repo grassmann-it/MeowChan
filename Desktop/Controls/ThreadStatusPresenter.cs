@@ -114,9 +114,9 @@ internal static class ThreadStatusPresenter
         if (!allSaved && (row.Active > 0 || row.Activity == ThreadActivity.Downloading && (!row.IsWaitingOnly || row.Queued > 0)
             || row.MissingMedia > 0 && !row.IsWaitingOnly && !runout && !completed && !stopped))
         {
-            string progress = row.CompletedMedia.ToString(Texts.Culture) + " / " + row.SelectedMedia.ToString(Texts.Culture);
+            string progress = Texts.Number(row.CompletedMedia) + " / " + Texts.Number(row.SelectedMedia);
             return new(ThreadStatusKind.Saving, ThreadStatusTone.Active, ProgressRing,
-                T("saving", row.CompletedMedia, row.SelectedMedia), Join(saved, row.Queued > 0 ? Count("queued", row.Queued) : null),
+                T("saving", Texts.Number(row.CompletedMedia), Texts.Number(row.SelectedMedia)), Join(saved, row.Queued > 0 ? Count("queued", row.Queued) : null),
                 CompactLabel: progress, CountLabel: progress,
                 Progress: row.SelectedMedia > 0 ? (double)row.CompletedMedia / row.SelectedMedia : 0);
         }
@@ -203,7 +203,7 @@ internal static class ThreadStatusPresenter
     internal static ThreadStatusPresentation Passive(ThreadStatusKind kind, string icon, string label, string tip) =>
         new(kind, ThreadStatusTone.Passive, icon, label, tip, Tip: tip);
 
-    private static string Saved(ThreadRow row) => Count("saved", row.SelectedMedia, row.CompletedMedia, row.SelectedMedia);
+    private static string Saved(ThreadRow row) => Count("saved", row.SelectedMedia, Texts.Number(row.CompletedMedia), Texts.Number(row.SelectedMedia));
     private static string? Endgame(ThreadSnapshot snapshot) => snapshot.Endgame is { } endgame
         ? Texts.T("status.catalogEndgame", endgame.ObservedAtUtc.ToLocalTime().ToString("t", Texts.Culture)) : null;
     private static string Join(string? first, string? second) =>

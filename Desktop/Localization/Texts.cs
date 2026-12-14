@@ -46,6 +46,8 @@ public static class Texts
     public static event EventHandler? Changed;
     public static string Language => Volatile.Read(ref _state).Active.Info.Code;
     public static CultureInfo Culture => Volatile.Read(ref _state).Active.Culture;
+    internal static string Number(long value) => value.ToString("N0", Culture);
+    internal static string Number(decimal value) => value.ToString("#,0.############################", Culture);
     public static IReadOnlyList<LanguageInfo> Languages => Volatile.Read(ref _state).Languages;
     public static IReadOnlyList<string> Warnings => Volatile.Read(ref _state).Warnings;
 
@@ -215,7 +217,12 @@ public static class Texts
         string fallback = english.GetValueOrDefault(PluralRules.Variant(key, PluralRules.Category("en", count))) ?? english.GetValueOrDefault(key) ?? key;
         string value = (category != PluralRules.Other ? source.GetValueOrDefault(PluralRules.Variant(key, category)) : null)
             ?? source.GetValueOrDefault(key) ?? fallback;
-        return FormatSafely(state.Active.Culture, value, fallback, arguments.Length == 0 ? new object?[] { count } : arguments);
+        return FormatSafely(state.Active.Culture, value, fallback, arguments.Length == 0 ? new object?[] { new CountValue(count) } : arguments);
+    }
+
+    private readonly record struct CountValue(long Value) : IFormattable
+    {
+        public string ToString(string? format, IFormatProvider? formatProvider) => Value.ToString(format ?? "N0", formatProvider);
     }
 
     private static string FormatSafely(CultureInfo culture, string value, string fallback, object?[] arguments)

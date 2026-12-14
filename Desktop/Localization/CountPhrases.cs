@@ -19,13 +19,13 @@ internal static class CountPhrases
         string mediaPhrase = Texts.Count("media.count.media", media);
         string threadPhrase = Texts.Count("media.count.threads", threads);
         return missing > 0
-            ? Texts.T("media.countMissing", mediaPhrase, threadPhrase, missing)
+            ? Texts.T("media.countMissing", mediaPhrase, threadPhrase, Texts.Number(missing))
             : Texts.T("media.count", mediaPhrase, threadPhrase);
     }
 
     // The total owns the noun, but the shown count owns the sentence's verb.
     internal static string MediaFilterSummary(long shown, long total) =>
-        Texts.Count("media.filter.count", shown, shown, Texts.Count("media.count.media", total));
+        Texts.Count("media.filter.count", shown, Texts.Number(shown), Texts.Count("media.count.media", total));
 
     internal static string ArchiveDeletionSummary(long threads, long files, long bytes) =>
         Texts.T("archive.delete.summary",

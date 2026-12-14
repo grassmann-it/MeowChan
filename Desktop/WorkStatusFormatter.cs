@@ -74,7 +74,7 @@ public static class WorkStatusFormatter
         if (isPaused && work.Intent is WorkIntent.Watching or WorkIntent.Repairing)
             status += " · " + Texts.T("work.paused");
         int totalMedia = work.ActiveMediaCount;
-        string progress = Texts.T("work.saved", work.SavedMedia, totalMedia);
+        string progress = Texts.T("work.saved", Texts.Number(work.SavedMedia), Texts.Number(totalMedia));
         List<string> details = new();
         List<string> exceptions = new();
         List<string> actionIssues = new();

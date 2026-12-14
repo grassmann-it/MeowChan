@@ -1472,7 +1472,7 @@ public sealed partial class MediaPage : UserControl
         MediaLibraryProgress? activeProgress = EffectiveProgress;
         string? progressTip = _loadingCache ? Texts.T("media.cache.loading")
             : activeProgress is { ThreadsTotal: > 0 } progress
-                ? Texts.Count("media.indexing", progress.ThreadsTotal, progress.ThreadsDone, progress.ThreadsTotal)
+                ? Texts.Count("media.indexing", progress.ThreadsTotal, Texts.Number(progress.ThreadsDone), Texts.Number(progress.ThreadsTotal))
                 : _building != null ? Texts.T("archive.index.updating") : null;
         if (progressTip != null) parts.Add(progressTip);
         ToolTip.SetTip(_status, parts.Count == 0 ? null : string.Join(" · ", parts));
