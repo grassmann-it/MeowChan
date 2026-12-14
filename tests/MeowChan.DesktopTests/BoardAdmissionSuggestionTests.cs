@@ -688,6 +688,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         var editor = new SettingsEditor(config);
         try
         {
+            editor.SelectCategory("settings.behavior");
             var minimum = Setting(editor, "BoardSuggestionMinThreadsInput");
             var limit = Setting(editor, "BoardSuggestionLimitInput");
             var scan = Setting(editor, "BoardSuggestionScanThreadsInput");
@@ -717,6 +718,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         });
         try
         {
+            editor.SelectCategory("settings.behavior");
             NumericUpDown input = Setting(editor, id);
             input.Value = first;
             var save = Assert.Single(editor.GetLogicalDescendants().OfType<Button>(),
@@ -765,6 +767,7 @@ public sealed class BoardAdmissionSuggestionTests(ITestOutputHelper output)
         });
         try
         {
+            editor.SelectCategory("settings.behavior");
             NumericUpDown input = Setting(editor, id);
             var save = Assert.Single(editor.GetLogicalDescendants().OfType<Button>(),
                 button => ControlAutomationPeer.CreatePeerForElement(button)?.GetAutomationId() == "SaveSettingsButton");
