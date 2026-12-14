@@ -1139,6 +1139,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         {
             using DockLayoutCycleProbe cycles = new();
             MediaPage page = fixture.Page;
+            Window window = Assert.IsType<Window>(TopLevel.GetTopLevel(page));
             page.PanelMinimumPageWidthSource = () => 1100;
             List<MediaPageLayout> savedLayouts = [];
             List<(MediaSidebarPlacement Placement, int Height)> savedDock = [];
@@ -1166,15 +1167,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
 
             void MeasureAt(int width, int height)
             {
-                for (int pass = 0; pass < 4; pass++)
-                {
-                    foreach (Layoutable child in page.GetVisualDescendants().OfType<Layoutable>().Reverse())
-                        child.InvalidateMeasure();
-                    page.InvalidateMeasure();
-                    page.Measure(new Size(width, height));
-                    page.Arrange(new Rect(0, 0, width, height));
-                    BooruComponentDispatcher.DrainJobs();
-                }
+                Settle(window, width, height);
                 cycles.AssertNoCycles($"Locked Media at {width}×{height}");
             }
 
@@ -1336,7 +1329,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(336, page.PanelDockHeight);
 
             profile.SaveConfig(profileDir.Path);
-        }, () => BooruReviewTestPlatform.Enter());
+        }, showWindow: true);
 
         // Simulate app restart: reload Config from disk and restore onto a fresh MediaPage.
         Config restartedConfig = Config.LoadConfig(profileDir.Path);
@@ -1347,6 +1340,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
         MediaTileEnterTests.Run(restartedFixture =>
         {
             MediaPage restarted = restartedFixture.Page;
+            Window window = Assert.IsType<Window>(TopLevel.GetTopLevel(restarted));
             restarted.PanelMinimumPageWidthSource = () => 1100;
             restarted.SaveLayoutLockAsync = locked => { restartedConfig.MediaLayoutLocked = locked; return Task.CompletedTask; };
             restarted.RestoreLayout(MediaPageLayout.Parse(restartedConfig.MediaLayout, restartedConfig.MediaBooruMode));
@@ -1354,12 +1348,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             restarted.RestoreLayoutLock(restartedConfig.MediaLayoutLocked);
             restartedFixture.Grid.SelectedIndex = 1;
 
-            for (int pass = 0; pass < 4; pass++)
-            {
-                restarted.Measure(new Size(1920, 900));
-                restarted.Arrange(new Rect(0, 0, 1920, 900));
-                BooruComponentDispatcher.DrainJobs();
-            }
+            Settle(window, 1920, 900);
 
             Assert.True(restarted.IsLayoutLocked);
             Assert.Equal(MediaTagListSide.Left, restarted.PageLayout.TagListSide);
@@ -1392,7 +1381,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(MediaPageLayout.Reset, restarted.PageLayout);
             Assert.Equal(MediaSidebarPlacement.Auto, restarted.PanelPlacement);
             Assert.Equal(340, restarted.PanelDockHeight);
-        }, () => BooruReviewTestPlatform.Enter());
+        }, showWindow: true);
     }
 
     // ---- 4. Archive/Reader matrix (640/950/1280/1920 × 480/900), live video umdocking, Esc/✕, persistence ----
