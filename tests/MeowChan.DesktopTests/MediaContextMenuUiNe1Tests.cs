@@ -63,8 +63,14 @@ public sealed class MediaContextMenuUiNe1Tests
         }
     }
 
-    [Fact]
-    public void MediaContextMenuKeepsCopyTogetherAndFitsTheHeightBudgetInLightAndDark() =>
+    [Theory]
+    [InlineData(700d, false)]
+    [InlineData(700d, true)]
+    [InlineData(800d, false)]
+    [InlineData(800d, true)]
+    [InlineData(920d, false)]
+    [InlineData(920d, true)]
+    public void MediaContextMenuKeepsCopyTogetherAndFitsTheHeightBudget(double windowHeight, bool dark) =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
         {
             ThemeVariant? originalTheme = Application.Current!.RequestedThemeVariant;
@@ -72,110 +78,104 @@ public sealed class MediaContextMenuUiNe1Tests
             List<string>? macFindings = OperatingSystem.IsMacOS() ? [] : null;
             try
             {
-                foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+                ThemeVariant theme = dark ? ThemeVariant.Dark : ThemeVariant.Light;
+                Application.Current.RequestedThemeVariant = theme;
+                await BooruTestSupport.WaitAsync(() => window.ActualThemeVariant == theme, "theme switch to " + theme);
+                await ResizeHeightAsync(window, windowHeight);
+
+                foreach (string language in new[] { "de", "ru", "en" })
                 {
-                    Application.Current.RequestedThemeVariant = theme;
-                    await BooruTestSupport.WaitAsync(() => window.ActualThemeVariant == theme, "theme switch to " + theme);
+                    Texts.SetLanguage(language);
+                    Assert.Equal(language, Texts.Language);
+                    ContextGestures.Settle(window);
 
-                    foreach (double windowHeight in new[] { 700d, 800d, 920d })
+                    ListBoxItem tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
+                    ContextGestures.MenuKey(tile);
+                    ContextMenu menu = Assert.IsType<ContextMenu>(page.MediaMenu);
+                    MenuItem? submenu = null;
+                    try
                     {
-                        await ResizeHeightAsync(window, windowHeight);
+                        await BooruTestSupport.WaitAsync(() =>
+                            menu.IsOpen && menu.Bounds.Width > 0 && menu.Bounds.Height > 0
+                            && menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible).All(item =>
+                                item.GetVisualDescendants().OfType<ContentPresenter>()
+                                    .FirstOrDefault(part => part.Name == "PART_HeaderPresenter")?.Child is TextBlock { Bounds.Width: > 0 }),
+                            $"media context menu layout in {language}/{theme} at {windowHeight}");
+                        MenuLayout.Settle(menu);
+                        ContextGestures.Settle(window);
 
-                        foreach (string language in new[] { "de", "ru", "en" })
+                        double expectedCap = WorkspaceMetrics.MenuFlyoutMaxHeight(window.ClientSize.Height);
+                        Assert.Equal(expectedCap, menu.MaxHeight);
+                        Assert.True(menu.Bounds.Height <= expectedCap + 1,
+                            $"{language}/{theme} at {windowHeight}px: menu height {menu.Bounds.Height:0.#} exceeds the window margin limit ({expectedCap:0.#}).");
+
+                        MenuItem[] topItems = menu.Items.OfType<MenuItem>().ToArray();
+                        foreach (string movedId in BulkItemIds)
+                            Assert.DoesNotContain(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, movedId));
+
+                        const string groupId = "media.menu.group.copy";
+                        submenu = Assert.Single(topItems, item => Equals(item.Tag, groupId));
+                        string expectedHeader = Texts.T(groupId);
+                        Assert.Equal(expectedHeader, submenu.Header);
+                        Assert.Equal(groupId, AutomationProperties.GetAutomationId(submenu));
+                        Assert.Equal(expectedHeader, AutomationProperties.GetName(submenu));
+                        Assert.NotNull(submenu.Icon);
+                        Assert.True(MenuLayout.GetIsSubmenuManaged(submenu));
+
+                        Assert.Contains(submenu.Items.OfType<Separator>(), _ => true);
+                        MenuItem[] childItems = submenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
+                        Assert.True(childItems.Count(MediaMenuLayout.IsCommand) >= 3);
+                        foreach (string expectedChild in new[] { "media.copy-file", "media.copy-path", "media.copy-file-name" })
+                            Assert.Single(childItems, item => Equals(item.Tag, expectedChild));
+
+                        Assert.True(submenu.Focus(NavigationMethod.Directional));
+                        submenu.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
+                        ContextGestures.Settle(window);
+                        await BooruTestSupport.WaitAsync(() =>
+                            submenu.IsSubMenuOpen
+                            && childItems.All(child =>
+                                child.GetVisualDescendants().OfType<ContentPresenter>()
+                                    .FirstOrDefault(part => part.Name == "PART_HeaderPresenter")?.Child is TextBlock { Bounds.Width: > 0 }),
+                            $"copy submenu layout in {language}/{theme} at {windowHeight}");
+                        ContextGestures.Settle(window);
+
+                        string scenario = $"Submenu {language}/{theme} at {windowHeight} DIP";
+                        foreach (MenuItem child in childItems)
                         {
-                            Texts.SetLanguage(language);
-                            Assert.Equal(language, Texts.Language);
-                            ContextGestures.Settle(window);
-
-                            ListBoxItem tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
-                            ContextGestures.MenuKey(tile);
-                            ContextMenu menu = Assert.IsType<ContextMenu>(page.MediaMenu);
-                            MenuItem? submenu = null;
-                            try
+                            ContentPresenter header = Assert.Single(child.GetVisualDescendants().OfType<ContentPresenter>(),
+                                part => part.Name == "PART_HeaderPresenter");
+                            TextBlock label = Assert.IsAssignableFrom<TextBlock>(header.Child);
+                            string text = Assert.IsType<string>(label.Text);
+                            double required = MenuLayout.TextWidth(label, text);
+                            if (macFindings != null)
                             {
-                                await BooruTestSupport.WaitAsync(() =>
-                                    menu.IsOpen && menu.Bounds.Width > 0 && menu.Bounds.Height > 0
-                                    && menu.Items.OfType<MenuItem>().Where(item => item.IsEffectivelyVisible).All(item =>
-                                        item.GetVisualDescendants().OfType<ContentPresenter>()
-                                            .FirstOrDefault(part => part.Name == "PART_HeaderPresenter")?.Child is TextBlock { Bounds.Width: > 0 }),
-                                    $"media context menu layout in {language}/{theme} at {windowHeight}");
-                                MenuLayout.Settle(menu);
-                                ContextGestures.Settle(window);
-
-                                double expectedCap = WorkspaceMetrics.MenuFlyoutMaxHeight(window.ClientSize.Height);
-                                Assert.Equal(expectedCap, menu.MaxHeight);
-                                Assert.True(menu.Bounds.Height <= expectedCap + 1,
-                                    $"{language}/{theme} at {windowHeight}px: menu height {menu.Bounds.Height:0.#} exceeds the window margin limit ({expectedCap:0.#}).");
-
-                                MenuItem[] topItems = menu.Items.OfType<MenuItem>().ToArray();
-                                foreach (string movedId in BulkItemIds)
-                                    Assert.DoesNotContain(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, movedId));
-
-                                const string groupId = "media.menu.group.copy";
-                                submenu = Assert.Single(topItems, item => Equals(item.Tag, groupId));
-                                string expectedHeader = Texts.T(groupId);
-                                Assert.Equal(expectedHeader, submenu.Header);
-                                Assert.Equal(groupId, AutomationProperties.GetAutomationId(submenu));
-                                Assert.Equal(expectedHeader, AutomationProperties.GetName(submenu));
-                                Assert.NotNull(submenu.Icon);
-                                Assert.True(MenuLayout.GetIsSubmenuManaged(submenu));
-
-                                Assert.Contains(submenu.Items.OfType<Separator>(), _ => true);
-                                MenuItem[] childItems = submenu.Items.OfType<MenuItem>().Where(item => item.IsVisible).ToArray();
-                                Assert.True(childItems.Count(MediaMenuLayout.IsCommand) >= 3);
-                                foreach (string expectedChild in new[] { "media.copy-file", "media.copy-path", "media.copy-file-name" })
-                                    Assert.Single(childItems, item => Equals(item.Tag, expectedChild));
-
-                                Assert.True(submenu.Focus(NavigationMethod.Directional));
-                                submenu.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
-                                ContextGestures.Settle(window);
-                                await BooruTestSupport.WaitAsync(() =>
-                                    submenu.IsSubMenuOpen
-                                    && childItems.All(child =>
-                                        child.GetVisualDescendants().OfType<ContentPresenter>()
-                                            .FirstOrDefault(part => part.Name == "PART_HeaderPresenter")?.Child is TextBlock { Bounds.Width: > 0 }),
-                                    $"copy submenu layout in {language}/{theme} at {windowHeight}");
-                                ContextGestures.Settle(window);
-
-                                string scenario = $"Submenu {language}/{theme} at {windowHeight} DIP";
-                                foreach (MenuItem child in childItems)
-                                {
-                                    ContentPresenter header = Assert.Single(child.GetVisualDescendants().OfType<ContentPresenter>(),
-                                        part => part.Name == "PART_HeaderPresenter");
-                                    TextBlock label = Assert.IsAssignableFrom<TextBlock>(header.Child);
-                                    string text = Assert.IsType<string>(label.Text);
-                                    double required = MenuLayout.TextWidth(label, text);
-                                    if (macFindings != null)
-                                    {
-                                        CheckArrangedSubmenuLabel(child, header, label, text, required, scenario, macFindings);
-                                        continue;
-                                    }
-                                    Assert.True(required <= label.Bounds.Width + 1,
-                                        $"Submenu {language}/{theme} at {windowHeight}px {child.Tag} (\"{text}\") needs {required:0.#} dip, " +
-                                        $"has {label.Bounds.Width:0.#} dip. Row: {child.Bounds.Width:0.#} dip, font: {label.FontFamily} {label.FontSize:0.#} dip.");
-                                    Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed,
-                                        $"Submenu {language}/{theme} at {windowHeight}px {child.Tag} (\"{text}\") collapsed with ellipsis.");
-                                }
-
-                                if (macFindings != null)
-                                {
-                                    MenuItem[] enabled = childItems.Where(item => item.IsEffectivelyEnabled).ToArray();
-                                    if (enabled.Length == 0) macFindings.Add($"{scenario}: no enabled actions.");
-                                    foreach (MenuItem child in enabled)
-                                    {
-                                        TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(child));
-                                        Exception? failure = Record.Exception(() => { ContextGestures.MenuItemPointer(child, root); });
-                                        if (failure != null) macFindings.Add($"{scenario} {child.Tag}: {failure.Message}");
-                                    }
-                                }
+                                CheckArrangedSubmenuLabel(child, header, label, text, required, scenario, macFindings);
+                                continue;
                             }
-                            finally
+                            Assert.True(required <= label.Bounds.Width + 1,
+                                $"Submenu {language}/{theme} at {windowHeight}px {child.Tag} (\"{text}\") needs {required:0.#} dip, " +
+                                $"has {label.Bounds.Width:0.#} dip. Row: {child.Bounds.Width:0.#} dip, font: {label.FontFamily} {label.FontSize:0.#} dip.");
+                            Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed,
+                                $"Submenu {language}/{theme} at {windowHeight}px {child.Tag} (\"{text}\") collapsed with ellipsis.");
+                        }
+
+                        if (macFindings != null)
+                        {
+                            MenuItem[] enabled = childItems.Where(item => item.IsEffectivelyEnabled).ToArray();
+                            if (enabled.Length == 0) macFindings.Add($"{scenario}: no enabled actions.");
+                            foreach (MenuItem child in enabled)
                             {
-                                if (submenu != null) submenu.IsSubMenuOpen = false;
-                                menu.Close();
-                                ContextGestures.Settle(window);
+                                TopLevel root = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(child));
+                                Exception? failure = Record.Exception(() => { ContextGestures.MenuItemPointer(child, root); });
+                                if (failure != null) macFindings.Add($"{scenario} {child.Tag}: {failure.Message}");
                             }
                         }
+                    }
+                    finally
+                    {
+                        if (submenu != null) submenu.IsSubMenuOpen = false;
+                        menu.Close();
+                        ContextGestures.Settle(window);
                     }
                 }
                 if (macFindings is { Count: > 0 }) Assert.Fail(string.Join(Environment.NewLine, macFindings));
