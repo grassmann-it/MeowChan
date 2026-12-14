@@ -90,10 +90,14 @@ internal static class SimilarPhotoFormatting
         return Texts.Count("phash.match.distance", clamped, clamped, SimilarityPercent(clamped));
     }
 
-    internal static string IndexStatusText(PhotoHashSearchStatus status, int indexedCount, int eligibleCount) => status switch
+    internal static string IndexStatusText(PhotoHashSearchStatus status, int indexedCount, int eligibleCount, int skippedCount = 0) => status switch
     {
-        PhotoHashSearchStatus.Ready => Texts.T("phash.status.ready", indexedCount, eligibleCount),
-        PhotoHashSearchStatus.Indexing => Texts.T("phash.status.indexing", indexedCount, eligibleCount),
+        PhotoHashSearchStatus.Ready => skippedCount > 0
+            ? Texts.T("phash.status.readyWithSkipped", indexedCount, eligibleCount, skippedCount)
+            : Texts.T("phash.status.ready", indexedCount, eligibleCount),
+        PhotoHashSearchStatus.Indexing => skippedCount > 0
+            ? Texts.T("phash.status.indexingWithSkipped", indexedCount, eligibleCount, skippedCount)
+            : Texts.T("phash.status.indexing", indexedCount, eligibleCount),
         PhotoHashSearchStatus.Disabled => Texts.T("phash.status.disabled"),
         PhotoHashSearchStatus.SourceUnavailable => Texts.T("phash.status.sourceUnavailable"),
         PhotoHashSearchStatus.NoPoster => Texts.T("phash.status.noPoster"),
@@ -1349,7 +1353,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 break;
 
             case SimilarPhotosViewState.Ready when _lastResult is { } ready:
-                _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Ready, ready.IndexedCount, ready.EligibleCount);
+                _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Ready, ready.IndexedCount, ready.EligibleCount, ready.SkippedCount);
                 // Keep empty-state text in the centered empty panel only; the polite summary live region stays empty when no matches exist.
                 _summary.Text = _items.Length > 0
                     ? SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, _items.Length)
@@ -1361,15 +1365,15 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
                 break;
 
             case SimilarPhotosViewState.Indexing when _lastResult is { } indexing:
-                _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, indexing.IndexedCount, indexing.EligibleCount);
+                _indexStatus.Text = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, indexing.IndexedCount, indexing.EligibleCount, indexing.SkippedCount);
                 _summary.Text = _items.Length > 0
                     ? SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, _items.Length)
                     : string.Empty;
                 _summary.IsVisible = !string.IsNullOrEmpty(_summary.Text);
                 int total = indexing.EligibleCount + (indexing.VideoPosters?.WithPoster ?? 0);
-                int indexed = indexing.IndexedCount + (indexing.VideoPosters?.Indexed ?? 0);
+                int processed = indexing.IndexedCount + indexing.SkippedCount + (indexing.VideoPosters?.Indexed ?? 0);
                 _indexProgress.Maximum = Math.Max(1, total);
-                _indexProgress.Value = Math.Clamp(indexed, 0, Math.Max(1, total));
+                _indexProgress.Value = Math.Clamp(processed, 0, Math.Max(1, total));
                 _indexProgress.IsVisible = total > 0;
                 SetEmptyText(Texts.T("phash.results.indexingEmpty"));
                 _emptyPanel.IsVisible = _items.Length == 0;

@@ -320,6 +320,7 @@ internal sealed class MediaStageLayout : Panel
             if (deferHiddenChrome) sections.IsVisible = false;
             AttachChrome(sections);
             sections.PresentationChanged += ReplanSideGeometry;
+            sections.BodyMeasureChanged += ReplanSideGeometry;
             if (sections.CompactTabs)
             {
                 _bar.CompactDock = true;
@@ -664,21 +665,40 @@ internal sealed class MediaStageLayout : Panel
         SyncSectionsSlotMode();
         _compactTabsHeight = sections.IsVisible ? sections.TabStripHeight : 0;
         _compactDrawerHeight = 0;
-        if (sections.IsVisible && !Loading)
+        double budget = 0;
+        double automatic = 0;
+        sections.BeginCompactLayoutMeasure();
+        try
         {
-            double free = Math.Max(0, size.Height - _bar.BandHeight - _compactTabsHeight);
-            double minimum = ReadMinimumStage?.Invoke() ?? MediaTagDockPreferences.MinimumStageDefault;
-            double budget = _overlay ? Math.Min(free, Math.Floor(size.Height * 0.45)) : Math.Max(0, free - minimum);
-            double automatic = 0;
-            if (!_overlay && PictureAspect?.Invoke() is double aspect && aspect >= 1)
-                automatic = Math.Min(budget, Math.Max(0, free - Math.Ceiling(size.Width / aspect)));
-            _compactDrawerHeight = sections.MeasureDrawer(size.Width, budget, automatic);
+            if (sections.IsVisible && !Loading)
+            {
+                double free = Math.Max(0, size.Height - _bar.BandHeight - _compactTabsHeight);
+                double minimum = ReadMinimumStage?.Invoke() ?? MediaTagDockPreferences.MinimumStageDefault;
+                budget = _overlay ? Math.Min(free, Math.Floor(size.Height * 0.45)) : Math.Max(0, free - minimum);
+                if (!_overlay && PictureAspect?.Invoke() is double aspect && aspect >= 1)
+                    automatic = Math.Min(budget, Math.Max(0, free - Math.Ceiling(size.Width / aspect)));
+                _compactDrawerHeight = sections.MeasureDrawer(size.Width, budget, automatic);
+            }
+            var bounds = CompactBounds(size);
+            _picture.Measure(bounds.Picture.Size);
+            _overlayBackground.Measure(bounds.Footer.Size);
+            _bar.Measure(bounds.Bar.Size);
+            sections.Measure(bounds.Sections.Size);
+            if (sections.IsVisible && !Loading && sections.HasOpenDrawer)
+            {
+                double settled = sections.MeasureDrawer(size.Width, budget, automatic);
+                if (Math.Abs(settled - _compactDrawerHeight) > 0.5)
+                {
+                    _compactDrawerHeight = settled;
+                    bounds = CompactBounds(size);
+                    _picture.Measure(bounds.Picture.Size);
+                    _overlayBackground.Measure(bounds.Footer.Size);
+                    _bar.Measure(bounds.Bar.Size);
+                    sections.Measure(bounds.Sections.Size);
+                }
+            }
         }
-        var bounds = CompactBounds(size);
-        _picture.Measure(bounds.Picture.Size);
-        _overlayBackground.Measure(bounds.Footer.Size);
-        _bar.Measure(bounds.Bar.Size);
-        sections.Measure(bounds.Sections.Size);
+        finally { sections.EndCompactLayoutMeasure(); }
         return size;
     }
 

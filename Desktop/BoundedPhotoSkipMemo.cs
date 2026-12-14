@@ -41,7 +41,9 @@ internal sealed class BoundedPhotoSkipMemo
         lock (_gate) return _entries.ContainsKey(key);
     }
 
-    internal void Add(PhotoHashKey key)
+    internal void Add(PhotoHashKey key) => _ = TryAdd(key);
+
+    internal bool TryAdd(PhotoHashKey key)
     {
         lock (_gate)
         {
@@ -49,11 +51,22 @@ internal sealed class BoundedPhotoSkipMemo
             {
                 _order.Remove(existing);
                 _order.AddLast(existing);
-                return;
+                return false;
             }
             LinkedListNode<PhotoHashKey> node = _order.AddLast(key);
             _entries.Add(key, node);
             TrimLocked();
+            return true;
+        }
+    }
+
+    internal bool Remove(PhotoHashKey key)
+    {
+        lock (_gate)
+        {
+            if (!_entries.Remove(key, out LinkedListNode<PhotoHashKey>? existing)) return false;
+            _order.Remove(existing);
+            return true;
         }
     }
 

@@ -14,7 +14,8 @@ namespace MeowChan.Gallery;
 /// (see <see cref="RegularProfileFile.TryGetIdentity(string)"/>): equal identity later means equal bytes, so the view and its
 /// generation can be reused without reading and hashing the file again. Null identity: never reused by identity.
 /// </summary>
-internal sealed record MediaManifestRead(MediaAssetSnapshot Snapshot, RegularProfileFileIdentity? Identity);
+internal sealed record MediaManifestRead(MediaAssetSnapshot Snapshot, RegularProfileFileIdentity? Identity,
+    RegularProfileFileIdentity? FileIdentity = null);
 
 /// <summary>
 /// How many manifest views the media page keeps, and roughly how much memory they may hold
@@ -166,12 +167,28 @@ internal sealed class MediaManifestCache
         try
         {
             directory = Path.GetFullPath(directory);
-            if (!MayReuseDirectory(directory) || VirtualMediaManifests.OwnsDirectory(directory)) return null;
-            string current = Path.Combine(directory, MediaStore.ManifestFileName);
-            return RegularProfileFile.TryGetIdentity(current) ?? (IsMissing(current)
-                ? RegularProfileFile.TryGetIdentity(Path.Combine(directory, MediaStore.LegacyManifestFileName)) : null);
+            if (!MayReuseDirectory(directory)) return null;
+            return ProbeFileIdentityFull(directory);
         }
         catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { return null; }
+    }
+
+    internal RegularProfileFileIdentity? ProbeFileIdentity(string directory)
+    {
+        if (!_identity || string.IsNullOrWhiteSpace(directory)) return null;
+        try
+        {
+            return ProbeFileIdentityFull(Path.GetFullPath(directory));
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or NotSupportedException or UnauthorizedAccessException) { return null; }
+    }
+
+    private static RegularProfileFileIdentity? ProbeFileIdentityFull(string fullDirectory)
+    {
+        if (VirtualMediaManifests.OwnsDirectory(fullDirectory)) return null;
+        string current = Path.Combine(fullDirectory, MediaStore.ManifestFileName);
+        return RegularProfileFile.TryGetIdentity(current) ?? (IsMissing(current)
+            ? RegularProfileFile.TryGetIdentity(Path.Combine(fullDirectory, MediaStore.LegacyManifestFileName)) : null);
     }
 
     internal bool AreManifestsMissing(string directory)
@@ -336,13 +353,16 @@ internal sealed class MediaManifestCache
     internal async Task<MediaManifestRead> ReadFreshAsync(string directory, CancellationToken cancellationToken)
     {
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding); // the stat and the read stay off the UI thread
-        RegularProfileFileIdentity? before = Probe(directory);
+        RegularProfileFileIdentity? beforeFile = ProbeFileIdentity(directory);
+        bool mayReuse = beforeFile != null && MayReuseDirectory(directory);
         MediaAssetSnapshot snapshot = await (_realReader && IntegrityReadMeter.ReadLimit != null
             ? MediaAssetReader.OpenForBudgetedPreviewAsync(directory, cancellationToken)
             : _open(directory, cancellationToken)).ConfigureAwait(false);
         snapshot = snapshot.ForProfile(_profileDirectory, _reservations?.Value.PathsIn(snapshot.OriginalDirectory));
-        RegularProfileFileIdentity? identity = before is { } stable && snapshot is { Status: MediaManifestStatus.Available, Generation: not null }
-            && Probe(directory) == stable ? stable : null;
-        return new(snapshot, identity);
+        RegularProfileFileIdentity? fileIdentity = beforeFile is { } stableFile
+            && snapshot is { Status: MediaManifestStatus.Available, Generation: not null }
+            && ProbeFileIdentity(directory) == stableFile ? stableFile : null;
+        RegularProfileFileIdentity? identity = mayReuse && !snapshot.HasReservedAssets ? fileIdentity : null;
+        return new(snapshot, identity, fileIdentity);
     }
 }

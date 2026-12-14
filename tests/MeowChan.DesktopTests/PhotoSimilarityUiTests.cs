@@ -215,10 +215,20 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             Texts.SetLanguage(language.Code);
             string readyStatus = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Ready, 120, 120);
             string indexingStatus = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, 45, 120);
+            string readySkipped = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Ready, 88, 120, 32);
+            string indexingSkipped = SimilarPhotoFormatting.IndexStatusText(PhotoHashSearchStatus.Indexing, 45, 120, 12);
             Assert.Contains("120", readyStatus, StringComparison.Ordinal);
             Assert.Contains("45", indexingStatus, StringComparison.Ordinal);
             Assert.Contains("120", indexingStatus, StringComparison.Ordinal);
             Assert.NotEqual(readyStatus, indexingStatus);
+            Assert.Contains("88", readySkipped, StringComparison.Ordinal);
+            Assert.Contains("120", readySkipped, StringComparison.Ordinal);
+            Assert.Contains("32", readySkipped, StringComparison.Ordinal);
+            Assert.Contains("45", indexingSkipped, StringComparison.Ordinal);
+            Assert.Contains("120", indexingSkipped, StringComparison.Ordinal);
+            Assert.Contains("12", indexingSkipped, StringComparison.Ordinal);
+            Assert.NotEqual(readyStatus, readySkipped);
+            Assert.NotEqual(indexingStatus, indexingSkipped);
 
             string emptyReady = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Ready, 0);
             string emptyIndexing = SimilarPhotoFormatting.ResultSummaryText(PhotoHashSearchStatus.Indexing, 0);
@@ -392,6 +402,59 @@ public sealed class PhotoSimilarityUiTests : IDisposable
                 Assert.Equal(Texts.T("phash.status.ready", 100, 100), indexStatus.Text);
                 Assert.Equal(Texts.T("phash.results.empty"), emptyMessage.Text);
                 Assert.NotEqual(Texts.T("phash.results.indexingEmpty"), emptyMessage.Text);
+            }
+            finally
+            {
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        });
+
+    [Fact]
+    public void SkippedPhotosAppearInIndexStatusAndProgressAcrossStates() =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Texts.SetLanguage("en");
+            int phase = 0;
+            SimilarPhotosServices services = new(
+                SearchAsync: _ => Task.FromResult(phase == 0
+                    ? new PhotoHashSearchResult(PhotoHashSearchStatus.Indexing, 1, [], IndexedCount: 500, EligibleCount: 993, SkippedCount: 12)
+                    : new PhotoHashSearchResult(PhotoHashSearchStatus.Ready, 1, [], IndexedCount: 961, EligibleCount: 993, SkippedCount: 32)),
+                ReadContentGeneration: () => 1,
+                SubscribeContentChanged: null,
+                AllowsEntry: null,
+                PreviewTreatment: null,
+                DecodeThumbnailAsync: null,
+                ReleaseThumbnail: null,
+                OpenEntryAsync: (_, _, _) => Task.CompletedTask,
+                ShowInThreadAsync: (_, _, _) => Task.CompletedTask,
+                OpenSettings: () => { },
+                SourceName: "Henry.jpg");
+
+            using SimilarPhotosWindow window = new(services);
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                await window.ActiveSearchTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+
+                TextBlock indexStatus = ByName<TextBlock>(window, "SimilarPhotosIndexStatus");
+                ProgressBar progress = ByName<ProgressBar>(window, "SimilarPhotosIndexProgress");
+                Assert.Equal(SimilarPhotosViewState.Indexing, window.ViewState);
+                Assert.Equal(Texts.T("phash.status.indexingWithSkipped", 500, 993, 12), indexStatus.Text);
+                Assert.True(progress.IsVisible);
+                Assert.Equal(512d, progress.Value);
+                Assert.Equal(993d, progress.Maximum);
+
+                phase = 1;
+                await window.StartSearch().WaitAsync(BooruComponentDispatcher.Cancellation);
+                Dispatcher.UIThread.RunJobs();
+
+                Assert.Equal(SimilarPhotosViewState.Ready, window.ViewState);
+                Assert.Equal(Texts.T("phash.status.readyWithSkipped", 961, 993, 32), indexStatus.Text);
+                Assert.False(progress.IsVisible);
             }
             finally
             {

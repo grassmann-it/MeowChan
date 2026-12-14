@@ -120,6 +120,7 @@ internal sealed partial class ReaderMediaSidebar
         _horizontalMediaTagEdit = true;
         _inlineFocusRequested = true;
         _tagDockReturnFocus = origin ?? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
+        if (_tagSectionAction != null) _tagSectionAction.IsVisible = false;
         _buildHorizontalMediaTagEditor ??= () => _horizontalMediaTagHost;
         if (UsesCompactStage) _sections!.Select(section, true);
         MoveTagDockContents();

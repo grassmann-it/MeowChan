@@ -337,8 +337,8 @@ internal static class MediaLibraryIndexBuilder
                     progress?.Report(new(done, threads.Count, reused));
                     continue;
                 }
-                var (state, threadManifests) = await ReadThreadManifestsAsync(summary, directories, manifests, Warn, cancellationToken)
-                    .ConfigureAwait(false);
+                var (state, threadManifests) = await ReadThreadManifestsAsync(summary, directories, manifests, Warn, cancellationToken,
+                    preserveReservedGeneration: emitManifest != null).ConfigureAwait(false);
                 if (state.Complete && prior != null && SameState(prior, state))
                 {
                     entries.AddRange(priorEntries[summary.Id]);
@@ -497,7 +497,7 @@ internal static class MediaLibraryIndexBuilder
 
     internal static async Task<(MediaLibraryThreadState State, IReadOnlyList<MediaAssetSnapshot> Manifests)> ReadThreadManifestsAsync(
         ArchiveThreadSummary summary, IReadOnlyList<string> directories, MediaManifestCache manifests,
-        Action<string> warn, CancellationToken token)
+        Action<string> warn, CancellationToken token, bool preserveReservedGeneration = false)
     {
         List<MediaAssetSnapshot> snapshots = new(directories.Count);
         List<MediaLibraryManifestState> states = new(directories.Count);
@@ -510,10 +510,10 @@ internal static class MediaLibraryIndexBuilder
                 MediaManifestRead read = await manifests.ReadAsync(directory, token).ConfigureAwait(false);
                 MediaAssetSnapshot manifest = read.Snapshot;
                 snapshots.Add(manifest);
-                string? generation = manifest.HasReservedAssets ? null : manifest.Generation;
+                string? generation = !preserveReservedGeneration && manifest.HasReservedAssets ? null : manifest.Generation;
                 if (manifest.Status == MediaManifestStatus.Missing && manifests.AreManifestsMissing(directory))
                     generation = MissingManifest;
-                states.Add(new(directory, generation) { Identity = read.Identity });
+                states.Add(new(directory, generation) { Identity = preserveReservedGeneration ? read.FileIdentity : read.Identity });
                 if (manifest.Status == MediaManifestStatus.Corrupt)
                 {
                     complete = false;

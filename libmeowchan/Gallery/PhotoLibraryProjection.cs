@@ -21,7 +21,7 @@ internal sealed class PhotoLibraryProjection : IDisposable
     private readonly SqliteConnection _db;
     private readonly long _photoFileBytes;
     private SqliteTransaction? _write;
-    private SqliteCommand? _entry, _manifest;
+    private SqliteCommand? _entry, _manifest, _oversized;
     private int _owners = 1;
     private bool _disposed;
 
@@ -46,6 +46,7 @@ internal sealed class PhotoLibraryProjection : IDisposable
                 CREATE INDEX content ON occurrence(kind, sha, length);
                 CREATE INDEX byte_occurrence ON occurrence(sha, length, directory);
                 CREATE TABLE poster (path TEXT PRIMARY KEY, identity BLOB NOT NULL, sha TEXT NOT NULL) WITHOUT ROWID;
+                CREATE TABLE oversized_photo (sha TEXT NOT NULL, length INTEGER NOT NULL, PRIMARY KEY (sha, length)) WITHOUT ROWID;
                 """);
             schema.ExecuteNonQuery();
             _write = _db.BeginTransaction();
@@ -59,6 +60,8 @@ internal sealed class PhotoLibraryProjection : IDisposable
                 ON CONFLICT(directory) DO UPDATE SET generation=NULL,identity=NULL
                 WHERE manifest.generation IS NOT excluded.generation OR manifest.identity IS NOT excluded.identity
                 """, ("$directory", ""), ("$generation", DBNull.Value), ("$identity", DBNull.Value));
+            _oversized = Command("INSERT OR IGNORE INTO oversized_photo(sha,length) VALUES($sha,$length)",
+                ("$sha", ""), ("$length", 0L));
         }
         catch
         {
@@ -70,8 +73,16 @@ internal sealed class PhotoLibraryProjection : IDisposable
     internal void Add(MediaLibraryEntry entry)
     {
         bool photo = entry.Kind == SavedMediaKind.Image;
-        if (PhotoHashKey.Of(entry, photo ? _photoFileBytes : long.MaxValue, photo ? SavedMediaKind.Image : SavedMediaKind.Video) is not { } key)
+        if (PhotoHashKey.Of(entry, long.MaxValue, photo ? SavedMediaKind.Image : SavedMediaKind.Video) is not { } key)
             return;
+        if (photo && key.Length > _photoFileBytes)
+        {
+            var oversized = _oversized ?? throw new InvalidOperationException();
+            oversized.Parameters["$sha"].Value = key.Sha256;
+            oversized.Parameters["$length"].Value = key.Length;
+            oversized.ExecuteNonQuery();
+            return;
+        }
         var command = _entry ?? throw new InvalidOperationException();
         command.Parameters["$kind"].Value = (int)entry.Kind;
         command.Parameters["$sha"].Value = key.Sha256;
@@ -126,6 +137,8 @@ internal sealed class PhotoLibraryProjection : IDisposable
         _entry = null;
         _manifest?.Dispose();
         _manifest = null;
+        _oversized?.Dispose();
+        _oversized = null;
         _write!.Commit();
         _write.Dispose();
         _write = null;
@@ -171,6 +184,7 @@ internal sealed class PhotoLibraryProjection : IDisposable
     {
         _entry?.Dispose();
         _manifest?.Dispose();
+        _oversized?.Dispose();
         _write?.Dispose();
         _db.Dispose();
     }
@@ -259,6 +273,29 @@ internal sealed class PhotoLibraryProjection : IDisposable
                 page.Add((new(rows.GetString(0), rows.GetInt64(1)), rows.GetInt32(2)));
             }
             return page;
+        }
+    }
+
+    internal int CountSkippedPhotos(long exclude, CancellationToken token)
+    {
+        lock (_gate)
+        {
+            token.ThrowIfCancellationRequested();
+            using var query = Command("""
+                SELECT (SELECT count(*) FROM oversized_photo)
+                    + (SELECT count(*) FROM (
+                        SELECT o.sha, o.length
+                        FROM occurrence o LEFT JOIN manifest m USING(directory)
+                        WHERE o.kind=$photo AND o.id<>$exclude AND coalesce(o.folder_generation,m.generation) IS NULL
+                          AND NOT EXISTS (
+                              SELECT 1 FROM occurrence a LEFT JOIN manifest ma USING(directory)
+                              WHERE a.kind=$photo AND a.sha=o.sha AND a.length=o.length
+                                AND a.id<>$exclude AND coalesce(a.folder_generation,ma.generation) IS NOT NULL
+                          )
+                        GROUP BY o.sha, o.length
+                    ))
+                """, ("$photo", (int)SavedMediaKind.Image), ("$exclude", exclude));
+            return Convert.ToInt32(query.ExecuteScalar());
         }
     }
 
