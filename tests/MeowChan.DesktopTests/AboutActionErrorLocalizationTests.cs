@@ -380,7 +380,7 @@ public sealed class AboutActionErrorLocalizationTests : IDisposable
             Dispatcher.UIThread.RunJobs();
 
             Button copy = window.FindControl<Button>("CopyVersionButton")!;
-            string expectedVersion = InstallChannelDetector.Current.FormatVersion("1.2.0");
+            string expectedVersion = InstallChannelDetector.Current.FormatVersion("1.2.0", showUnspecifiedChannel: false);
             Assert.Same(clipboard, window.Clipboard);
             Assert.Equal("copy", IconButtons.KeyOf(copy));
             Assert.Equal(Texts.T("about.copyVersion"), copy.Content);

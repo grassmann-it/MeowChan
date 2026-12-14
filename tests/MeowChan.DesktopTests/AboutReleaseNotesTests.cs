@@ -122,7 +122,8 @@ public sealed class AboutReleaseNotesTests
         Assert.NotNull(bundled);
         Assert.Equal(["Highlights", "Added", "Improved", "Fixed", "Platforms"], bundled.Select(item => item.Heading));
         var entries = bundled.SelectMany(item => item.Entries).ToArray();
-        Assert.All(entries, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Title)));
+        Assert.All(bundled[0].Entries, entry => Assert.False(string.IsNullOrWhiteSpace(entry.Title)));
+        Assert.Contains(entries, entry => entry.IsListItem && entry.Title == null && entry.Summary.Count > 0);
         var spans = entries.SelectMany(entry => entry.Summary.Concat(entry.Details.SelectMany(detail => detail))).ToArray();
         string bundledText = SpanText(spans);
         Assert.DoesNotContain("**", bundledText, StringComparison.Ordinal);
@@ -130,8 +131,8 @@ public sealed class AboutReleaseNotesTests
         Assert.DoesNotContain("\n  ", bundledText, StringComparison.Ordinal);
         Assert.Contains(spans, span => span.Style == AboutReleaseNoteStyle.Bold);
         Assert.Contains(spans, span => span.Style == AboutReleaseNoteStyle.Code);
-        Assert.Contains(spans, span => span.Text == "source maturity tiers" && span.Link?.AbsoluteUri ==
-            "https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental");
+        Assert.Contains(spans, span => span.Text == "1.2.0 release notes" && span.Link?.AbsoluteUri ==
+            "https://github.com/grassmann-it/MeowChan/blob/v1.2.0/docs/releases/v1.2.0.md");
     }
 
     [Fact]
@@ -199,15 +200,21 @@ public sealed class AboutReleaseNotesTests
                         Border row = Assert.IsType<Border>(control);
                         Grid header = item.Details.Count == 0 ? Assert.IsType<Grid>(row.Child) : Assert.IsType<Grid>(Toggle(row).Content);
                         StackPanel text = Assert.IsType<StackPanel>(header.Children[^1]);
-                        Assert.Equal(item.Title, Assert.IsType<TextBlock>(text.Children[0]).Text);
-                        Assert.Equal(SpanText(item.Summary), RenderedNotesText(Assert.IsAssignableFrom<TextBlock>(text.Children[1])));
+                        if (item.Title is { } title)
+                            Assert.Equal(title, Assert.IsType<TextBlock>(text.Children[0]).Text);
+                        Assert.Equal((item.Title != null ? 1 : 0) + (item.Summary.Count > 0 ? 1 : 0), text.Children.Count);
+                        if (item.Summary.Count > 0)
+                        {
+                            string prefix = item.IsListItem && item.Title == null ? "• " : string.Empty;
+                            Assert.Equal(prefix + SpanText(item.Summary), RenderedNotesText(Assert.IsAssignableFrom<TextBlock>(text.Children[^1])));
+                        }
                         if (item.Details.Count == 0) continue;
 
                         DisclosureButton toggle = Toggle(row);
                         Border details = Details(row);
                         Assert.False(toggle.IsChecked);
                         Assert.False(details.IsVisible);
-                        Assert.Equal(item.Title, ControlAutomationPeer.CreatePeerForElement(toggle).GetName());
+                        Assert.Equal(item.Title ?? SpanText(item.Summary), ControlAutomationPeer.CreatePeerForElement(toggle).GetName());
                         toggle.IsChecked = true;
                         StackPanel paragraphs = Assert.IsType<StackPanel>(details.Child);
                         Assert.Equal(item.Details.Select(SpanText), paragraphs.Children.Cast<TextBlock>().Select(RenderedNotesText));
@@ -427,8 +434,8 @@ public sealed class AboutReleaseNotesTests
             Assert.True(highlights.Children[1].Bounds.X > highlights.Children[0].Bounds.X);
             Assert.Equal(highlights.Children[0].Bounds.Y, highlights.Children[1].Bounds.Y);
             Border wideEntry = Assert.IsType<Border>(Rows(sections.Children[1]).Children[0]);
-            Grid wideHeader = Assert.IsType<Grid>(Toggle(wideEntry).Content);
-            TextBlock wideText = Assert.IsType<TextBlock>(Assert.IsType<StackPanel>(wideHeader.Children[^1]).Children[1]);
+            Grid wideHeader = Assert.IsType<Grid>(wideEntry.Child);
+            TextBlock wideText = Assert.IsType<SelectableTextBlock>(Assert.Single(Assert.IsType<StackPanel>(wideHeader.Children[^1]).Children));
             Assert.InRange(wideText.Bounds.Width, 1, 520);
             BooruReviewTestPlatform.Resize(window, window.MinWidth);
             Assert.Equal(highlights.Children[0].Bounds.X, highlights.Children[1].Bounds.X);
