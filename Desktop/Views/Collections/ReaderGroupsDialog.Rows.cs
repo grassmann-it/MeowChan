@@ -228,9 +228,11 @@ public partial class ReaderGroupsDialog
 
     internal static Border MemberStatus(MemberRow row)
     {
+        TextBlock label = RowLabel(row, nameof(MemberRow.Status), "caption");
+        label.TextWrapping = TextWrapping.Wrap;
         Border pill = new()
         {
-            Child = RowLabel(row, nameof(MemberRow.Status), "caption"), Classes = { "status-pill" },
+            Child = label, Classes = { "status-pill" },
             VerticalAlignment = VerticalAlignment.Center,
             MaxWidth = 180
         };
