@@ -278,9 +278,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             downloads.Layout();
             ContextMenu context = Assert.IsType<ContextMenu>(tile.ContextMenu);
             Assert.True(context.IsOpen);
-            IReadOnlyList<MenuProbe.Entry> options = MenuProbe.Entries(context);
-            Assert.Equal(MediaMenuComposition.Compose(new(MediaMenuSurface.Inspector, null)).Items.Select(item => item.Id),
-                options.Where(entry => entry.Enabled).Select(entry => entry.Id));
+            MenuProbe.Entry[] options = MenuProbe.Entries(context).SelectMany(MenuCommands).ToArray();
+            AssertInspectorMenuCommands(options.Where(entry => entry.Enabled));
             MenuProbe.Entry tileGallery = Assert.Single(options, entry => entry.Id == "gallery.open");
             MenuProbe.Entry tileQueue = Assert.Single(options, entry => entry.Id == "media.queue.add");
             Assert.Equal(AutomationProperties.GetName(galleryButton), AutomationProperties.GetName(tileGallery.Item));
@@ -1029,7 +1028,20 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     }
 
     private static MenuItem StageMenuItem(ContextMenu menu, string id) =>
-        Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, id));
+        Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, id));
+
+    private static IEnumerable<MenuProbe.Entry> MenuCommands(MenuProbe.Entry entry) =>
+        entry.Children.Count == 0 ? [entry] : entry.Children.SelectMany(MenuCommands);
+
+    private static void AssertInspectorMenuCommands(IEnumerable<MenuProbe.Entry> commands)
+    {
+        var model = MediaMenuComposition.Compose(new(MediaMenuSurface.Inspector, null));
+        IReadOnlyList<Control> layout = MediaMenuLayout.Arrange(model.Items.Select(item => new MenuItem { Tag = item.Id }),
+            MediaMenuSurface.Inspector, MediaMenuVariant.Standard);
+        ContextMenu expected = new() { ItemsSource = layout };
+        Assert.Equal(MenuProbe.Entries(expected).SelectMany(MenuCommands).Select(entry => entry.Id),
+            commands.Select(entry => entry.Id));
+    }
 
     private static void ConfigureStageBar(Config config) => config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
 
@@ -1189,7 +1201,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(stage.Focus());
         Press(window, Key.Apps);
         ContextMenu context = Assert.IsType<ContextMenu>(stage.ContextMenu);
-        object?[] complete = context.Items.OfType<MenuItem>().Select(item => item.Tag).ToArray();
+        object?[] complete = MediaMenuBuilder.MenuItems(context).Select(item => item.Tag).ToArray();
         context.Close();
         downloads.Layout();
 
@@ -1199,7 +1211,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(overflow.IsOpen);
         Assert.Null(stage.ContextMenu);
         // r87: "…" opens the same menu as the right click on the picture, complete and in the same order (★ ♡ ⤢ included).
-        Assert.Equal(complete, overflow.Items.OfType<MenuItem>().Select(item => item.Tag));
+        Assert.Equal(complete, MediaMenuBuilder.MenuItems(overflow).Select(item => item.Tag));
         Assert.Contains((object)"favorites.toggle", complete);
         Assert.Contains((object)"gallery.open", complete);
         Assert.Contains((object)"gallery.show-in-thread", complete);
@@ -2118,15 +2130,20 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         async Task ActivateAsync(string command)
         {
             ContextMenu menu = await OpenMenuAsync();
-            var item = Assert.Single(MenuProbe.Entries(menu), item => item.Id == command);
+            IReadOnlyList<MenuProbe.Entry> entries = MenuProbe.Entries(menu);
+            var item = Assert.Single(entries.SelectMany(MenuCommands), item => item.Id == command);
             Assert.True(item.Enabled, $"{command}: {item.DisabledReason}");
-            item.Activate();
+            if (entries.SingleOrDefault(entry => entry.Children.Contains(item)) is { } parent)
+            {
+                parent.Item.IsSubMenuOpen = true;
+                ContextGestures.Settle(window);
+            }
+            ContextGestures.ClickMenuItem(item.Item, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(item.Item)));
         }
 
         var firstMenu = await OpenMenuAsync();
-        var rows = MenuProbe.Entries(firstMenu);
-        Assert.Equal(MediaMenuComposition.Compose(new(MediaMenuSurface.Inspector, null)).Items.Select(item => item.Id),
-            rows.Select(item => item.Id));
+        var rows = MenuProbe.Entries(firstMenu).SelectMany(MenuCommands).ToArray();
+        AssertInspectorMenuCommands(rows);
         Assert.All(rows, item => Assert.True(item.Enabled, $"{item.Id}: {item.DisabledReason}"));
         Assert.Single(rows, item => Equals(item.Item.Header, Texts.T("booru.media.copyPost")));
         var gestures = rows.Select(row => row.Item.InputGesture).OfType<KeyGesture>().ToArray();
@@ -2222,7 +2239,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 refreshes++;
             });
             menu.Open(media);
-            var copy = Assert.Single(MenuProbe.Entries(menu), item => item.Id == "media.copy-file");
+            var copy = Assert.Single(MenuProbe.Entries(menu).SelectMany(MenuCommands), item => item.Id == "media.copy-file");
             Assert.False(copy.Enabled);
             Assert.Contains(Texts.T("reader.sidebar.loading"), copy.DisabledReason!);
             Assert.True(ToolTip.GetShowOnDisabled(copy.Item));
@@ -2238,7 +2255,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             {
                 await UntilAsync(downloads, () => refreshes == 1, "the menu updated on the same popup");
                 Assert.True(menu.IsOpen);
-                Assert.True(Assert.Single(MenuProbe.Entries(menu), item => item.Id == "media.copy-file").Enabled);
+                Assert.True(Assert.Single(MenuProbe.Entries(menu).SelectMany(MenuCommands), item => item.Id == "media.copy-file").Enabled);
                 menu.Close();
             }
         }
