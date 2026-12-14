@@ -19,6 +19,7 @@ public sealed class BooruWatcherIntervalSettingsTests
         var editor = new SettingsEditor(config);
         try
         {
+            Assert.True(editor.RevealSetting(nameof(Config.BooruWatcherIntervalMinutes)));
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 item => AutomationProperties.GetAutomationId(item) == "BooruWatcherIntervalMinutesInput");
             Assert.Equal((360m, 60m, 10080m), (input.Value, input.Minimum, input.Maximum));
