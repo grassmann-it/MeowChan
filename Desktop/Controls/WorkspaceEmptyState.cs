@@ -144,6 +144,8 @@ internal sealed class WorkspaceEmptyState : StackPanel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (availableSize.Height <= 0) return default;
+
         SetDescriptionHidden(false);
         if (_compactContent is { } copy && Classes.Contains("workspace-empty-inline"))
         {
