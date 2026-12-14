@@ -382,6 +382,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     private string? _mediumKey;
     private int _mediumRevision;
     private bool? _imageVerified = true;
+    private bool _verifiedWithoutPicture;
     private GalleryEntry? _verifiedImage;
     private readonly Dictionary<IPointer, int> _decisionPresses = new();
     // R11: shared horizontal filmstrip of all files of the post (single tab stop, ← → move, virtualized thumbnail decode, video play badge).
@@ -873,6 +874,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         {
             InvalidateDecisionTarget();
             _mediumKey = mediumKey;
+            _verifiedWithoutPicture = false;
             InvalidateSectionTagTarget();
             _dockPosterAspect = null;
             _localPicturePublished = false;
@@ -1346,6 +1348,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         _imageVerified = verified;
         if (!CanUseMediaActions)
         {
+            _verifiedWithoutPicture = false;
             _editTags.IsEnabled = false;
             _localPicture?.Reset();
             InvalidateTagEditor();
@@ -1484,6 +1487,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal void ShowPicture(Bitmap bitmap, Action<Bitmap> release, bool playable, double maximumWidth, double maximumHeight,
         string? mediumKey = null, PixelSize? source = null, GalleryEntry? gif = null)
     {
+        _verifiedWithoutPicture = false;
         ClearPicture(answered: true, refreshSections: false);
         PreviewPixelBudget.Shared.TryShow(bitmap, PixelOwner, primary: true, direct: PreviewPixelBudget.IsDirect(bitmap));
         _bitmap = bitmap;
@@ -1547,10 +1551,11 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>The placeholder with a short text (loading, cannot be shown); the previous picture is given back.</summary>
     internal void ShowPlaceholder(string text) => SetPlaceholder(text, answered: true, "clock");
 
-    internal void ShowUnavailable(string text) => SetPlaceholder(text, answered: true, "image", error: true);
+    internal void ShowUnavailable(string text) => SetPlaceholder(text, answered: true, "image", error: true, verifiedUnavailable: CanUseMediaActions);
 
-    private void SetPlaceholder(string text, bool answered, string iconRole, bool error = false)
+    private void SetPlaceholder(string text, bool answered, string iconRole, bool error = false, bool verifiedUnavailable = false)
     {
+        _verifiedWithoutPicture = verifiedUnavailable;
         ClearPicture(answered);
         _image.IsVisible = false;
         _image.Opacity = 1; // a dimmed trace of an earlier medium never comes back
@@ -1612,6 +1617,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// </summary>
     internal void Dim(string text)
     {
+        _verifiedWithoutPicture = false;
         _localPicture?.Reset();
         _emptyState.IsVisible = false;
         _play.IsVisible = false;
@@ -1756,7 +1762,11 @@ internal sealed partial class ReaderMediaSidebar : Border
     }
 
     /// <summary>Gives the shown bitmap back (decoded images to the gallery cache, posters to the thumbnail cache).</summary>
-    internal void ReleasePicture() => ClearPicture(answered: true);
+    internal void ReleasePicture()
+    {
+        _verifiedWithoutPicture = false;
+        ClearPicture(answered: true);
+    }
 
     private void ClearPicture(bool answered, bool refreshSections = true)
     {

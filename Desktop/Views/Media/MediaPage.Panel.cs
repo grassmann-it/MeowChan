@@ -142,7 +142,7 @@ public sealed partial class MediaPage
         if (pick == null || !_panelShown || _lifetime.IsCancellationRequested) return;
         if (_panelMountDeferred) MountDeferredPanel();
         if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
-        if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
+        if (!SamePanelMediumOccurrence(pick.Entry, _panelRow?.Entry)) ClearPanelPostReads();
         if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted))
         {
             _panelFollowTimer?.Stop();
@@ -740,7 +740,7 @@ public sealed partial class MediaPage
                 CancelArrowPanelDebounce();
                 if (_panelMountDeferred) MountDeferredPanel();
                 if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
-                if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
+                if (!SamePanelMediumOccurrence(pick.Entry, _panelRow?.Entry)) ClearPanelPostReads();
                 if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted))
                 {
                     _panelFollowTimer?.Stop();
@@ -763,7 +763,7 @@ public sealed partial class MediaPage
         _pendingPanelSelection = ReferenceEquals(pick, _panelWanted) ? null : (pick, _panelWanted);
         if (_pendingPanelSelection != null && !SamePanelMediumOccurrence(pick.Entry, _panelWanted?.Entry))
             _panel?.HoldMediaSideGeometry();
-        if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
+        if (!SamePanelMediumOccurrence(pick.Entry, _panelRow?.Entry)) ClearPanelPostReads();
         if (_pendingPanelSelection == null) return;
         (_panelSelectionUpdate ??= new(ApplyPanelSelection)).Request();
     }

@@ -280,6 +280,7 @@ public sealed class MediaLiveDownloadStabilityTests
                 int sectionFlips = 0;
                 int readDisabledFrames = 0;
                 int sectionMoves = 0;
+                string? firstMove = null;
                 double maxReadShiftY = 0;
                 Rect BoundsInPage(Control control) =>
                     new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
@@ -291,7 +292,10 @@ public sealed class MediaLiveDownloadStabilityTests
                             sectionFlips++;
                         if (initialBounds.TryGetValue(section.Kind, out Rect bounds)
                             && (!section.IsEffectivelyVisible || BoundsInPage(section) != bounds))
+                        {
+                            firstMove ??= $"{section.Kind}: visible={section.IsEffectivelyVisible}, initial={bounds}, actual={(section.IsEffectivelyVisible ? BoundsInPage(section) : default)}";
                             sectionMoves++;
+                        }
                     }
                     if (!postDock.IsExpanded || !postDock.Read.IsEffectivelyVisible || !postDock.Read.IsEffectivelyEnabled)
                         readDisabledFrames++;
@@ -319,7 +323,7 @@ public sealed class MediaLiveDownloadStabilityTests
                     }
 
                     Assert.Equal(0, sectionFlips);
-                    Assert.Equal(0, sectionMoves);
+                    Assert.True(sectionMoves == 0, $"Expected 0 section moves, got {sectionMoves} ({firstMove})");
                     Assert.Equal(0, readDisabledFrames);
                     Assert.InRange(maxReadShiftY, 0, 1.0);
                 }
