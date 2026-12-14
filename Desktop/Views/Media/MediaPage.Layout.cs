@@ -448,7 +448,7 @@ public sealed partial class MediaPage
     }
 
     // Visibility, columns and tile size only: no presentation, no rebuilt row, no thumbnail loaded again.
-    private void ApplyLayoutPlan()
+    private void ApplyLayoutPlan(bool updateBody = true)
     {
         if (!_layoutInstalled || _lifetime.IsCancellationRequested) return;
         MediaPageLayoutPlan plan = MediaPageLayoutPlan.Of(_layout, new MediaPageLayoutState(_focusMode, _statusAttention));
@@ -463,7 +463,7 @@ public sealed partial class MediaPage
         _statusContext.IsVisible = status;
         _secondToolbar.IsVisible = !_focusMode || _grid.Selection.Count > 0;
         UpdateMediaHeaderContext();
-        LayoutBody(plan);
+        if (updateBody) LayoutBody(plan);
         if (before == null || before.Tiles != plan.Tiles) ApplyTileAppearance(plan.Tiles);
         if (focusLost) FocusGrid();
     }
@@ -846,6 +846,7 @@ public sealed partial class MediaPage
         _status.TextTrimming = attention ? Avalonia.Media.TextTrimming.None : Avalonia.Media.TextTrimming.CharacterEllipsis;
         if (attention == _statusAttention) return;
         _statusAttention = attention;
-        ApplyLayoutPlan();
+        // Header size changes already schedule the body measurement. Keep index status updates out of dock mounting.
+        ApplyLayoutPlan(updateBody: false);
     }
 }
