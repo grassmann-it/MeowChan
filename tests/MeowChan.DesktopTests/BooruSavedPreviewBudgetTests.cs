@@ -288,6 +288,8 @@ public sealed class BooruSavedPreviewBudgetTests(ITestOutputHelper output)
                     writer.Admission.CompleteStartup();
                     new BooruSearchTabStore(writer).Write(new(0, [Target(preview, count: 20)]), budget);
                 }
+                long write = Assert.Single(trace.Snapshot().Events, e => e.Phase == "booru.tabs.write" && e.Outcome == "end").Value;
+                long fileBytes = new FileInfo(Path.Combine(profile.Path, BooruSearchTabStore.FileName)).Length;
 
                 using ProfileLease reader = ProfileLease.Acquire(profile.Path);
                 reader.Admission.CompleteStartup();
@@ -341,9 +343,8 @@ public sealed class BooruSavedPreviewBudgetTests(ITestOutputHelper output)
                     PerformanceEvent last = recorded.Events.Last(e => e.Phase == "booru.tabs.preview.visible" && e.Request == shown.Request);
                     Assert.Equal(20 - filePreviews, offline.Previews.Requests);
                     double ms = 1000d / recorded.Frequency;
-                    long write = Assert.Single(recorded.Events, e => e.Phase == "booru.tabs.write" && e.Outcome == "end").Value;
                     values[run] = [(tile.Timestamp - shown.Timestamp) * ms, (last.Timestamp - shown.Timestamp) * ms, filePreviews,
-                        offline.Previews.Requests, new FileInfo(Path.Combine(profile.Path, BooruSearchTabStore.FileName)).Length, write * ms];
+                        offline.Previews.Requests, fileBytes, write * ms];
                     WriteRow(name, (run + 1).ToString(CultureInfo.InvariantCulture), load, values[run]);
                 }
                 finally { window.Close(); }
