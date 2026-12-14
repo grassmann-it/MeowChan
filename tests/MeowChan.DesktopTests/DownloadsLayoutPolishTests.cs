@@ -58,7 +58,13 @@ public sealed class DownloadsLayoutPolishTests
 
         XElement transfer = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "Completion");
         Assert.Equal("{StaticResource Downloads.Table.NumericHeading}", (string?)transfer.Attribute("HeaderTemplate"));
-        XElement transferBands = transfer.Descendants(A + "Grid").First();
+        XElement transferLayout = Assert.Single(transfer.Descendants(A + "Grid"),
+            part => (string?)part.Attribute("ColumnDefinitions") == "Auto,*");
+        XElement compactStatus = Assert.Single(transferLayout.Elements(A + "TextBlock"));
+        Assert.Equal("{Binding ShowCompactStatus}", (string?)compactStatus.Attribute("IsVisible"));
+        Assert.Equal("{Binding CompactStatus}", (string?)compactStatus.Attribute("Text"));
+        XElement transferBands = Assert.Single(transferLayout.Elements(A + "Grid"));
+        Assert.Equal("1", (string?)transferBands.Attribute("Grid.Column"));
         Assert.Equal("6,Auto,2,3", (string?)transferBands.Attribute("RowDefinitions"));
 
         XElement threadId = Assert.Single(columns, c => (string?)c.Attribute("SortMemberPath") == "ThreadNumber");

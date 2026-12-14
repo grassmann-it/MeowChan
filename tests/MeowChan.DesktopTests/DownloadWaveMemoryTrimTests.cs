@@ -281,6 +281,7 @@ public sealed class DownloadWaveMemoryTrimTests
             SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
             try
             {
+                Assert.True(editor.RevealSetting(name));
                 NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                     control => AutomationProperties.GetAutomationId(control) == name + "Input");
                 Assert.Equal(((decimal)minimum, (decimal)maximum, (decimal?)maximum), (input.Minimum, input.Maximum, input.Value));

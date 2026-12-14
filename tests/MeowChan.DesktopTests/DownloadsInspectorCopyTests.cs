@@ -28,6 +28,8 @@ public sealed class DownloadsInspectorCopyTests
         RecordingClipboard clipboard = new();
         Run(async fixture =>
         {
+            fixture.Window.SessionHost.Config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
+            BooruReviewTestPlatform.Resize(fixture.Window, 960);
             fixture.Window.SetRenderScaling(1.5);
             Assert.Equal(1.5, fixture.Window.RenderScaling);
             const string secondUrl = "https://downloads.invalid/a/thread/2";
