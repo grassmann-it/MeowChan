@@ -153,6 +153,7 @@ public sealed class ReaderMediaSidebarHostClickTests
     public void PostPopoverChipAfterSelectionChangePreservesBothTagAssignments() =>
         SavedMediaReaderTests.RunWithShell(async (page, window, host, subjects) =>
         {
+            page.ApplyReaderMediaPreferences(page.ReaderMedia with { Sidebar = false });
             TagId offered = (await host.DefinePrivateTagAsync("post-chip")).Tag;
             await host.SetThreadTagAsync(offered, page.CurrentThread!.Summary.Id, true);
             ListBox posts = SidePanelDesignTests.ById<ListBox>(window, "ArchivePosts");
@@ -199,6 +200,7 @@ public sealed class ReaderMediaSidebarHostClickTests
         PrivateTagStore tags = new(profile.Path, lease);
         ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token), (_, _) => Task.CompletedTask,
             _ => { }, (_, _) => Task.FromResult(media.Snapshot)) { IsAvailable = true };
+        page.ReaderExpandRepliesPreference = false;
         page.ApplyReaderMediaPreferences(ReaderMediaPreferences.Default with { Sidebar = true, SidebarAlways = true });
         ContentControl host = new() { IsVisible = false };
         Window window = new() { Width = 1920, Height = 900, Content = new Grid { Children = { page, host } } };

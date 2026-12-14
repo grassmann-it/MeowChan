@@ -66,11 +66,11 @@ public sealed class ReaderPostLayoutTests
     {
         (ReaderPostLayout layout, Border media, Border body) = Build();
         body.Height = 0;
-        Measure(layout, 600);
+        Measure(layout, 380);
         Assert.Equal(media.Bounds.Height, layout.Bounds.Height, Tolerance);
 
         body.Height = 20;
-        Measure(layout, 600);
+        Measure(layout, 380);
         Assert.Equal(WorkspaceMetrics.Space8, body.Bounds.Top - media.Bounds.Bottom, Tolerance);
         Assert.Equal(body.Bounds.Bottom, layout.Bounds.Height, Tolerance);
     });
@@ -101,7 +101,7 @@ public sealed class ReaderPostLayoutTests
                 if (largeReader) window.Content = reader = page.DetachReader();
                 ContextGestures.Settle(window);
                 ListBox posts = page.FindControl<ListBox>("ArchivePosts")!;
-                ListBoxItem card = Assert.IsType<ListBoxItem>(posts.ContainerFromIndex(1));
+                ReaderPostItem card = Assert.IsType<ReaderPostItem>(posts.ContainerFromIndex(1));
                 Grid metadata = Assert.Single(card.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "ReaderPostMetadata");
                 ArchiveAttachmentView attachment = Assert.Single(card.GetVisualDescendants().OfType<ArchiveAttachmentView>());
                 Control fileLine = Assert.IsAssignableFrom<Panel>(attachment.Content).Children[0];
@@ -137,6 +137,7 @@ public sealed class ReaderPostLayoutTests
         Border body = new() { Height = 40, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
         ReaderPostLayout layout = new() { Children = { media, body } };
         layout.SetValue(ReaderPostLayout.LargeReaderProperty, true);
+        layout.SetValue(ReaderPostLayout.ThumbnailWidthProperty, 360);
         return (layout, media, body);
     }
 

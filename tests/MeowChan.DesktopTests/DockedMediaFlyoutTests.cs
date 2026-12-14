@@ -187,7 +187,8 @@ public sealed class DockedMediaFlyoutTests
         Assert.False(sidebar.Details.IsEffectivelyVisible);
         Assert.Equal(0, sidebar.Details.DesiredSize.Height);
         Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<Control>(), child => child.IsEffectivelyVisible &&
-            (child is GalleryDecisionRow or QuickTagSurface || child.Name is "ReaderMediaSidebarInfoBar" or "ReaderMediaSidebarExtraFacts"
+            (child is GalleryDecisionRow && sidebar.StageBar?.IsVisualAncestorOf(child) != true
+                || child is QuickTagSurface || child.Name is "ReaderMediaSidebarInfoBar" or "ReaderMediaSidebarExtraFacts"
                 || child is MediaColorLabelEditor && !ReferenceEquals(child, sidebar.StageBar?.DirectColorEditor)));
     }
 

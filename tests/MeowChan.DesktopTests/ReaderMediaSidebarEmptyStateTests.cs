@@ -94,9 +94,14 @@ public sealed class ReaderMediaSidebarEmptyStateTests : IDisposable
                     Assert.Equal(hideMascots, icon.IsEffectivelyVisible);
                     if (hideMascots) Assert.Equal(new Size(40, 40), icon.Bounds.Size);
 
-                    double centreY = centre.TranslatePoint(new Point(0, centre.Bounds.Height / 2), pane)!.Value.Y;
-                    double previewY = preview.TranslatePoint(new Point(0, preview.Bounds.Height / 2), pane)!.Value.Y;
-                    Assert.InRange(Math.Abs(centreY - previewY), 0, 1);
+                    Panel emptyStates = SidePanelDesignTests.ById<Panel>(pane, "ArchiveReaderEmptyStates");
+                    double centreY = centre.TranslatePoint(new Point(0, centre.Bounds.Height / 2), emptyStates)!.Value.Y;
+                    Assert.InRange(Math.Abs(centreY - emptyStates.Bounds.Height / 2), 0, 1);
+                    Grid previewHost = Assert.IsType<Grid>(preview.Parent);
+                    Assert.Equal(1, Grid.GetRow(preview));
+                    double header = previewHost.RowDefinitions[0].ActualHeight + previewHost.RowSpacing;
+                    double previewY = preview.TranslatePoint(new Point(0, preview.Bounds.Height / 2), previewHost)!.Value.Y;
+                    Assert.InRange(Math.Abs(previewY - (header + previewHost.Bounds.Height) / 2), 0, 1);
                 }
             }
             finally

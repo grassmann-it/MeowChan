@@ -222,7 +222,8 @@ public sealed class ReaderPostSurfaceTests
         // "Hide media" (reader view) gives the slot way to a short line; without it the slot shows as before.
         Assert.Equal("{Binding ShowsMedia}", (string?)attachments.Attribute("IsVisible"));
         XElement attachment = Assert.Single(attachments.Descendants(Desktop + "ArchiveAttachmentView"));
-        Assert.Equal("0,2,0,8", (string?)attachment.Attribute("Margin"));
+        Assert.Null(attachment.Attribute("Margin"));
+        Assert.Single(attachments.Descendants(Desktop + "ReaderMediaPanel"));
         XElement body = Assert.Single(layout.Descendants(Desktop + "ReaderBodyTextBlock"));
         Assert.Equal("{Binding BodyDocument}", (string?)body.Attribute("Document"));
         Assert.Null(body.Attribute("Text")); // Text/Inlines are chosen by the control from the document.
