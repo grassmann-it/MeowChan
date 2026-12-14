@@ -101,7 +101,7 @@ internal sealed class MediaStageLayout : Panel
     private bool MeasureVerticalDetails(Size size)
     {
         _verticalBounds = null;
-        if (_sections is not { } sections || sections.Horizontal || _overlay || SideEditor?.IsVisible == true
+        if (_sections is not { } sections || Horizontal || _overlay || SideEditor?.IsVisible == true
             || Obscured || Protected || !_bar.IsVisible)
         {
             if (_tagDock is { } hidden)
