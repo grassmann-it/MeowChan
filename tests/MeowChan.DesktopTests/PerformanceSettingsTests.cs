@@ -236,9 +236,9 @@ public sealed class PerformanceSettingsLocalizationTests : IDisposable
 
                 string unit = Texts.T("settings.unitMiBPerMinute");
                 string expectedHelp = unit + ". " + Texts.T("perf.settings.unattributedRead.hint") + " "
-                    + Texts.T("settings.booruList.default", Config.PerfUnattributedReadThresholdMiBDefault + " MiB/min") + " "
-                    + Texts.T("settings.reader.range", Config.PerfUnattributedReadThresholdMiBMinimum + " MiB/min",
-                        Config.PerfUnattributedReadThresholdMiBMaximum + " MiB/min");
+                    + Texts.T("settings.booruList.default", Texts.Number(Config.PerfUnattributedReadThresholdMiBDefault) + " MiB/min") + " · "
+                    + Texts.T("settings.reader.range", Texts.Number(Config.PerfUnattributedReadThresholdMiBMinimum) + " MiB/min",
+                        Texts.Number(Config.PerfUnattributedReadThresholdMiBMaximum) + " MiB/min");
                 Assert.Equal(expectedHelp, editor.PerfUnattributedReadThresholdMiBHelp);
                 Assert.Equal(expectedHelp, AutomationProperties.GetHelpText(input));
 

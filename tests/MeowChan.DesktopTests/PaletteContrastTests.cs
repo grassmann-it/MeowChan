@@ -145,7 +145,7 @@ public sealed class PaletteContrastTests
     [InlineData("Workspace.Panel", 1.8), InlineData("Workspace.Raised", 1.6), InlineData("Workspace.Hover", 1.3), InlineData("Workspace.AccentSurface", 1.35)]
     public void DarkProgressTrackIsNotTheHoverFillAndStaysVisibleOnTheRowStates(string surface, double minimum)
     {
-        Assert.Equal("#50505A", Color("Dark", "Workspace.ProgressTrack"));
+        Assert.Equal("#474754", Color("Dark", "Workspace.ProgressTrack"));
         Assert.NotEqual(Color("Dark", "Workspace.Hover"), Color("Dark", "Workspace.ProgressTrack"));
         AssertContrast("Dark", "Workspace.ProgressTrack", surface, minimum);
     }
@@ -165,7 +165,7 @@ public sealed class PaletteContrastTests
         AssertContrast("Light", "Workspace.Muted", "Workspace.Hover", 4.8);
     }
 
-    // The Downloads progress bar is 4 DIP high. High contrast raises the inspector progress bar to the same height.
+    // The Downloads row reserves three DIP. High contrast raises the inspector progress bar to four.
     [Fact]
     public void DownloadsReservesAThreeDipTransferBandAndTheInspectorKeepsItsThemeHeights()
     {
@@ -177,7 +177,7 @@ public sealed class PaletteContrastTests
         Assert.Equal("0", (string?)inspector.Attribute("MinHeight"));
         XElement downloads = Assert.Single(window.Descendants(), element => element.Name.LocalName == "DownloadTransferBar");
         Assert.Equal("3", (string?)downloads.Attribute("Grid.Row"));
-        Assert.Equal("5,Auto,2,3", (string?)downloads.Parent!.Attribute("RowDefinitions"));
+        Assert.Equal("6,Auto,2,3", (string?)downloads.Parent!.Attribute("RowDefinitions"));
         Assert.Equal("{Binding CompletedMedia}", (string?)downloads.Attribute("Done"));
         Assert.Equal("{Binding SelectedMedia}", (string?)downloads.Attribute("Total"));
         Assert.Equal("{DynamicResource Workspace.Accent}", (string?)downloads.Attribute("Accent"));
