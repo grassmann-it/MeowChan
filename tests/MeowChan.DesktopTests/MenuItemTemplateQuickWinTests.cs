@@ -120,7 +120,7 @@ public sealed class MenuItemTemplateQuickWinTests
             window.PlatformImpl!.Activated?.Invoke();
             Settle(window);
 
-            // Top-level menu item ("⋯") carries Body size, shared focus adorner, and disabled dimming + cursor reset.
+            // Top-level menu items use the body size, focus adorner and accessible disabled foreground.
             Assert.True(topEnabled.TryFindResource(DesignTokenKeys.TypeBodySize, topEnabled.ActualThemeVariant, out object? bodySizeObj));
             Assert.Equal(Assert.IsType<double>(bodySizeObj), topEnabled.FontSize);
             Assert.True(topEnabled.TryFindResource("Workspace.FocusAdorner", topEnabled.ActualThemeVariant, out object? focusAdorner));
@@ -128,7 +128,7 @@ public sealed class MenuItemTemplateQuickWinTests
             Assert.Same(focusAdorner, topEnabled.FocusAdorner);
 
             ContentPresenter topDisabledHeader = Part<ContentPresenter>(topDisabled, "PART_HeaderPresenter");
-            Assert.Equal(0.75, topDisabledHeader.Opacity);
+            Assert.Equal(1d, topDisabledHeader.Opacity);
             Assert.Equal(ResourceColor(topDisabled, "MenuItemDisabledForeground"), ColorOf(topDisabledHeader.Foreground));
             Assert.NotNull(topEnabled.Cursor);
             Assert.NotNull(topDisabled.Cursor);
@@ -168,19 +168,19 @@ public sealed class MenuItemTemplateQuickWinTests
             Assert.False(enabledSub.IsSelected);
             Assert.Equal(ResourceColor(enabledSub, "Workspace.Muted"), ColorOf(enabledChevron.Foreground));
 
-            // Disabled menu items dim icon/check, header, shortcut, and chevron symmetrically and reset cursor to Arrow.
+            // Disabled foreground tokens retain their contrast at full opacity in every part.
             MenuStateChip disabledIcon = Part<MenuStateChip>(disabledWithIcon, "PART_IconPresenter");
             ContentPresenter disabledHeader = Part<ContentPresenter>(disabledWithIcon, "PART_HeaderPresenter");
             TextBlock disabledGesture = Part<TextBlock>(disabledWithIcon, "PART_InputGestureText");
             IconGlyph disabledChevron = Part<IconGlyph>(disabledWithIcon, "PART_ExpandIcon");
 
-            Assert.Equal(0.75, disabledIcon.Opacity);
+            Assert.Equal(1d, disabledIcon.Opacity);
             Assert.Equal(ResourceColor(disabledWithIcon, "MenuItemDisabledForeground"), ColorOf(disabledIcon.Foreground));
-            Assert.Equal(0.75, disabledHeader.Opacity);
+            Assert.Equal(1d, disabledHeader.Opacity);
             Assert.Equal(ResourceColor(disabledWithIcon, "MenuItemDisabledForeground"), ColorOf(disabledHeader.Foreground));
-            Assert.Equal(0.75, disabledGesture.Opacity);
+            Assert.Equal(1d, disabledGesture.Opacity);
             Assert.Equal(ResourceColor(disabledWithIcon, "MenuItemDisabledInputGestureTextForeground"), ColorOf(disabledGesture.Foreground));
-            Assert.Equal(0.75, disabledChevron.Opacity);
+            Assert.Equal(1d, disabledChevron.Opacity);
             Assert.Equal(ResourceColor(disabledWithIcon, "Workspace.Muted"), ColorOf(disabledChevron.Foreground));
             Assert.NotNull(enabledSub.Cursor);
             Assert.NotNull(disabledWithIcon.Cursor);
@@ -188,7 +188,7 @@ public sealed class MenuItemTemplateQuickWinTests
 
             MenuStateChip disabledCheckChip = Part<MenuStateChip>(disabledChecked, "PART_IconPresenter");
             Assert.True(disabledCheckChip.ShowCheck);
-            Assert.Equal(0.75, disabledCheckChip.Opacity);
+            Assert.Equal(1d, disabledCheckChip.Opacity);
             Assert.Equal(ResourceColor(disabledChecked, "MenuItemDisabledForeground"), ColorOf(disabledCheckChip.Foreground));
         }
         finally

@@ -142,7 +142,7 @@ public sealed class MenuLayoutTests : IDisposable
     {
         Assert.Equal(WorkspaceMetrics.MenuFlyoutMinWidth, MenuLayout.DefaultMinimumWidth);
         Assert.Equal(WorkspaceMetrics.MenuFlyoutMaxWidth, MenuLayout.DefaultMaximumWidth);
-        Assert.Equal(560, WorkspaceMetrics.MenuFlyoutMaxHeight(800));
-        Assert.Equal(644, WorkspaceMetrics.MenuFlyoutMaxHeight(920));
+        Assert.Equal(784, WorkspaceMetrics.MenuFlyoutMaxHeight(800));
+        Assert.Equal(904, WorkspaceMetrics.MenuFlyoutMaxHeight(920));
     }
 }

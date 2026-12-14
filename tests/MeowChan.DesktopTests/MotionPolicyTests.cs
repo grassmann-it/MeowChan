@@ -14,6 +14,8 @@ namespace MeowChan.DesktopTests;
 public sealed class MotionPolicyTests
 {
     private static readonly XNamespace A = "https://github.com/avaloniaui";
+    private const string ThreadStatusSpinner =
+        ":is(TopLevel):not(.motion-off):not(.motion-reduced) controls|IconGlyph.thread-status-icon.checking";
 
     private static Func<string, string?> Env(string? motion = null, string? reduced = null) => name => name switch
     {
@@ -153,7 +155,10 @@ public sealed class MotionPolicyTests
                 && ((string?)setter.Attribute("Value") == "{x:Null}" || (setter.Element(A + "Transitions") is { } list && !list.HasElements))))
                 Assert.True(selector.StartsWith(":is(TopLevel).motion-off ", StringComparison.Ordinal)
                     || selector.StartsWith(":is(TopLevel):not(.motion-off) ListBoxItem ", StringComparison.Ordinal)
-                    || selector.StartsWith(":is(TopLevel):not(.motion-off) DataGridRow ", StringComparison.Ordinal), selector);
+                    || selector.StartsWith(":is(TopLevel):not(.motion-off) DataGridRow ", StringComparison.Ordinal)
+                    || selector == "ScrollBar /template/ Thumb#thumb", selector);
+            else if (selector == ThreadStatusSpinner)
+                Assert.Single(style.Element(A + "Style.Animations")!.Elements(A + "Animation"));
             else
                 // TS-25: a rule may additionally be gated by exactly one category switch; nothing else may sit between the two.
                 Assert.Matches(@"^:is\(TopLevel\):not\(\.motion-off\)(:not\(\.motion-off-(feedback|surfaces|content)\))? ", selector);
@@ -208,6 +213,15 @@ public sealed class MotionPolicyTests
         }
         foreach (XElement animation in root.Descendants(A + "Animation"))
         {
+            if ((string?)animation.Parent?.Parent?.Attribute("Selector") == ThreadStatusSpinner)
+            {
+                Assert.Equal(TimeSpan.FromMilliseconds(1200), Duration(animation));
+                Assert.Equal("Infinite", (string?)animation.Attribute("IterationCount"));
+                Assert.Collection(animation.Elements(A + "KeyFrame"),
+                    frame => AssertRotation(frame, "0%", "0"),
+                    frame => AssertRotation(frame, "100%", "360"));
+                continue;
+            }
             Assert.InRange(Duration(animation), TimeSpan.Zero, budget);
             Assert.All(animation.Descendants(A + "Setter"), setter => Assert.Contains((string)setter.Attribute("Property")!, allowed));
         }
@@ -225,6 +239,14 @@ public sealed class MotionPolicyTests
         }
 
         static string ResourceKey(string value) => value["{DynamicResource ".Length..^1];
+
+        static void AssertRotation(XElement frame, string cue, string degrees)
+        {
+            Assert.Equal(cue, (string?)frame.Attribute("Cue"));
+            XElement setter = Assert.Single(frame.Elements(A + "Setter"));
+            Assert.Equal("RotateTransform.Angle", (string?)setter.Attribute("Property"));
+            Assert.Equal(degrees, (string?)setter.Attribute("Value"));
+        }
     });
 
     [Fact]

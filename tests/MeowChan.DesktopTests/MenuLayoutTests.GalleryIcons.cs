@@ -80,7 +80,8 @@ public sealed partial class MenuIconLayoutTests
                     var reader = ShortcutTableModel.Build(ShortcutService.CurrentSection, ShortcutService.Current, ShortcutGroups.Reader);
                     ShortcutTableRow row = Assert.Single(gallery.Rows, command => command.CommandId == shared);
                     Assert.Equal(placement, row.Label);
-                    Assert.DoesNotContain(reader.Rows, command => command.CommandId == shared);
+                    Assert.DoesNotContain(reader.Query(new ShortcutTableQuery(Area: ShortcutGroups.Reader)).SelectMany(group => group.Rows),
+                        command => command.CommandId == shared);
                     Assert.Equal(placement, item.Label.Text);
                     Assert.Equal(Assert.Single(row.GestureTexts), item.Gesture.Text);
                     KeyEventArgs press = new() { Key = key, KeyModifiers = modifiers, Source = viewer };
@@ -294,7 +295,7 @@ public sealed partial class MenuIconLayoutTests
             window.KeyPressQwerty(PhysicalKey.Tab, RawInputModifiers.None);
             window.KeyReleaseQwerty(PhysicalKey.Tab, RawInputModifiers.None);
             Assert.Same(sidePanel, Focused(viewer));
-            BooruResultActionsTests.Click(layout);
+            ContextGestures.KeyStroke(layout, Key.Enter, PhysicalKey.Enter);
             Assert.True(viewer.IsLayoutMenuOpen);
 
             ViewFlyout view = viewer.GalleryView;
@@ -317,7 +318,7 @@ public sealed partial class MenuIconLayoutTests
             Press(info, Key.Space);
             Assert.False(viewer.LayoutChoice(GalleryChromeMode.View).Info);
             Assert.False(info.IsChecked);
-            Press(info, Key.Escape);
+            ContextGestures.KeyStroke(info, Key.Escape, PhysicalKey.Escape);
             Assert.False(viewer.IsLayoutMenuOpen);
             Assert.Same(layout, Focused(viewer));
 
