@@ -291,10 +291,9 @@ public sealed class InteractionAuditTests
     }
 
     [Fact]
-    public void MediaSidebarSingleClickStaysInPreviewAndDoubleClickStillOpensGallery() => MediaPanelClickTestSupport.Run((fixture, panel) =>
+    public void MediaSidebarPictureAndOpenButtonEnlargeTheCurrentMedium() => MediaPanelClickTestSupport.Run((fixture, panel) =>
     {
-        // UX-LEDGER-06 deliberately supersedes preference-dependent opening.
-        // Drive the real frame and observe the page's gallery callback in every mode.
+        // The dock stage enlarges the selected medium independently of the Reader's click preference.
         foreach (string mode in new[] { "Gallery", "Sidebar", "Post" })
         {
             MediaPanelClickTestSupport.Offer(fixture, mode, fixture.Rows[1]);
@@ -302,16 +301,16 @@ public sealed class InteractionAuditTests
             MediaPanelClickTestSupport.Release(panel, MouseButton.Right);
             Assert.Empty(fixture.Opened);
             MediaPanelClickTestSupport.Release(panel);
-            Assert.True(panel.Frame.Focusable); // the page handler ran; preview owns keyboard input
-            Assert.Empty(fixture.Opened);
-            Assert.False(panel.SingleClickActs);
-            // MD-03 (71628e831, UX-LEDGER-11): the Media preview advertises its double-click gallery target with the hand
-            // (UseGalleryCursor), which is not permission for a single click to open; the reader hosts keep their own cursor.
+            var opened = Assert.Single(fixture.Opened);
+            Assert.Same(fixture.Entries[1], opened.Window[opened.Start]);
+            Assert.True(panel.Frame.Focusable);
+            Assert.True(panel.SingleClickActs);
             Assert.True(panel.FrameClickable);
             Assert.Same(PointerCursors.Hand, panel.Frame.Cursor);
 
+            fixture.Opened.Clear();
             MediaPanelClickTestSupport.DoubleClick(panel);
-            var opened = Assert.Single(fixture.Opened);
+            opened = Assert.Single(fixture.Opened);
             Assert.Same(fixture.Entries[1], opened.Window[opened.Start]);
             fixture.Opened.Clear();
             panel.Open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

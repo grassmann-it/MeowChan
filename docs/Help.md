@@ -2066,11 +2066,12 @@ On Downloads rows, Archive thread/media items and Media tiles, right-clicking an
 item outside the current selection selects that item before opening its menu;
 right-clicking inside a multi-selection preserves the group. Keyboard focus is
 placed on the clicked item or table cell before the menu opens. The gallery
-viewport also takes focus before its context menu opens. On both the Reader and
-Media page, a single click on the sidebar picture stays in the preview (play/pause
-for an offered inline video); use a double-click or **Open in gallery** to open
-the gallery. The reader's configurable [media click action](#reader-media-sidebar-and-inline-video)
-applies to media in posts, not to single-clicks on the sidebar picture.
+viewport also takes focus before its context menu opens. In the Reader sidebar,
+click the picture to play or pause an offered inline video. Open the gallery
+with a double-click or **Open in gallery**. The Reader's configurable
+[media click action](#reader-media-sidebar-and-inline-video) governs media in posts.
+On the Media page, click the sidebar picture or **Open in gallery** to enlarge
+the medium in the gallery. Use **Space** to play or pause video in the sidebar.
 
 A double-click on the picture or video **inside the local-media gallery** toggles
 window fullscreen, as do F11 and the explicit fullscreen action. Press **Ctrl/⌘+0**
@@ -4321,8 +4322,8 @@ the right of the grid. It has no Previous/Next arrows and no counter: it follows
 Click a tile to select it. **Right** and **Left** follow the current result order across row breaks
 and stop at the last or first tile. **Up** and **Down** move by one row. The video keys (Space, **Shift+M**,
 L, the step and speed keys) act on the sidebar's video. A single click on a
-tile only selects it; a double-click or Enter opens the **gallery** at that tile, and the sidebar's
-**Open in gallery** button (or a double-click on its picture) opens it at the shown medium. Use
+tile selects it. A double-click or Enter opens the **gallery** at that tile. Click the sidebar's
+picture or **Open in gallery** to open the gallery at the shown medium. Use
 **View → Show** or Ctrl/Cmd+Shift+M to switch the sidebar. **View** sits immediately
 before the sidebar buttons. Under **Arrange**, choose the tag list's side and the media
 sidebar's position (left, right, top, bottom or automatic). The sidebar's **⋯** menu
