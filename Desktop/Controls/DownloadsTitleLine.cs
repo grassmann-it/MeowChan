@@ -9,6 +9,8 @@ namespace MeowChan.Desktop.Controls;
 internal sealed class DownloadsTitleLine : Panel
 {
     private const double OriginGap = 8;
+    internal const double MinimumTitleWidth = 120;
+    private double _reservedTitleWidth;
 
     protected override Size MeasureOverride(Size availableSize)
     {
@@ -28,7 +30,8 @@ internal sealed class DownloadsTitleLine : Panel
 
         double titleRoom = Math.Max(0, width - favorite.DesiredSize.Width - gap);
         // Keep enough title room on narrow docks even with a long source label.
-        double metadataWidth = Math.Min(metadata.DesiredSize.Width, Math.Max(0, titleRoom - 28));
+        _reservedTitleWidth = Math.Min(titleRoom, Math.Min(title.DesiredSize.Width, MinimumTitleWidth));
+        double metadataWidth = Math.Min(metadata.DesiredSize.Width, titleRoom - _reservedTitleWidth);
         if (status.Presentation?.Kind == ThreadStatusKind.MediaFailed)
         {
             status.Fit(compact: metadataWidth < status.DesiredSize.Width, countOnly: metadataWidth < status.DesiredSize.Width, separated: false);
@@ -36,7 +39,8 @@ internal sealed class DownloadsTitleLine : Panel
         }
         metadata.Measure(new Size(Math.Min(metadataWidth, metadata.DesiredSize.Width), availableSize.Height));
         title.Measure(new Size(Math.Max(0, titleRoom - metadata.DesiredSize.Width), availableSize.Height));
-        double desiredWidth = favorite.DesiredSize.Width + title.DesiredSize.Width + gap + metadata.DesiredSize.Width;
+        double desiredWidth = favorite.DesiredSize.Width + Math.Max(title.DesiredSize.Width, _reservedTitleWidth)
+            + gap + metadata.DesiredSize.Width;
         return new Size(status.Presentation?.Kind == ThreadStatusKind.MediaFailed && double.IsFinite(width)
             ? width : Math.Min(width, desiredWidth),
             Math.Max(favorite.DesiredSize.Height, Math.Max(title.DesiredSize.Height, metadata.DesiredSize.Height)));
@@ -46,11 +50,13 @@ internal sealed class DownloadsTitleLine : Panel
     {
         if (Children.Count != 4) return finalSize;
         double x = 0;
-        foreach (Control control in new[] { Children[0], ActiveTitle, Children[3] })
+        Control title = ActiveTitle;
+        foreach (Control control in new[] { Children[0], title, Children[3] })
         {
             if (!control.IsVisible) continue;
             if (ReferenceEquals(control, Children[3]) && x > 0) x += OriginGap;
-            double width = Math.Min(control.DesiredSize.Width, Math.Max(0, finalSize.Width - x));
+            double preferred = ReferenceEquals(control, title) ? Math.Max(control.DesiredSize.Width, _reservedTitleWidth) : control.DesiredSize.Width;
+            double width = Math.Min(preferred, Math.Max(0, finalSize.Width - x));
             double height = control.DesiredSize.Height;
             bool problem = ReferenceEquals(control, Children[3]) && ((DockPanel)control).Children
                 .OfType<ThreadStatus>().First().Presentation?.Kind == ThreadStatusKind.MediaFailed;

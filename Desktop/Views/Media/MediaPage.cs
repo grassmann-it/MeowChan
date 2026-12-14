@@ -1405,6 +1405,7 @@ public sealed partial class MediaPage : UserControl
         _emptyState.RefreshAutomation();
         _empty.IsVisible = showEmpty;
         _emptyState.IsVisible = showEmpty;
+        _grid.IsVisible = !showEmpty;
         bool firstIndexFailed = _shown.Count == 0 && _failed;
         bool firstIndexPending = _snapshot == null && (_building != null || _loadingCache || !_available);
         _indexState.IsVisible = !showEmpty && (firstIndexFailed || firstIndexPending);

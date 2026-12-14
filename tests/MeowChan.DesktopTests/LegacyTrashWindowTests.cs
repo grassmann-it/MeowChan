@@ -29,6 +29,18 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class LegacyTrashWindowTests
 {
+    [Fact]
+    public void TrashUsesTheOriginalDisplayNameFromTheJournalAndSupportsOlderRows()
+    {
+        const string diskName = "3b77f70ac244f6ab.jpg";
+        var entry = Entry(diskName, LegacyTrashPhase.Parked);
+        var occurrence = QuickTagSurfaceTests.Entry("123", 'a') with { Name = "landscape-copy-1.jpg" };
+        var journal = entry with { OwnerRevision = JsonSerializer.Serialize(new LegacyTrashOwner(occurrence, null, null, "current", 0)) };
+        Assert.Equal("landscape-copy-1.jpg", LegacyTrashWindow.DisplayFileName(journal));
+        Assert.Equal(diskName, journal.Snapshot.Original.Name);
+        Assert.Equal(diskName, LegacyTrashWindow.DisplayFileName(entry));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
