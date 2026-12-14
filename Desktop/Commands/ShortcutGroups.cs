@@ -61,6 +61,7 @@ public static class ShortcutGroups
             "gallery-tagging" => Gallery,
             "reader" or "large-reader" => Reader,
             "gallery" => Gallery,
+            CommandCatalog.MediaStageContext => "media",
             CommandCatalog.BooruInlineGallery or CommandCatalog.BooruViewer => "booru",
             "settings" => Settings,
             // The merged pages (goal): plugin commands run on the Plugins page, diagnostics and statistics on the Status page.
