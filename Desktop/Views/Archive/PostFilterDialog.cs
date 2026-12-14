@@ -180,7 +180,9 @@ internal sealed class PostFilterDialog : Window
             ColumnDefinitions = new ColumnDefinitions("*,*,*"),
             RowDefinitions = new RowDefinitions("Auto,Auto"),
             ColumnSpacing = WorkspaceMetrics.Space12,
-            RowSpacing = WorkspaceMetrics.Space12
+            RowSpacing = WorkspaceMetrics.Space12,
+            // Keep the three fractional tracks within the same right edge as the full-width pattern field.
+            UseLayoutRounding = false
         };
         StackPanel scopePair = Pair(_scopeLabel, _scope);
         scopePair.VerticalAlignment = VerticalAlignment.Bottom;
