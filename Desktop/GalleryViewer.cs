@@ -2357,7 +2357,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // Every key here is handled in the gallery's context: a default that a saved binding of another page took away (a saved archive command on F, say)
         // stays active in the gallery, where nothing else has it (EffectiveShortcutBindings.YieldedContexts).
         using var keyContext = EffectiveShortcutBindings.EnterKeyContext(_shortcutContext);
-        ForgetContextKeyUp(e);
+        if (!e.Handled || _contextKeyUpPending != e.Key) ForgetContextKeyUp(e);
         if (_focusWalk && _tagPanelOpen && !_terminalRetirement && !_helpOpen && !IsFavoriteConfirmOpen
             && !ShortcutService.IsCapturing && !e.Handled && e is { Key: Key.Tab, KeyModifiers: KeyModifiers.Shift }
             && _decisionRow?.FavoriteButton is { IsFocused: true } favorite && ReferenceEquals(e.Source, favorite)
@@ -2429,7 +2429,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         // A focused control with a menu of its own (a tag chip, the slideshow toggle, the speed button) opens that one, as its right-click does
         // (sweep S2 F4). With the focus on another control of the dock (a tool, the info line; not the filmstrip or the video bar) they open the
         // layout menu, as a right-click on free dock area does (GL3). The handled key's key-up is consumed (ConsumeContextKey): no second menu.
-        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && ContextKeyOwner(e.Source) is { } menuOwner && OpenOwnContextMenu(menuOwner))
+        if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && ContextKeyOwner(e.Source) is { } menuOwner
+            && !(ReferenceEquals(menuOwner, _toolbar) && IsLayoutMenuKeySource(e.Source)) && OpenOwnContextMenu(menuOwner))
         { ConsumeContextKey(e, menuOwner.ContextMenu); return; }
         if (MeowChan.Desktop.MediaActions.MediaMenuPresenter.IsContextKey(e) && IsLayoutMenuKeySource(e.Source) && SetLayoutMenuOpen(true))
         { ConsumeContextKey(e, null); return; }
