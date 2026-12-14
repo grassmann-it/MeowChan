@@ -11,7 +11,7 @@ public static partial class WorkViewPolicy
     private static readonly string[] ReaderKeepVisibleOrder =
     [
         "reader.toolbar.gallery", "reader.toolbar.read",
-        "reader.toolbar.find", "reader.toolbar.thread", "reader.toolbar.settings",
+        "reader.toolbar.find", "reader.toolbar.thread", "reader.toolbar.settings", "reader.toolbar.post-filters",
         "reader.toolbar.history-back", "reader.toolbar.history-forward",
         // These actions default to the Thread menu. The ranks also cover saved toolbar placements.
         "reader.toolbar.tags", "reader.toolbar.thread-favorite", "reader.toolbar.thread-info", "reader.toolbar.thread-day", "reader.toolbar.export",
