@@ -118,7 +118,7 @@ public sealed class FooterOverviewQuickWinTests : IDisposable
         ConstructorInfo ctor = cellType.GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).Single();
         WorkViewOverview.Row row = WorkViewOverview.Build().First();
         Control cell = (Control)ctor.Invoke([overview, row, null]);
-        Assert.Equal(new Thickness(WorkspaceMetrics.Space4), cell.Margin);
+        Assert.Equal(new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space4), cell.Margin);
     });
 
     private static T Field<T>(WorkViewOverviewControl overview, string name) =>

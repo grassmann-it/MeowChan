@@ -30,10 +30,10 @@ public sealed class GalleryAppearanceTests
     [InlineData("{\"GalleryBackground\":null}")]
     [InlineData("{\"GalleryBackground\":\"Unknown\"}")]
     [InlineData("{\"GalleryBackground\":1}")]
-    public void OldAndInvalidSettingsUseBlack(string json)
+    public void OldAndInvalidSettingsUseTheThemeBackground(string json)
     {
-        Assert.Equal("Black", JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!.GalleryBackground);
-        Assert.Equal("Black", new Config().GalleryBackground);
+        Assert.Equal("Theme", JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!.GalleryBackground);
+        Assert.Equal("Theme", new Config().GalleryBackground);
     }
 
     [Fact]
@@ -60,9 +60,9 @@ public sealed class GalleryAppearanceTests
         using var editor = new SettingsEditor(new Config { GalleryBackground = "Theme" });
         // ProbeSearchJump runs synchronously; keep its search from scheduling a timer beyond this test.
         ById<SearchBox>(editor, "SettingsSearchBox").Debounce = TimeSpan.Zero;
+        Assert.NotNull(editor.ProbeSearchJump("checkerboard"));
         var picker = ById<ComboBox>(editor, "GalleryBackgroundInput");
         Assert.Equal("Background", AutomationProperties.GetName(picker));
-        Assert.NotNull(editor.ProbeSearchJump("checkerboard"));
         Assert.Equal("Theme", Assert.IsType<SettingsChoice>(picker.SelectedItem).Value);
 
         picker.SelectedIndex = 2;
@@ -72,7 +72,9 @@ public sealed class GalleryAppearanceTests
         Assert.Equal("Weiß", Assert.IsType<SettingsChoice>(picker.SelectedItem).Label);
 
         editor.ResetDraft(SettingsEditor.SettingsResetScope.ReadingMedia);
-        Assert.Equal("Schwarz", Assert.IsType<SettingsChoice>(picker.SelectedItem).Label);
+        SettingsChoice reset = Assert.IsType<SettingsChoice>(picker.SelectedItem);
+        Assert.Equal("Theme", reset.Value);
+        Assert.Equal(Texts.T("gallery.background.theme"), reset.Label);
     });
 
     [Fact]
@@ -96,6 +98,9 @@ public sealed class GalleryAppearanceTests
             Assert.Equal(new[] { "Black", "Theme", "White", "Checkerboard" }, choices.Select(choice => choice.Header));
             Assert.Equal("Background", picker.Row.Header);
             Assert.Contains("B", Assert.IsType<string>(ToolTip.GetTip(picker.Row)));
+            Assert.Same(choices[1], Assert.Single(choices, choice => choice.IsChecked));
+            viewer.ConfigureBackground("Black");
+            Assert.Same(choices[0], Assert.Single(choices, choice => choice.IsChecked));
             Assert.Equal(Colors.Black, Assert.IsAssignableFrom<ISolidColorBrush>(viewport.Background).Color);
 
             List<string> changes = [];
