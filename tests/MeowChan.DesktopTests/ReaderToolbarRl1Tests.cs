@@ -152,8 +152,8 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         Assert.Equal("Reader settings", Texts.T("reader.settings.button")); // A2: not confused with the Settings page
         Assert.Equal("A view filter is on", Texts.T("reader.settings.active"));
         Texts.SetLanguage("de");
-        Assert.Equal("Reader", CommandCatalog.Label("reader.expand"));
-        Assert.Equal("Reader", Texts.T("command.reader.expand.compact"));
+        Assert.Equal("Leseansicht", CommandCatalog.Label("reader.expand"));
+        Assert.Equal("Leseansicht", Texts.T("command.reader.expand.compact"));
         Assert.Equal("Thread-Tags…", CommandCatalog.Label("thread.tags"));
         Assert.Equal("Suchen", Texts.T("readerFind.open"));
         Assert.Equal("Reader-Einstellungen", Texts.T("reader.settings.button"));
@@ -325,7 +325,9 @@ public sealed class ReaderToolbarRl1Tests : IDisposable
         string live = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.Live.cs"));
         Assert.Contains("RegisterViewOption(\"watch.follow-live\"", live);
         Assert.Contains("shortcutViaRouter: true", live);
-        Assert.Contains("option.ShortcutViaRouter ||", view);
+        Assert.Contains("if (option.ShortcutViaRouter) continue;", view);
+        Assert.True(view.IndexOf("if (option.ShortcutViaRouter) continue;", StringComparison.Ordinal)
+            < view.IndexOf("CommandBindings.Matches(e, option.CommandId)", StringComparison.Ordinal));
         Assert.Equal("Primary+Shift+M", CommandCatalog.Get("reader.sidebar.toggle").Shortcut);
         // The popover is the gear's: it opens under it and falls back to More.
         string settings = File.ReadAllText(Root("Desktop/Views/Archive/ArchivePage.QuickSettings.cs"));

@@ -22,6 +22,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 using MeowChan.Desktop.WorkViews;
@@ -764,6 +765,7 @@ public sealed class SavedMediaReaderTests
             Layout(window);
             ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
             ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+            page.OpenMediaGallery = (_, _, _) => Task.CompletedTask;
             page.OpenMediaExternallyAsync = entry => { opened.Add(entry.Asset.Path); return Task.CompletedTask; };
             ArchiveAssetRow first = ShownRows(page, grid: true).Single(row => row.Asset.IsCurrent);
             ArchiveAssetRow second = ShownRows(page, grid: true).Single(row => !row.Asset.IsCurrent);
@@ -1033,7 +1035,9 @@ public sealed class SavedMediaReaderTests
         {
             DataGridRow row = ById<DataGridRow>(table, "ArchiveMediaTableRow", rows[0]);
             Border background = row.GetVisualDescendants().OfType<Border>().Single(item => item.Name == "BackgroundBorder");
-            Assert.Equal(new Thickness(3, 1, 1, 1), background.BorderThickness);
+            Assert.Contains("keyboard-row-focus", table.Classes);
+            Assert.Contains("current-cell-row", row.Classes);
+            Assert.Equal(new Thickness(2), background.BorderThickness);
             Visual[] outlines = row.GetVisualDescendants().Where(item => item is Control { Name: "CurrencyVisual" or "FocusVisual" }).ToArray();
             Assert.NotEmpty(outlines);
             Assert.All(outlines, outline => Assert.Equal(0, outline.Opacity));
@@ -1200,8 +1204,16 @@ public sealed class SavedMediaReaderTests
         else SelectTableRow(window, page.FindControl<DataGrid>("ArchiveMediaGrid")!, row);
         window.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
         Layout(window);
-        MenuItem copy = Assert.IsType<MenuItem>(page.ArchiveMediaMenu!.Items.OfType<MenuItem>()
-            .Single(item => Equals(item.Tag, "archive.media.copySha256")));
+        ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
+        MenuItem copy = Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, "archive.media.copySha256"));
+        if (!menu.Items.Contains(copy))
+        {
+            MenuItem group = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.group.copy"));
+            Assert.Contains(copy, MediaMenuBuilder.MenuItems(group));
+            group.IsSubMenuOpen = true;
+            Layout(window);
+        }
+        Assert.True(copy.IsEffectivelyVisible);
         Assert.Equal(Texts.T("archive.media.copySha256"), copy.Header);
         Assert.True(copy.Command!.CanExecute(null));
         copy.Command.Execute(null);
@@ -1506,6 +1518,7 @@ public sealed class SavedMediaReaderTests
     {
         List<(IReadOnlyList<GalleryEntry> Entries, GalleryEntryKey Start)> opened = new();
         page.OpenMediaGallery = (entries, start, _) => { opened.Add((entries, start)); return Task.CompletedTask; };
+        page.SetMediaRatingAsync = (_, _) => throw new InvalidOperationException("Inspecting the menu must not write a rating.");
         page.MediaTilesPreference = tilesShown;
         Layout(window);
         ListBox tiles = ById<ListBox>(window, "ArchiveMediaTiles");
@@ -1541,8 +1554,9 @@ public sealed class SavedMediaReaderTests
 
         PressKey(window, PhysicalKey.F10, RawInputModifiers.Shift);
         ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
-        Assert.Contains(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.rating.edit"));
-        Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.rating.manage"));
+        Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, "media.rating.edit"));
+        Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, "media.selection.tag"));
+        Assert.DoesNotContain(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, "media.rating.manage"));
         menu.Close();
     }, additionalRevisions: true);
 

@@ -301,7 +301,8 @@ public sealed class SearchBoxTests : IDisposable
         // A saved binding of another Media command on the same gesture wins: the new default yields instead of
         // disabling the user's binding.
         var gesture = new[] { ShortcutGesture.Parse("Primary+F") };
-        var saved = EffectiveShortcutBindings.Build(new ShortcutBindingsSection().Set("media.rating.edit", gesture), ShortcutPlatform.Linux);
+        var savedSection = new ShortcutBindingsSection().Set("media.rating.edit", gesture);
+        var saved = EffectiveShortcutBindings.Build(savedSection, ShortcutPlatform.Linux);
         // The global search keeps its own Ctrl+F conflict; only the media search default steps aside without blocking.
         Assert.DoesNotContain(saved.Issues, issue => issue.BlocksSave
             && (issue.CommandId == "input.focus-media-search" || issue.OtherCommandId == "input.focus-media-search"));
@@ -309,7 +310,14 @@ public sealed class SearchBoxTests : IDisposable
             && issue.OtherCommandId == "media.rating.edit");
         var previousDefault = new KeyEventArgs { Key = Key.F, KeyModifiers = KeyModifiers.Control };
         Assert.False(saved.Matches(previousDefault, "input.focus-media-search", "media"));
-        Assert.True(saved.Matches(previousDefault, "media.rating.edit", "media"));
+        Assert.Contains(saved.Issues, issue => issue.BlocksSave
+            && (issue.CommandId == "media.rating.edit" && issue.OtherCommandId == "input.focus-search"
+                || issue.CommandId == "input.focus-search" && issue.OtherCommandId == "media.rating.edit"));
+
+        var withoutArchiveConflict = EffectiveShortcutBindings.Build(
+            savedSection.Set("input.focus-search", Array.Empty<ShortcutGesture>()), ShortcutPlatform.Linux);
+        Assert.False(withoutArchiveConflict.Matches(previousDefault, "input.focus-media-search", "media"));
+        Assert.True(withoutArchiveConflict.Matches(previousDefault, "media.rating.edit", "media"));
     }
 
     [Fact]

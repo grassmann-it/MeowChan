@@ -53,7 +53,7 @@ public sealed class ReaderWorkViewTests
                 Assert.Equal(id.StartsWith("archive.header.", StringComparison.Ordinal) ? WorkViewPage.Archive : WorkViewPage.Reader,
                     WorkViewPolicy.Get(id).Page);
                 XAttribute? overflow = item.Attributes().SingleOrDefault(attribute => attribute.Name.LocalName == "ToolBar.OverflowMode");
-                if (id == "reader.toolbar.fullscreen") Assert.Equal("Never", overflow?.Value);
+                if (id is "reader.toolbar.fullscreen" or "reader.toolbar.settings") Assert.Equal("Never", overflow?.Value);
                 else Assert.Null(overflow);
             }
         }
@@ -63,7 +63,7 @@ public sealed class ReaderWorkViewTests
         XElement[] viewGroup = toolbar.Where(item => (bool?)item.Attribute(toolbarNamespace + "ActionToolBar.End") == true
             || (string?)item.Attribute(toolbarNamespace + "ActionToolBar.PanelSlot") == "Right").ToArray();
         Assert.Equal(new[] { "ArchiveReaderPageMenu", "ReaderUnreadReturn", "ArchiveHistoryBack", "ArchiveHistoryForward",
-            "ArchiveReaderFullscreen", "ReaderSidebarToggles" }, viewGroup.Select(item => (string?)item.Attribute(X + "Name")));
+            "ArchiveReaderFullscreen", "ReaderSettingsOpen", "ReaderSidebarToggles" }, viewGroup.Select(item => (string?)item.Attribute(X + "Name")));
         Assert.Equal(new[] { "reader.toolbar.thread-list", "reader.toolbar.media-sidebar" }, viewGroup[^1].Elements().Select(Id));
         Assert.Equal(viewGroup, toolbar.TakeLast(viewGroup.Length));
         Assert.NotNull(Assert.Single(viewGroup.Select(item => (int?)item.Attribute(toolbarNamespace + "ActionToolBar.Group")).Distinct()));
@@ -207,7 +207,7 @@ public sealed class ReaderWorkViewTests
         Assert.Equal(order.Order(StringComparer.Ordinal), tools.Select(entry => entry.Id).Order(StringComparer.Ordinal));
         Assert.Equal(order, tools.OrderBy(entry => entry.OverflowOrder).Select(entry => entry.Id));
         Assert.All(tools, entry => Assert.True(entry.OverflowOrder > 0, entry.Id));
-        Assert.Equal(["reader.toolbar.copy-post-link", "reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.settings", "reader.toolbar.thread",
+        Assert.Equal(["reader.toolbar.copy-post-link", "reader.toolbar.history-forward", "reader.toolbar.history-back", "reader.toolbar.post-filters", "reader.toolbar.settings", "reader.toolbar.thread",
                 "reader.toolbar.find", "reader.toolbar.read", "reader.toolbar.gallery"],
             order.Where(id => WorkViewPolicy.Get(id).Advanced == Presence.Direct).Reverse());
         Assert.DoesNotContain("reader.toolbar.fullscreen", order);
