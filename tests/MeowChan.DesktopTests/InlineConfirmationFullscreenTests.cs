@@ -80,19 +80,22 @@ public sealed class InlineConfirmationFullscreenTests
     public void EscapeCancelsFolderSourceRemovalAndKeepsFullscreenAndTheSource() => WithFullscreenShell(async (window, host) =>
     {
         using TempDirectory folder = new();
+        BooruComponentDispatcher.Checkpoint("linking the folder before opening Settings");
         FolderSourceRoot source = await host.AddFolderSourceAsync(folder.Path, "Photos", includeSubfolders: false);
+        ContentControl settings = window.FindControl<ContentControl>("SettingsPageHost")!;
         window.FindControl<Button>("SettingsNavigationButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        SettingsEditor editor = window.SettingsEditor;
-        await Dispatcher.UIThread.InvokeAsync(editor.UpdateLayout, DispatcherPriority.Background);
-        editor.OpenSectionNavigation();
-        const string storageSection = "settings.worker-budgets";
-        Assert.True(editor.CanGoToSection(storageSection));
-        editor.GoToSection(storageSection);
-        FolderSourcesPanel panel = editor.FolderSourcesSection!;
+        BooruComponentDispatcher.Checkpoint("waiting for the Settings page to mount");
+        ContextGestures.CommitRender(window);
+        await BooruTestSupport.WaitAsync(() => settings.Content is SettingsEditor { IsEffectivelyVisible: true, CanCommit: true },
+            "the editable Settings page");
+        var editor = Assert.IsType<SettingsEditor>(settings.Content);
+        Assert.True(editor.RevealSetting(SettingsFieldId.MediaFolders));
+        ContextGestures.Settle(window);
+        var panel = Assert.IsType<FolderSourcesPanel>(editor.FolderSourcesSection);
         string removeName = "FolderSourceRemove_" + FolderSourceIdentity.Format(source.Id);
-        await BooruTestSupport.WaitAsync(() => FindButton(panel, removeName) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
-            "the linked folder in Settings");
-        FindButton(panel, removeName)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var remove = Assert.IsAssignableFrom<Button>(FindButton(panel, removeName));
+        Assert.True(remove.IsEffectivelyVisible && remove.IsEffectivelyEnabled);
+        remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await BooruTestSupport.WaitAsync(() => FindButton(panel, "FolderSourceRemoveKeep") is { IsFocused: true }, "focus on Keep folder");
         Assert.True(FindButton(panel, "FolderSourceRemoveConfirm")!.IsEffectivelyVisible);
 
@@ -111,7 +114,7 @@ public sealed class InlineConfirmationFullscreenTests
     {
         window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         window.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        Dispatcher.UIThread.RunJobs();
+        BooruComponentDispatcher.DrainJobs();
         window.UpdateLayout();
     }
 
