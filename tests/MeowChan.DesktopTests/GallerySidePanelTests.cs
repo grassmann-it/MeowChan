@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.WorkViews;
 
@@ -31,6 +32,7 @@ public sealed class GallerySidePanelTests : IDisposable
     [Theory]
     [InlineData(140)]
     [InlineData(164)]
+    [InlineData(176)]
     public void NarrowHeaderLeavesTheTagContentBelowTheTabs(int width) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -52,7 +54,7 @@ public sealed class GallerySidePanelTests : IDisposable
             Assert.Equal(0, segment.Bounds.Left, 0.5);
             Assert.Equal(32, close.Bounds.Width);
             Assert.Equal(width, close.Bounds.Right, 0.5);
-            if (width == 140) Assert.False(panel.Position.IsVisible);
+            if (width < 176) Assert.False(panel.Position.IsVisible);
             else GalleryMeasuredGeometryTests.AssertSidebarHeader(panel, segment, panel.Position, close);
         }
         finally
@@ -210,18 +212,20 @@ public sealed class GallerySidePanelTests : IDisposable
         Assert.Equal(280, GallerySidePanel.ClampWidth(100));
         Assert.Equal(480, GallerySidePanel.ClampWidth(1000));
         Assert.Equal(333, GallerySidePanel.ClampWidth(333.4));
-        Assert.Equal(320, GallerySidePanel.ClampWidth(double.NaN));
-        Assert.Equal(320, GallerySidePanel.ClampWidth(double.PositiveInfinity));
+        Assert.Equal(360, GallerySidePanel.ClampWidth(double.NaN));
+        Assert.Equal(360, GallerySidePanel.ClampWidth(double.PositiveInfinity));
         Assert.Equal("gallery.panelWidth", GallerySidePanel.WidthPreferenceKey);
     }
 
     [Fact]
-    public void BothPanelHandlesUseTheGalleryGapAndTheSixteenDipKeyboardStep() => BooruComponentDispatcher.Run(async () =>
+    public void BothPanelHandlesUseTheDockGripWidthAndTheSixteenDipKeyboardStep() => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         await using GalleryViewer viewer = new();
-        Assert.Equal(WorkspaceMetrics.GalleryChromeGap, viewer.PanelSplitter.Width);
-        Assert.Equal(WorkspaceMetrics.GalleryChromeGap, viewer.OverlayGrip.Width);
+        Assert.IsType<PanelResizeGrip>(viewer.PanelSplitter);
+        Assert.True(viewer.PanelSplitter.Focusable);
+        Assert.Equal(PanelResizeGrip.DockGap, viewer.PanelSplitter.Width);
+        Assert.Equal(PanelResizeGrip.DockGap, viewer.OverlayGrip.Width);
         Assert.Equal(16, viewer.PanelSplitter.KeyboardIncrement);
         Assert.Equal(16, GalleryViewer.PanelSplitterStep);
     });
@@ -230,7 +234,7 @@ public sealed class GallerySidePanelTests : IDisposable
     public void ThePanelHandleIsAFocusableGridSplitterWithCommitWiring()
     {
         string side = ReadSource("Desktop/GalleryViewer.SidePanel.cs");
-        Assert.Contains("_panelSplitter = new GridSplitter", side);
+        Assert.Contains("_panelSplitter = new PanelResizeGrip", side);
         Assert.Contains("KeyboardIncrement = PanelSplitterStep", side);
         Assert.Contains("_panelSplitter.DragCompleted += (_, _) => CommitPanelWidth();", side);
         Assert.Contains("_panelSplitter.KeyUp += (_, _) => CommitPanelWidth();", side);

@@ -313,12 +313,14 @@ public sealed class GalleryShortcutSchemeTests : IDisposable
             Assert.DoesNotContain(InGallery(), command => command.Id != id && EffectiveShortcutBindings.Defaults(command, platform)
                 .Any(other => EffectiveShortcutBindings.Equivalent(other, ShortcutGesture.Parse(gesture), platform)));
         }
-        // The tools row, the filmstrip positions, the reset and the menu itself stay without a key of their own.
-        foreach (string id in new[] { "gallery.layout.tools", "gallery.layout.filmstrip-top", "gallery.layout.filmstrip-bottom", "gallery.layout.reset", "gallery.layout-menu" })
+        foreach (string id in new[] { "gallery.layout.tools", "gallery.layout.filmstrip-top", "gallery.layout.filmstrip-bottom", "gallery.layout.reset" })
         {
             CommandDefinition layout = new(id, "command." + id, "Layout row", "Layout-Zeile", "info", null, CommandScope.Gallery, new[] { "gallery-toolbar" });
             Assert.Empty(EffectiveShortcutBindings.Defaults(layout, platform));
         }
+        string viewKey = platform == ShortcutPlatform.MacOS ? "Control+Primary+V" : "Alt+V";
+        Assert.Equal(Identity(ShortcutGesture.Parse(viewKey)),
+            Identity(Assert.Single(EffectiveShortcutBindings.Defaults(CommandCatalog.Get("gallery.layout-menu"), platform))));
         // An id that is no layout command never receives such a default.
         Assert.Empty(EffectiveShortcutBindings.Defaults(CommandCatalog.Get("gallery.context-close"), platform));
     }
