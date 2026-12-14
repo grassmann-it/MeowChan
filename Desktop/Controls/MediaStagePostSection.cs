@@ -98,11 +98,15 @@ internal sealed class MediaStagePostSection : Decorator
                 : preferences.ReaderHeight;
         if (showReader) Replies.Select(id, preview ? preferences!.ReplyLimit : null);
         else Replies.Clear();
-        Read.IsVisible = Read.IsEnabled = AutomaticCapture != null || Replies.Opening != null;
+        Read.IsVisible = Read.IsEnabled = CanReadPost;
         RefreshPostBody();
         if (modeChanged) _post.InvalidateBodyMeasure();
         Present();
     }
+
+    private bool CanReadPost => _automatic || !IsExpanded
+        ? AutomaticCapture != null || Replies.Opening != null
+        : Replies.Opening != null;
 
     internal void OnRepliesLoaded()
     {
@@ -113,7 +117,7 @@ internal sealed class MediaStagePostSection : Decorator
             return;
         }
         RefreshPostBody();
-        Read.IsVisible = Read.IsEnabled = Replies.Opening != null || AutomaticCapture != null;
+        Read.IsVisible = Read.IsEnabled = CanReadPost;
         _post.InvalidateBodyMeasure();
     }
 
@@ -190,10 +194,10 @@ internal sealed class MediaStagePostSection : Decorator
 
     internal void RefreshPostBody()
     {
-        bool summary = HasAutomaticBodyText(_automaticText.Text, AutomaticCapture)
-            && (Replies.Opening == null || _automatic && !_useReplyPreview);
+        bool summary = _automatic && HasAutomaticBodyText(_automaticText.Text, AutomaticCapture)
+            && (!_useReplyPreview || Replies.Opening == null);
         _automaticText.IsVisible = summary;
-        Replies.IsVisible = _useReplyPreview && Replies.Opening != null || !_automatic && !summary;
+        Replies.IsVisible = !_automatic || _useReplyPreview && Replies.Opening != null;
     }
 
     private void Present()

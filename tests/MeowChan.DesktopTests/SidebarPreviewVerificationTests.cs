@@ -263,12 +263,16 @@ public sealed class SidebarPreviewVerificationTests
                     }
 
                     Button edit = Assert.IsType<Button>(sidebar.StageBar?.RateAndTag);
-                    Assert.True(favorite.IsEffectivelyVisible && edit.IsEffectivelyVisible);
+                    ToggleButton rating = Assert.IsType<ToggleButton>(sidebar.StageBar?[MediaStageSlot.Rating]?
+                        .GetVisualDescendants().OfType<ToggleButton>().ElementAtOrDefault(2));
+                    Assert.True(favorite.IsEffectivelyVisible && edit.IsEffectivelyVisible && rating.IsEffectivelyVisible);
                     if (wrongSha)
                     {
                         Assert.False(favorite.IsEffectivelyEnabled);
+                        Assert.False(rating.IsEffectivelyEnabled);
                         Assert.False(edit.IsEffectivelyEnabled);
                         Click(window, favorite);
+                        Click(window, rating);
                         Click(window, edit);
                         Assert.Null(QuickTagPopover.Current);
                         Assert.Empty(session.GetFavorites());
@@ -277,25 +281,26 @@ public sealed class SidebarPreviewVerificationTests
                         return;
                     }
 
-                    await WaitAsync(window, () => favorite.IsEffectivelyEnabled && edit.IsEffectivelyEnabled, $"the {host} actions to enable");
+                    await WaitAsync(window, () => favorite.IsEffectivelyEnabled && rating.IsEffectivelyEnabled && edit.IsEffectivelyEnabled,
+                        $"the {host} actions to enable");
                     Click(window, favorite);
                     await WaitAsync(window, () => session.GetFavorites().Any(), "the favorite write");
                     Assert.Equal(key, Assert.Single(session.GetFavorites()).Key);
-                    await WaitAsync(window, () => edit.IsEffectivelyEnabled && favorite.IsChecked == true, "the saved favorite to appear");
-                    Click(window, edit);
-                    await WaitAsync(window, () => QuickTagPopover.Current?.DecisionRow is { View.Available: true } decisions
-                        && decisions.StarButtons[2].IsAttachedToVisualTree(), "the flyout rating to enable");
-                    ToggleButton rating = QuickTagPopover.Current!.DecisionRow!.StarButtons[2];
+                    await WaitAsync(window, () => rating.IsEffectivelyEnabled && edit.IsEffectivelyEnabled && favorite.IsChecked == true,
+                        "the saved favorite to appear");
                     ContextGestures.Click(rating);
                     await WaitAsync(window, () => session.GetMediaRating(key) == 3 && rating.IsChecked == true, "the third star to persist");
                     Assert.Equal(key, Assert.Single(session.GetMediaRatings()).Key);
-                    QuickTagPopover.Current!.Close();
                     await WaitAsync(window, () => edit.IsEffectivelyEnabled && QuickTagPopover.Current == null, "the tag editor to enable");
                     Click(window, edit);
                     string inputId = (host == "Reader" ? "Archive" : host) + "TagPopoverInput";
-                    await WaitAsync(window, () => Find<IdentitySuggestionBox>(window, inputId) is { IsKeyboardFocusWithin: true }, "the sidebar tag field");
-                    IdentitySuggestionBox input = Visible<IdentitySuggestionBox>(window, inputId);
+                    IdentitySuggestionBox? FindTagInput() => Find<IdentitySuggestionBox>(window, inputId)
+                        ?? (host == "Media" ? Find<IdentitySuggestionBox>(window, "ReaderMediaSidebarInlineTagsInput") : null);
+                    await WaitAsync(window, () => FindTagInput() is { IsKeyboardFocusWithin: true }, "the sidebar tag field");
+                    IdentitySuggestionBox input = Assert.IsType<IdentitySuggestionBox>(FindTagInput());
                     input.Text = tag;
+                    input.Dismiss();
+                    input.Focus();
                     TopLevel popup = TopLevel.GetTopLevel(input)!;
                     popup.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
                     popup.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);

@@ -736,12 +736,13 @@ public partial class MainWindow
         // A changed store calls Present(), invalidating the menu that admitted this action.
         // Validate before our refresh, then guard the deferred focus against the NEW presentation.
         bool restoreFocus = presentationCurrent();
+        bool gridOrigin = origin != null && (ReferenceEquals(origin, page.Grid) || page.Grid.IsVisualAncestorOf(origin));
         object? rows = page.Grid.ItemsSource;
         page.RefreshUserData();
         if (restoreFocus)
         {
-            // A refreshed/recycled container is no longer the old keyboard origin.
-            page.RestoreMediaMenuActionFocus(ReferenceEquals(rows, page.Grid.ItemsSource) ? origin : null,
+            // A refreshed/recycled grid container is no longer the old keyboard origin, whereas an origin outside the grid (such as the stage) stays mounted.
+            page.RestoreMediaMenuActionFocus(!gridOrigin || ReferenceEquals(rows, page.Grid.ItemsSource) ? origin : null,
                 () => hostCurrent() && !OwnedWindows.Any(window => window.IsVisible && !MeowChan.Desktop.Views.Shortcuts.ShortcutsWindow.IsPassive(window)));
         }
     }

@@ -291,6 +291,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal bool CanExposeStageSections => !IsStageSectionCovered && !IsStageSectionProtected && CanUseMediaActions
         && (!PictureIsStale && _bitmap != null
+            || _verifiedWithoutPicture
             || _localVideo is { Player: { } playing } video && video.IsPlayerFor(playing, _mediumKey));
 
     private void SyncStageLayoutState()

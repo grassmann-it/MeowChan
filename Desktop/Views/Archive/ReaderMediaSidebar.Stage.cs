@@ -150,6 +150,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void UseCompactStageChrome(MediaStageLayout stage, bool externalStage)
     {
+        InitializeOverlayChrome();
         if (!_dockStageHeader)
             UseDockStageHeader(_rateAndTagButton, _headerFavorite, Open, InfoToggle);
         _card.Children.Remove(_stageFactSummary);

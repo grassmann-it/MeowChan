@@ -502,8 +502,14 @@ public partial class MainWindow
         QueueInspectorContentLayout();
     }
 
+    private static bool SameInspectorEntry(GalleryEntry? left, GalleryEntry? right) =>
+        ReferenceEquals(left, right) || left != null && right != null
+        && left.EntryKey == right.EntryKey && left.Asset.Sha256 == right.Asset.Sha256 && left.Asset.Length == right.Asset.Length;
+
     private bool InspectorSplitIsCurrent(GalleryEntry entry) => !_isClosing
-        && ReferenceEquals(InspectorSplitCurrent, entry) && ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)
+        && SameInspectorEntry(InspectorSplitCurrent, entry)
+        && (ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)
+            || _inspectorSplitEntries.Any(candidate => SameInspectorEntry(candidate, entry)))
         && AllowsInspectorSplitMedia(entry);
 
     private void ConfigureInspectorMediaFacts(ReaderMediaSidebar sidebar)
