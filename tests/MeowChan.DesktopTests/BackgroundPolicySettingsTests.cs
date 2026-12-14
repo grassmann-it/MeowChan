@@ -268,6 +268,7 @@ public sealed class BackgroundPolicySettingsTests
         SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
         try
         {
+            OpenStorageGroup(editor, "SettingsBackgroundPolicyGroup");
             Assert.Contains(new Config().PluginMaximumProductionWorkers.ToString(Texts.Culture), editor.ProductionWorkersHint);
             ToggleSwitch input = Assert.Single(editor.GetLogicalDescendants().OfType<ToggleSwitch>(),
                 control => AutomationProperties.GetAutomationId(control) == "BackgroundProfileEnabledInput");
@@ -425,6 +426,10 @@ public sealed class BackgroundPolicySettingsTests
         SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
         try
         {
+            string group = name is nameof(Config.PluginSourcesPerWorker) or nameof(Config.PluginSharedCrashIsolationThreshold)
+                or nameof(Config.PluginConsecutiveFailedStartLimit) or nameof(Config.PluginExitDrainGraceSeconds)
+                ? "SettingsWorkerBudgetsHeading" : "SettingsBackgroundPolicyGroup";
+            OpenStorageGroup(editor, group);
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => AutomationProperties.GetAutomationId(control) == name + "Input");
             Assert.Equal(((decimal)minimum, (decimal)maximum, (decimal?)maximum), (input.Minimum, input.Maximum, input.Value));
@@ -452,6 +457,12 @@ public sealed class BackgroundPolicySettingsTests
         save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
+    private static void OpenStorageGroup(SettingsEditor editor, string name)
+    {
+        editor.SelectCategory("settings.worker-budgets");
+        editor.FindControl<Expander>(name)!.IsExpanded = true;
+    }
+
     [Theory]
     [InlineData(nameof(Config.CompletedMediaVerificationReadMiBPerMinute))]
     [InlineData(nameof(Config.FolderSourceHashReadMiBPerMinute))]
@@ -465,6 +476,8 @@ public sealed class BackgroundPolicySettingsTests
             SettingsEditor editor = new(new Config()) { IsAvailable = true };
             try
             {
+                OpenStorageGroup(editor, name == nameof(Config.FolderSourceHashReadMiBPerMinute)
+                    ? "SettingsLimitsGroup" : "SettingsBackgroundPolicyGroup");
                 NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                     control => AutomationProperties.GetAutomationId(control) == name + "Input");
                 foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()))
