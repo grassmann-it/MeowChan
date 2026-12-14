@@ -164,6 +164,8 @@ internal sealed class MediaStageBar : Panel
     internal bool NavigationOnly { get; init; }
     private bool _compactNavigation;
     private double NavigationButtonWidth => _compactNavigation ? 22 : Control;
+    private double MinimumPositionWidth => _compactNavigation && _details == null && !KeepFullPosition
+        ? 42 : DockStageMetrics.PositionWidth;
     internal bool CompactNavigation
     {
         set
@@ -171,7 +173,7 @@ internal sealed class MediaStageBar : Panel
             if (_compactNavigation == value) return;
             _compactNavigation = value;
             Previous.Width = Next.Width = NavigationButtonWidth;
-            Position.MinWidth = value ? 42 : DockStageMetrics.PositionWidth;
+            Position.MinWidth = MinimumPositionWidth;
             InvalidateMeasure();
         }
     }
@@ -673,7 +675,7 @@ internal sealed class MediaStageBar : Panel
         + (Order.Any(slot => slot < MediaStageSlot.More && IsOffered(slot)) ? GroupGap : 0);
 
     private bool IsOffered(MediaStageSlot slot) => this[slot]?.IsVisible == true;
-    private double PositionWidth() => Math.Max(_compactNavigation && _details == null ? 42 : DockStageMetrics.PositionWidth, _lastPositionWidth);
+    private double PositionWidth() => Math.Max(MinimumPositionWidth, _lastPositionWidth);
     private double NavigationWidth => 2 * NavigationButtonWidth;
     private double LeftGroupGap(double gap) => Order.Any(slot => slot < MediaStageSlot.More && IsOffered(slot) && !_overflow.Contains(slot)) ? gap : 0;
 

@@ -277,7 +277,8 @@ public sealed class MediaStageContractTests
         }
         if (bar.Bounds.Width >= 320)
         {
-            Assert.True(bar.Position.Bounds.Width >= DockStageMetrics.PositionWidth - 0.5, $"{where}: the position is narrower than 52");
+            Assert.True(bar.Position.Bounds.Width >= DockStageMetrics.PositionWidth - 0.5,
+                $"{where}: the position is narrower than {DockStageMetrics.PositionWidth} DIP");
             Assert.True(bar.Position.Bounds.Width + 0.5 >= bar.Position.DesiredSize.Width, $"{where}: the position text is cut");
         }
     }
