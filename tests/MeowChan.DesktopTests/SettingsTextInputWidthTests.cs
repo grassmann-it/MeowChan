@@ -277,10 +277,15 @@ public sealed class SettingsTextInputWidthTests
                 Assert.Single(root.GetVisualDescendants().OfType<T>(), control => AutomationProperties.GetAutomationId(control) == id);
         });
 
-    private static double ResetWidth(Control input) =>
-        input.Parent is DockPanel dock
-            ? dock.Children.OfType<Button>().Where(button => button.IsVisible).Sum(button => button.Bounds.Width + button.Margin.Right)
-            : 0;
+    private static double ResetWidth(Control input)
+    {
+        if (input.Parent is not DockPanel dock || !dock.Classes.Contains("settings-reset-value")) return 0;
+        Border slot = Assert.Single(dock.Children.OfType<Border>(),
+            border => border.Child is Button { Name: "SettingModifiedResetButton" });
+        Assert.Equal(36, slot.Bounds.Width, precision: 1);
+        Assert.Equal(Dock.Left, DockPanel.GetDock(slot));
+        return slot.Bounds.Width;
+    }
 
     private sealed class StubHttpHandler : HttpMessageHandler
     {

@@ -170,7 +170,9 @@ public sealed class SettingsActionLayoutTests
             AssertAligned(framesActions.Left, framesBrowse.Left);
             AssertAligned(framesActions.Right, framesBrowse.Right);
             AssertAligned(WorkspaceTokens.Space(8), framesActions.Top - framesPath.Bottom);
-            Button reset = Assert.Single(Assert.IsType<DockPanel>(frames.Parent).Children.OfType<Button>());
+            Border resetSlot = Assert.Single(Assert.IsType<DockPanel>(frames.Parent).Children.OfType<Border>());
+            AssertAligned(36, resetSlot.Bounds.Width);
+            Button reset = Assert.IsType<Button>(resetSlot.Child);
             Assert.Equal("rotate-ccw", IconButtons.KeyOf(reset));
             Assert.True(reset.IsEffectivelyVisible);
             reset.BringIntoView();
@@ -312,7 +314,7 @@ public sealed class SettingsActionLayoutTests
                 AssertAligned(Box(theme).Left, Box(color).Left);
                 Assert.InRange(Box(theme).Width, 1, 400);
                 Assert.True(resetBounds.Left >= Box(header).Left && resetBounds.Right <= Box(header).Right);
-                AssertAligned(gap, Box(resetColor).Left - Box(color).Right);
+                AssertAligned(gap, Box(color).Left - Box(resetColor).Right);
                 AssertAligned(Box(color).Center.Y, Box(resetColor).Center.Y);
 
                 double maxOffset = scroll.Extent.Height - scroll.Viewport.Height;

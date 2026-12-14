@@ -40,7 +40,7 @@ public sealed class SeparatorHairlineQuickWinTests
     });
 
     [Theory]
-    [InlineData(false, "#24ECECEE", "#241D1C1A")]
+    [InlineData(false, "#24F2F1F6", "#241D1C1A")]
     [InlineData(true, "#303037", "#948A7D")]
     public void BothSeparatorsFollowTheLiveThemeWithOrWithoutTheLineToken(bool borderOnly, string dark, string light) =>
         WithSeparators(borderOnly, (window, panel, header) =>

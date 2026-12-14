@@ -43,7 +43,7 @@ public sealed class SettingsNumberHintTests(ITestOutputHelper output)
                 Texts.SetLanguage("en");
                 using IDisposable features = DesktopFeatureFlags.OverrideForTests(marketplace: false, localTagger: true);
                 using SettingsEditor editor = new(new Config());
-                var inputs = editor.GetLogicalDescendants().OfType<NumericUpDown>().ToArray();
+                var inputs = editor.SettingsFormControls().OfType<NumericUpDown>().ToArray();
                 Assert.True(inputs.Length > 210, $"Expected fixed and generated fields, found {inputs.Length}.");
                 output.WriteLine($"Checking {inputs.Length} numeric inputs across {Texts.Languages.Count} languages.");
                 Assert.Empty(Texts.ValidateBuiltInCatalogs());

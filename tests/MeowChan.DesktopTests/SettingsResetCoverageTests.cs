@@ -226,7 +226,7 @@ public sealed class SettingsResetCoverageTests : IDisposable
         {
             editor.IsAvailable = true;
             NumericUpDown limit = ById<NumericUpDown>(editor, "SidebarPreviewMaximumPixelsInput");
-            Button save = ById<Button>(editor, "SaveSettingsButton");
+            Button save = Assert.IsType<Button>(editor.FindControl<Button>("SaveSettingsButton"));
             Assert.Equal(1m, limit.Minimum);
             Assert.Equal(80m, limit.Maximum);
             Assert.Equal(1m, limit.Increment);
@@ -626,7 +626,8 @@ public sealed class SettingsResetCoverageTests : IDisposable
                     continue;
                 if (control.Name is { } name && name.EndsWith("Input", StringComparison.Ordinal))
                     continue;
-                if (control is ComboBox && control.Parent is Panel parent && parent.Children.Any(sibling => sibling.Name == "BooruTabSourcePrefixInput"))
+                if (control is ComboBox && control.Parent is Panel parent
+                    && SettingsEditor.SettingsControls(parent).Any(sibling => sibling.Name == "BooruTabSourcePrefixInput"))
                     continue;
                 unnamed.Add(page + "/" + control.GetType().Name + " (Name=" + (control.Name ?? "<null>") + ")");
             }

@@ -299,6 +299,6 @@ public sealed class SettingsModifiedRowsTests : IDisposable
         Assert.Single(row.GetLogicalDescendants().OfType<Border>(), dot => dot.Name == "SettingModifiedDot");
 
     private static Button FindReset(Control input) =>
-        Assert.Single(Assert.IsType<DockPanel>(input.Parent).Children.OfType<Button>(),
+        Assert.Single(Assert.IsType<DockPanel>(input.Parent).Children.OfType<Border>().Select(border => border.Child).OfType<Button>(),
             button => button.Name == "SettingModifiedResetButton");
 }

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Views.Shortcuts;
 
@@ -79,7 +80,9 @@ public sealed class ShortcutsWindowTests : IDisposable
         Assert.Contains(editor.ActionList.Items.OfType<ListBoxItem>(), i => i.Tag as string == "navigation.status");
         editor.SearchInput.Text = "no action is called like this";
         Assert.Empty(editor.ActionList.Items);
-        Assert.True(((TextBlock)Field(editor, "_empty")).IsVisible);
+        WorkspaceEmptyState empty = Assert.IsType<WorkspaceEmptyState>(Field(editor, "_empty"));
+        Assert.True(empty.IsVisible);
+        Assert.Equal(Texts.T("shortcuts.window.empty"), empty.Sentence!.Text);
     }
 
     [Fact]

@@ -171,16 +171,22 @@ public sealed class SettingsCategoryNavigationTests
             ShortcutEditor shortcuts = editor.FindControl<ShortcutEditor>("ShortcutsEditor")!;
             Control settingsContent = editor.FindControl<Control>("SettingsContent")!;
 
-            // Early return in SectionNavigationController.NavigateTo (target invisible): neither click nor Toggle()
-            // may desynchronize IsChecked from the displayed page.
+            // The page can mount while its optional scroll target is hidden. Both category actions
+            // must keep the selection and mounted page in sync even if that scroll cannot happen.
             shortcuts.SectionHeading.IsVisible = false;
             try
             {
                 ContextGestures.Click(shortcutsButton);
                 Settle(window);
-                AssertSynced(editor, "settings.interface");
+                AssertSynced(editor, "settings.shortcuts");
 
+                ContextGestures.Click(interfaceButton);
+                Settle(window);
+                AssertSynced(editor, "settings.interface");
                 ToggleProvider(shortcutsButton).Toggle();
+                Settle(window);
+                AssertSynced(editor, "settings.shortcuts");
+                ContextGestures.Click(interfaceButton);
                 Settle(window);
                 AssertSynced(editor, "settings.interface");
             }

@@ -93,7 +93,7 @@ public sealed class ShellGuardSweepTests
             Button add = window.FindControl<Button>("AddUrlButton")!;
             BoardArchiveLocation archive = Assert.IsType<BoardArchiveLocation>(
                 session.FindBoardArchive(BoardArchiveHostTests.BoardUrl, fromBoard: true));
-            Task OpenArchive() => (Task)Method<MainWindow>("OpenBoardArchiveAsync").Invoke(window, [archive, add])!;
+            Task OpenArchive() => (Task)Method<MainWindow>("OpenBoardArchiveAsync").Invoke(window, [archive, add, null])!;
 
             // A dialog cannot open against a hidden owner.
             window.Hide();

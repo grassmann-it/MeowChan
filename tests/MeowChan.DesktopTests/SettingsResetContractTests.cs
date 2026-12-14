@@ -115,7 +115,9 @@ public sealed class SettingsResetContractTests
         Assert.DoesNotContain(markup.Descendants(), element => (string?)element.Attribute(x + "Name") == "SettingsResetStatus");
 
         string[] keys = SettingsResetCatalog.Entries.Select(entry => entry.Key).ToArray();
-        Assert.Equal(13, keys.Length);
+        Assert.Equal(17, keys.Length);
+        Assert.All(new[] { "settings.reset.group", "settings.modified.emptyValue", "settings.modified.on", "settings.modified.off" },
+            key => Assert.Contains(key, keys));
         Assert.Equal(keys.Length, keys.Distinct(StringComparer.Ordinal).Count());
         Assert.All(keys, key =>
         {
