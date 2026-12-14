@@ -793,7 +793,8 @@ internal sealed partial class BooruMediaSidebar
             double autoRoom = _showPreview ? Math.Max(0, remaining - naturalStage) : remaining;
             if (_sectionChoices != null)
             {
-                FitSections(width, autoRoom, split: false);
+                // Explicit Info expansion can share the room above the stage's minimum height with the tags.
+                FitSections(width, _sectionChoices.Info == true ? manualRoom : autoRoom, split: false);
                 MeasureInfo(width, manualRoom - (_tagsSection.IsVisible ? _tagHeadingLayout.DesiredSize.Height : 0));
             }
             else MeasureInfo(width, remaining - MinimumTagsHeight());
