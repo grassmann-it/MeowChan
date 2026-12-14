@@ -21,6 +21,7 @@ using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Tags;
 

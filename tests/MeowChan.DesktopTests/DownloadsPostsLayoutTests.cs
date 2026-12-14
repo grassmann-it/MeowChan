@@ -80,7 +80,7 @@ public sealed class DownloadsPostsLayoutTests
         Directory.CreateDirectory(tempDir);
         try
         {
-            string settingsPath = Path.Combine(tempDir, Config.SettingsFileName);
+            string settingsPath = Path.Combine(tempDir, "settings.json");
             File.WriteAllText(settingsPath, """
             {
               "SchemaVersion": 1,

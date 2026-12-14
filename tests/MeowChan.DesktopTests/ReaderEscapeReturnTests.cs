@@ -4,6 +4,8 @@ using Avalonia.Input;
 using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
+using MeowChan.Interfaces;
 
 namespace MeowChan.DesktopTests;
 

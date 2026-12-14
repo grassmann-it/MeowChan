@@ -12,13 +12,16 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Diagnostics;
 using MeowChan.Gallery;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopTests;
 
@@ -84,7 +87,7 @@ public sealed class MediaNonBlockingIndexTests
             }
         };
         // Non-default sort used to skip cached preview and wait on the full rebuild.
-        page.RestoreSort(MediaLibrarySort.Name, MediaLibrarySortDirection.Ascending);
+        page.RestoreSort(MediaLibrarySort.Name, MediaLibrarySortDirection.Default);
 
         Window window = new()
         {
@@ -208,7 +211,7 @@ public sealed class MediaNonBlockingIndexTests
             new ArchiveCleanupFixtures.Asset(BooruMediaKey.Original(target).StorageId,
                 BooruOriginalDownloadPlan.Variant, "777.bmp", "777.bmp", bmp));
         MediaAssetSnapshot manifest = await MediaAssetReader.OpenAsync(booruDir, profile, lifetime.Token);
-        string localAssetId = Assert.Single(manifest.Assets).AssetId;
+        string localAssetId = Assert.Single(manifest.GetPage()).AssetId;
 
         DateTimeOffset seenAt = DateTimeOffset.UnixEpoch.AddHours(1);
         BooruPostClaim claim = new(target.SourceId, target.PostId, BooruPostClaimPresence.Rating,

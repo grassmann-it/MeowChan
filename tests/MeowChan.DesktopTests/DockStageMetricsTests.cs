@@ -1181,10 +1181,10 @@ public sealed class DockStageMetricsTests
             {
                 DecisionKeyContext = fileOnly ? "tagging" : "reader"
             };
-            MediaInfoSection? post = fileOnly ? sidebar.CreatePostSection() : null;
-            sidebar.AttachStageBar("VerticalShiftIBar", fileOnly: fileOnly, post: post, sections: true);
+            MediaStagePostSection? postDock = fileOnly ? new(sidebar, new MediaPostRepliesView(includeOpening: true)) : null;
+            sidebar.AttachStageBar("VerticalShiftIBar", fileOnly: fileOnly, post: postDock, sections: true);
             sidebar.ConfigureStageSections(new());
-            if (post != null)
+            if (postDock?.Section is { } post)
             {
                 sidebar.SetSectionExposureCallback(exposed =>
                 {
