@@ -86,12 +86,23 @@ public sealed class DesignEffectsFx11Tests : IDisposable
         [
             "Border.panel-drag-symbol",
             "FlyoutPresenter.dock-layout-menu /template/ Border",
+            "FlyoutPresenter.gallery-overflow /template/ Border",
+            "FlyoutPresenter.admission-results /template/ Border",
+            "FlyoutPresenter.reading-history /template/ Border",
+            "FlyoutPresenter.quick-tag-popover /template/ Border",
+            "FlyoutPresenter.quick-settings /template/ Border",
+            "FlyoutPresenter.reader-thread-info /template/ Border",
+            "FlyoutPresenter.theme-color-picker /template/ Border",
+            "FlyoutPresenter.help-popover /template/ Border",
+            "FlyoutPresenter.workspace-popover /template/ Border",
+            "FlyoutPresenter.confirm-popover /template/ Border",
             "MenuFlyoutPresenter.dock-layout-menu /template/ Border",
             "Border.dock-media-flyout-frame",
             "ContextMenu.thread-status-menu /template/ Border"
         ];
-        XElement[] popupStyles = popupSelectors.Select(selector => Assert.Single(boxShadowStyles,
-            style => (string?)style.Attribute("Selector") == selector)).ToArray();
+        static string[] Selectors(XElement style) => ((string)style.Attribute("Selector")!).Split(',', StringSplitOptions.TrimEntries);
+        XElement[] popupStyles = boxShadowStyles.Where(style => Selectors(style).Any(popupSelectors.Contains)).ToArray();
+        Assert.Equal(popupSelectors.Order(StringComparer.Ordinal), popupStyles.SelectMany(Selectors).Order(StringComparer.Ordinal));
         foreach (XElement style in popupStyles)
             Assert.Equal("{DynamicResource Workspace.Shadow.Popup}", (string?)Assert.Single(style.Elements(A + "Setter"),
                 setter => (string?)setter.Attribute("Property") == "BoxShadow").Attribute("Value"));
@@ -101,7 +112,7 @@ public sealed class DesignEffectsFx11Tests : IDisposable
         Assert.NotEmpty(effectStyles);
         foreach (XElement style in effectStyles)
         {
-            foreach (string selector in ((string)style.Attribute("Selector")!).Split(", "))
+            foreach (string selector in Selectors(style))
                 Assert.StartsWith(prefix, selector, StringComparison.Ordinal);
         }
 

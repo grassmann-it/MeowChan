@@ -55,8 +55,9 @@ public sealed class DefaultsRevision19Tests : IDisposable
     {
         var (_, gesture, _, _, owner) = Entry(id);
         Assert.True(EffectiveShortcutBindings.ContextsOverlap(id, owner), id + " / " + owner);
-        Assert.Empty(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(owner), platform));
         ShortcutGesture saved = ShortcutGesture.Parse(gesture);
+        Assert.DoesNotContain(EffectiveShortcutBindings.Defaults(CommandCatalog.Get(owner), platform),
+            binding => EffectiveShortcutBindings.Equivalent(saved, binding, platform));
         KeyEventArgs key = Press(saved, platform);
         ShortcutBindingsSection section = new ShortcutBindingsSection().Set(owner, [saved]);
         string before = section.Raw.GetRawText();

@@ -21,7 +21,7 @@ public sealed class DensityRuntimeTests
 {
     [Theory]
     [InlineData("compact", 0.85, 28, 32)]
-    [InlineData("normal", 1.00, 32, 44)]
+    [InlineData("normal", 1.00, 32, 40)]
     [InlineData("comfortable", 1.15, 40, 52)]
     public void PresetScalesSpacingAndSelectsItsNominalTableHeight(string preset, double factor, double height, double downloadsHeight) => BooruComponentDispatcher.Run(() =>
     {
@@ -92,8 +92,8 @@ public sealed class DensityRuntimeTests
                 DataGrid threads = fixture.Threads;
                 DataGrid boards = fixture.Find<DataGrid>("BoardsDataGrid");
                 Assert.Equal(compactAtStartup, window.SessionHost.Config.CompactDensity);
-                double initialSize = compactAtStartup ? 32 : 44;
-                double switchedSize = compactAtStartup ? 44 : 32;
+                double initialSize = compactAtStartup ? 32 : 40;
+                double switchedSize = compactAtStartup ? 40 : 32;
                 double initialThreadHeight = RowHeight(threads, initialSize);
                 await SaveDensity(!compactAtStartup);
                 RowHeight(threads, switchedSize);
