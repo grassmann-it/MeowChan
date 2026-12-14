@@ -102,8 +102,8 @@ public sealed class MediaPanelTests
     // below 850 DIP (616 toolbar + 180 list + 54 chrome), and both come back in the reverse order on widening.
     [Theory]
     [InlineData(1400, true, true)]
-    [InlineData(1108, true, true)]   // 616 + 54 + 18 + 180 + 240: both sidebars at their minimum
-    [InlineData(1107, false, true)]  // the viewer folds first
+    [InlineData(1120, true, true)]   // 616 + 54 + 30 + 180 + 240: both sidebars at their minimum
+    [InlineData(1119, false, true)]  // the viewer folds first
     [InlineData(851, false, true)]
     [InlineData(850, false, true)]   // the tag list and a 616 DIP toolbar fit exactly
     [InlineData(849, false, false)]  // the tag list yields too

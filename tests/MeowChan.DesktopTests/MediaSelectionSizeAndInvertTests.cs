@@ -270,6 +270,7 @@ public sealed class MediaSelectionSizeAndInvertTests : IDisposable
         SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
         try
         {
+            Assert.True(editor.RevealSetting(nameof(Config.ContactSheetMaxTiles)));
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => AutomationProperties.GetAutomationId(control) == "ContactSheetMaxTilesInput");
             Assert.Equal((1m, 500m, (decimal?)150m), (input.Minimum, input.Maximum, input.Value));
