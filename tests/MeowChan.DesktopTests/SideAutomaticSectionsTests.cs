@@ -406,6 +406,37 @@ public sealed class SideAutomaticSectionsTests
         });
 
     [Theory]
+    [InlineData(710, 16d / 9, 400)]
+    [InlineData(900, 16d / 9, 507)]
+    [InlineData(710, 2d / 3, 588)]
+    [InlineData(710, 1, 588)]
+    public void MediaSideStageFitsThePictureAndAnchorsCollapsedHeaders(double width, double aspect, double stageHeight) =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            var (stage, picture, _, sections) = CreateStage(aspect);
+            stage.FitMediaSideStage = true;
+            foreach (MediaInfoSection section in sections)
+                section.Present(() => new Border { Height = 500 });
+            Size size = new(width, 724);
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.Equal(width, picture.Bounds.Width);
+            Assert.Equal(stageHeight, picture.Bounds.Height);
+            Assert.All(sections, section => Assert.False(section.Expanded));
+            Assert.Equal(size.Height, stage.Sections.Bounds.Bottom);
+            Assert.Equal(sections[0].Bounds.Bottom, sections[1].Bounds.Top);
+            Assert.Equal(sections[1].Bounds.Bottom, sections[2].Bounds.Top);
+
+            sections[1].Header.IsChecked = true;
+            stage.ReleaseSideGeometry();
+            ReaderMediaSidebarLayoutTests.Layout(stage, size);
+            Assert.True(sections[1].Expanded);
+            Assert.InRange(picture.Bounds.Height, MediaTagDockPreferences.MinimumStageDefault, stageHeight - 1);
+            Assert.Equal(size.Height, stage.Sections.Bounds.Bottom);
+            Assert.Equal(sections[0].Bounds.Bottom, sections[2].Bounds.Top);
+        });
+
+    [Theory]
     [InlineData(null, false)]
     [InlineData("   ", false)]
     [InlineData("Blowjob", false)]

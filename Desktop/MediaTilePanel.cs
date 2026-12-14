@@ -56,7 +56,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             if (KeepHiddenMediaViewport) return;
             Rect previous = _viewport;
             _viewport = e.EffectiveViewport;
-            if (StageInitialMediaViewport && !_initialViewportReady && _viewport != previous)
+            if (MountedOwner != null && _viewport != previous)
                 InvalidateMeasure();
             if (previous != default && (Math.Abs(previous.Top - _viewport.Top) > 0.5 || Math.Abs(previous.Left - _viewport.Left) > 0.5))
                 Motion.CompositionMotion.NotifyGalleryScroll();

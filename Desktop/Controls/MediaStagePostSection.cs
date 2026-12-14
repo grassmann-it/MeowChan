@@ -36,6 +36,8 @@ internal sealed class MediaStagePostSection : Decorator
     {
         var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true);
         layout.FitMediaSideStage = true;
+        layout.PictureChromeHeight = sidebar.MediaSidePictureChromeHeight;
+        sidebar.UseResponsiveMediaPicture();
         Child = layout;
         AttachSections(layout.Sections);
     }

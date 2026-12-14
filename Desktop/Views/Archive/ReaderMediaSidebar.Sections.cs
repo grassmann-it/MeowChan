@@ -98,6 +98,7 @@ internal sealed partial class ReaderMediaSidebar
                 AutoExpand = _allowAutomaticSections && !_sections.UsesHorizontalPreference
                     ? _sections.SideAutomatic : _sectionPreferences.AutoExpand
             };
+            _sectionLayout?.ReleaseSideGeometry();
             _saveSections?.Invoke(_sectionPreferences);
             InfoVisibilityChanged?.Invoke();
         };
@@ -171,6 +172,7 @@ internal sealed partial class ReaderMediaSidebar
             _sectionPreferences.OpenSection, _sectionPreferences.HorizontalInfoHidden,
             automatic: _allowAutomaticSections && _sectionPreferences.UsesAutomaticSections);
         _sections?.RestoreOverrides(_sectionPreferences.SectionOverrides, _sectionPreferences.OpenSectionOverrides);
+        _sectionLayout?.ReleaseSideGeometry();
     }
 
     private bool _horizontalStageInfo;

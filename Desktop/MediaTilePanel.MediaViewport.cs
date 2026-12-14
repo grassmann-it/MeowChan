@@ -5,6 +5,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -80,6 +81,14 @@ public sealed partial class MediaTilePanel
         int lastRow = (count - 1) / Columns;
         Size extent = new(cell.Width * Columns, (lastRow + 1) * cell.Height);
         Rect viewport = _viewport.Intersect(new Rect(extent));
+        // A column change can shrink the extent past the previous viewport while
+        // the ScrollContentPresenter is still clamping its offset.
+        if (viewport.Height <= 0 && _scrollAnchors is ScrollContentPresenter presenter && presenter.Viewport.Height > 0)
+        {
+            double height = Math.Min(extent.Height, presenter.Viewport.Height);
+            double top = Math.Clamp(presenter.Offset.Y, 0, extent.Height - height);
+            viewport = new Rect(0, top, extent.Width, height);
+        }
         double buffer = viewport.Height * CacheLength;
         int first = Math.Min(lastRow, Math.Max(0, (int)((viewport.Top - buffer) / cell.Height))) * Columns;
         int bufferedLastRow = (int)((viewport.Bottom + buffer) / cell.Height);

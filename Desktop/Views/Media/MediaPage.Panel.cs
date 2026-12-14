@@ -1152,7 +1152,10 @@ public sealed partial class MediaPage
             frame = new Size(Math.Max(1, _layout.PanelWidth - 32), Math.Max(1, height - 200));
         }
         if (!panel.IsBottomDock && aspect is > 0 && panel.Bounds.Height > DockStageMetrics.BandHeight)
-            frame = new Size(frame.Width, Math.Min(frame.Width / aspect.Value, panel.Bounds.Height - DockStageMetrics.BandHeight));
+        {
+            double width = Math.Max(frame.Width, panel.Bounds.Width);
+            frame = new Size(width, Math.Min(width / aspect.Value, panel.Bounds.Height - DockStageMetrics.BandHeight));
+        }
         return ReaderMediaSidebarRules.PhysicalTarget(frame, TopLevel.GetTopLevel(panel)?.RenderScaling ?? TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
     }
 
@@ -1298,6 +1301,7 @@ public sealed partial class MediaPage
             panel.SingleClickActs = row != null;
             panel.SetVideoFrameAspect(entry?.Kind == SavedMediaKind.Video
                 ? panel.DockPosterAspect
+                    ?? entry.DisplayAspect
                     ?? InspectorPostMediaLayout.Aspect(_panelLocalPreviewAsset?.Attachment?.Width, _panelLocalPreviewAsset?.Attachment?.Height)
                     ?? InspectorPostMediaLayout.DefaultVideoAspect
                 : null);

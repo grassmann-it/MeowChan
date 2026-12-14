@@ -57,6 +57,7 @@ internal sealed class MediaTagDock : Panel
     internal Func<string?>? ShortcutsHint { get; set; }
     internal Action<bool>? Requested { get; set; }
     internal double HeaderHeight { get; private set; }
+    internal double HeaderGap { get; set; }
     private IReadOnlyList<string>? _tags;
     private string? _blocked;
 
@@ -114,8 +115,9 @@ internal sealed class MediaTagDock : Panel
 
     internal double MeasureExpanded(double width)
     {
-        _editor.Measure(new Size(width, double.PositiveInfinity));
-        return MeasureHeader(width) + 1 + _editor.DesiredSize.Height;
+        var content = (Control)_editor.Content!;
+        content.Measure(new Size(width, double.PositiveInfinity));
+        return MeasureHeader(width) + 1 + content.DesiredSize.Height;
     }
 
     internal void Present(IReadOnlyList<string>? tags, string? blocked, bool exposed, int previewRows = 2)
@@ -184,7 +186,7 @@ internal sealed class MediaTagDock : Panel
         double header = MeasureHeader(availableSize.Width);
         _rule.Measure(availableSize);
         _top.Measure(availableSize);
-        double chrome = header + _rule.DesiredSize.Height;
+        double chrome = header + _rule.DesiredSize.Height + HeaderGap;
         _editor.Measure(new Size(availableSize.Width, Math.Max(0, availableSize.Height - chrome)));
         double width = double.IsFinite(availableSize.Width) ? availableSize.Width
             : Math.Max(_head.DesiredSize.Width, _editor.DesiredSize.Width);
@@ -194,8 +196,8 @@ internal sealed class MediaTagDock : Panel
     protected override Size ArrangeOverride(Size finalSize)
     {
         double rule = _rule.DesiredSize.Height;
-        double editor = Math.Max(0, finalSize.Height - HeaderHeight - rule);
-        _head.Arrange(new Rect(0, _headerAboveEditor ? 0 : editor + rule, finalSize.Width, HeaderHeight));
+        double editor = Math.Max(0, finalSize.Height - HeaderHeight - rule - HeaderGap);
+        _head.Arrange(new Rect(0, _headerAboveEditor ? 0 : editor + rule + HeaderGap, finalSize.Width, HeaderHeight));
         _rule.Arrange(new Rect(0, _headerAboveEditor ? HeaderHeight : editor, finalSize.Width, rule));
         _editor.Arrange(new Rect(0, _headerAboveEditor ? HeaderHeight + rule : 0, finalSize.Width, editor));
         _top.Arrange(new Rect(0, 0, finalSize.Width, 1));

@@ -26,12 +26,17 @@ internal sealed class MediaInfoSection : StackPanel
     {
         Padding = new Thickness(WorkspaceMetrics.Space12, 0, WorkspaceMetrics.Space12, WorkspaceMetrics.Space8 + WorkspaceMetrics.Space2)
     };
+    private readonly ScrollViewer _bodyViewport = new()
+    {
+        HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        BringIntoViewOnFocusChange = true, Focusable = false, IsVisible = false
+    };
     private Func<Control>? _build;
     private Control? _content;
     private string? _suffix;
     private bool _restoring;
     private bool _automaticBody, _canMeasureAutomatically;
-    private bool _keepSlot, _protected, _loading, _fixedHeading;
+    private bool _keepSlot, _protected, _loading, _fixedHeading, _useBodyViewport;
 
     internal MediaInfoSection(MediaInfoSectionKind kind, string titleKey)
     {
@@ -144,6 +149,27 @@ internal sealed class MediaInfoSection : StackPanel
         return Math.Ceiling(_content.DesiredSize.Height + _body.Padding.Top + _body.Padding.Bottom);
     }
 
+    internal void UseBodyViewport(bool value)
+    {
+        if (_useBodyViewport == value) return;
+        _useBodyViewport = value;
+        if (value)
+        {
+            Children.Remove(_body);
+            _bodyViewport.Content = _body;
+            Children.Add(_bodyViewport);
+        }
+        else
+        {
+            Children.Remove(_bodyViewport);
+            _bodyViewport.Content = null;
+            Children.Add(_body);
+        }
+        RefreshBody();
+    }
+
+    internal void LimitBody(double height) => _bodyViewport.MaxHeight = height;
+
     internal void SetAutomaticBody(bool automatic)
     {
         _automaticBody = automatic;
@@ -238,6 +264,7 @@ internal sealed class MediaInfoSection : StackPanel
         else if (!_automaticBody || !exposed)
             ReleaseBody();
         _body.IsVisible = Expanded && exposed;
+        _bodyViewport.IsVisible = _body.IsVisible;
     }
 
     private void EnsureBody()
@@ -252,7 +279,7 @@ internal sealed class MediaInfoSection : StackPanel
         _body.Child = null;
         (_content as IDisposable)?.Dispose();
         _content = null;
-        _body.IsVisible = false;
+        _body.IsVisible = _bodyViewport.IsVisible = false;
     }
 }
 
@@ -262,7 +289,8 @@ internal sealed class MediaInfoSections : Panel
     private readonly ScrollViewer[] _columns;
     private readonly MediaInfoSection[] _sections;
     private int _columnCount;
-    private bool _horizontal;
+    private bool _horizontal, _bottomAligned;
+    private double _collapsedGap;
     private bool _useHorizontalPreference;
     private int _visibleMask;
     private int _overriddenBodies, _forcedOpenBodies;
@@ -463,6 +491,9 @@ internal sealed class MediaInfoSections : Panel
 
     internal bool IsForcedOpen(MediaInfoSection section) => (_forcedOpenBodies & SectionBit(section)) != 0;
 
+    internal double CollapsedHeaders(double width) => _sections.Where(section => section.IsVisible && !section.Expanded)
+        .Sum(section => section.MeasureHeader(width));
+
     internal double MeasureHeaders(double width, out double tallest)
     {
         double total = 0;
@@ -499,6 +530,49 @@ internal sealed class MediaInfoSections : Panel
         }
     }
 
+    // In the Media side dock the open bodies have their own bounded viewports.
+    // The collapsed headers remain reachable while an open body scrolls.
+    internal void SetBottomAligned(bool value)
+    {
+        if (_bottomAligned == value) return;
+        _bottomAligned = value;
+        if (value)
+        {
+            foreach (StackPanel stack in _stacks) stack.Children.Clear();
+            _columnCount = 0;
+            foreach (ScrollViewer column in _columns) column.IsVisible = false;
+            foreach (MediaInfoSection section in _sections) section.UseBodyViewport(true);
+            Children.AddRange(_sections);
+        }
+        else
+        {
+            foreach (MediaInfoSection section in _sections)
+            {
+                Children.Remove(section);
+                section.UseBodyViewport(false);
+            }
+            ConfigureColumns(1);
+        }
+        InvalidateMeasure();
+    }
+
+    internal double MeasureBottomAligned(double width, double bodyBudget, double collapsedGap)
+    {
+        _collapsedGap = collapsedGap;
+        var open = _sections.Where(section => section.IsVisible && section.Expanded && section.HasContent)
+            .Select(section => (Section: section, Height: section.MeasureBody(width))).ToArray();
+        double total = open.Sum(item => item.Height);
+        double share = total > 0 ? Math.Min(1, bodyBudget / total) : 1;
+        double used = 0;
+        foreach (var (section, height) in open)
+        {
+            double limit = Math.Floor(height * share);
+            section.LimitBody(limit);
+            used += limit;
+        }
+        return MeasureHeaders(width, out _) + used;
+    }
+
     private void ConfigureColumns(int count)
     {
         int mask = 0;
@@ -524,6 +598,17 @@ internal sealed class MediaInfoSections : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (_bottomAligned)
+        {
+            double sideHeight = _collapsedGap;
+            foreach (MediaInfoSection section in _sections)
+            {
+                if (!section.IsVisible) continue;
+                section.Measure(new Size(availableSize.Width, double.PositiveInfinity));
+                sideHeight += section.DesiredSize.Height;
+            }
+            return new Size(availableSize.Width, sideHeight);
+        }
         ConfigureColumns(Horizontal ? DockStageMetrics.InfoColumnCount(availableSize.Width, Math.Max(1, _sections.Count(section => section.IsVisible))) : 1);
         if (!Horizontal)
         {
@@ -549,6 +634,22 @@ internal sealed class MediaInfoSections : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (_bottomAligned)
+        {
+            double y = 0;
+            foreach (MediaInfoSection section in _sections.Where(section => section.IsVisible && section.Expanded))
+                ArrangeSection(section);
+            y += _collapsedGap;
+            foreach (MediaInfoSection section in _sections.Where(section => section.IsVisible && !section.Expanded))
+                ArrangeSection(section);
+            return finalSize;
+
+            void ArrangeSection(MediaInfoSection section)
+            {
+                section.Arrange(new Rect(0, y, finalSize.Width, section.DesiredSize.Height));
+                y += section.DesiredSize.Height;
+            }
+        }
         double width = ColumnWidth(finalSize.Width);
         for (int index = 0; index < _columnCount; index++)
             _columns[index].Arrange(new Rect(index * (width + WorkspaceMetrics.Space16), 0, width, finalSize.Height));

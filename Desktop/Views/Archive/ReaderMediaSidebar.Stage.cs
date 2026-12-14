@@ -19,6 +19,14 @@ internal sealed partial class ReaderMediaSidebar
     private (string? Medium, double Aspect)? _dockPosterAspect;
     private (string Medium, double Aspect)? _plannedSideAspect;
 
+    internal double MediaSidePictureChromeHeight()
+    {
+        _stageFactSummary.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return _stageFactSummary.DesiredSize.Height;
+    }
+
+    internal void UseResponsiveMediaPicture() => _image.StretchDirection = StretchDirection.Both;
+
     internal void HoldMediaSideGeometry() => _sectionLayout?.HoldSideGeometry();
     internal void ReleaseMediaSideGeometry() => _sectionLayout?.ReleaseSideGeometry();
     internal void ResumeMediaSideGeometry() => _sectionLayout?.ResumeSideGeometry();
