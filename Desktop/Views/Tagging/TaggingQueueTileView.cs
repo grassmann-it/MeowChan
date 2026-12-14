@@ -24,6 +24,7 @@ internal sealed class TaggingQueueTileView : Border
     private readonly TaggingThumbnail _preview;
     private readonly TaggingTileBadges _badges = new(fixedSlot: true);
     private readonly Border _selected = WorkspaceChips.CreateSelectionCheck("TaggingTileSelected", keepLayout: true);
+    private readonly Grid _imageHost;
     private readonly TranslateTransform _checkOffset = new();
     // r92: the name shows its full text as a tip only while it is shortened; the tile itself has no tip (the long row sentence is its accessible name).
     private readonly TextBlock _name = new TrimTipTextBlock { MaxLines = 1, TextTrimming = MediaFileNameTrimming.Instance };
@@ -44,7 +45,8 @@ internal sealed class TaggingQueueTileView : Border
         _name.LineHeight = _number.LineHeight = _group.LineHeight = lineHeight;
         _name.Height = _number.Height = _group.Height = lineHeight;
         Classes.Add("tagging-tile");
-        _preview = new TaggingThumbnail(showText: true) { Source = thumbnails, Height = appearance.PreviewHeight };
+        _preview = new TaggingThumbnail(showText: true) { Source = thumbnails };
+        _imageHost = new Grid { Height = appearance.PreviewHeight, Children = { _preview, _badges.View, _selected } };
         AutomationProperties.SetAccessibilityView(_preview, AccessibilityView.Raw);
         _selected.HorizontalAlignment = HorizontalAlignment.Right;
         _selected.VerticalAlignment = VerticalAlignment.Top;
@@ -77,7 +79,7 @@ internal sealed class TaggingQueueTileView : Border
                 new RowDefinition(lineHeight, GridUnitType.Pixel),
                 new RowDefinition(lineHeight, GridUnitType.Pixel)
             },
-            Children = { _preview, _badges.View, _selected, selection, caption, _group }
+            Children = { _imageHost, selection, caption, _group }
         };
         AttachedToVisualTree += (_, _) => { _selection?.Dispose(); _selection = WorkspaceChips.ObserveSelection(this, _selected, keepLayout: true); };
         DetachedFromVisualTree += (_, _) =>
@@ -91,7 +93,7 @@ internal sealed class TaggingQueueTileView : Border
     protected override Size MeasureOverride(Size availableSize)
     {
         if (double.IsFinite(availableSize.Width))
-            _preview.Height = MediaTileMetrics.ImageHeight(availableSize.Width - WorkspaceMetrics.Space8);
+            _imageHost.Height = MediaTileMetrics.ImageHeight(availableSize.Width - WorkspaceMetrics.Space8);
         return base.MeasureOverride(availableSize);
     }
 
