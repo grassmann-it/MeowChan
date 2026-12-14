@@ -141,7 +141,7 @@ public sealed class MediaSingleFileTagScopeTests
             }
 
             QuickTagSurface? shownEditor = null;
-            if (action == "inspector")
+            if (inspector)
             {
                 ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 await BooruTestSupport.WaitAsync(() =>
