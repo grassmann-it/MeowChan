@@ -389,7 +389,7 @@ public partial class MainWindow
         }),
             "downloads.inspector.split.video.configure");
         ConfigureInspectorMediaFacts(InspectorSplitMedia);
-        if ((InspectorMediaStage ?? _preparedInspectorStage?.View) is { } stage) ConfigureInspectorMediaFacts(stage);
+        if (InspectorMediaStage is { } stage) ConfigureInspectorMediaFacts(stage);
         UpdateInspectorStagePost();
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
         if (_inspectorSplitFit != fit)

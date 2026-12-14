@@ -177,7 +177,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     && Details(row).IsEffectivelyVisible && Thumbnail(row).IsEffectivelyVisible == hasImage
                     && (!hasImage || Thumbnail(row).Bounds.Height > 44), $"post {id} still expanded with its thumbnail");
                 Assert.False(Part<Panel>(Row(recent, id), "RecentPostDisclosure").IsVisible);
-                Assert.False(Media(Row(recent, id)).IsEffectivelyVisible);
+                Assert.Empty(Row(recent, id).GetVisualDescendants().OfType<PostMediaView>());
             }
 
             void TapPost(string id)
@@ -228,7 +228,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => recent.ContainerFromIndex(Index(recent, "104")) is ListBoxItem post
                 && Part<Button>(post, "RecentPostGallery").IsEffectivelyVisible, "the selected reply actions");
             ListBoxItem reply = Row(recent, "104");
-            Assert.False(Media(reply).IsEffectivelyVisible);
+            Assert.Empty(reply.GetVisualDescendants().OfType<PostMediaView>());
             ActionLabelRow actions = Part<ActionLabelRow>(reply, "RecentPostActions");
             Button read = Part<Button>(reply, "RecentPostRead");
             Button galleryButton = Part<Button>(reply, "RecentPostGallery");
@@ -349,7 +349,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         for (int i = 1; i < buttons.Length; i++)
             Assert.Equal(ActionLabelRow.ItemGap, buttons[i].Bounds.Left - buttons[i - 1].Bounds.Right, 1);
 
-        Assert.False(Media(opening).IsEffectivelyVisible);
+        Assert.Empty(opening.GetVisualDescendants().OfType<PostMediaView>());
         string folder = Assert.IsType<string>(Path.GetDirectoryName(entry.Asset.Path));
         string? openedFolder = null;
         window.OpenLocationForTests = path => { openedFolder = path; return Task.CompletedTask; };
@@ -413,7 +413,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(Details(row).IsEffectivelyVisible);
         Assert.True(row.IsFocused);
         await UntilAsync(downloads, () => Thumbnail(row).IsEffectivelyVisible, "the opened reply's thumbnail");
-        Assert.False(Media(row).IsEffectivelyVisible);
+        Assert.Empty(row.GetVisualDescendants().OfType<PostMediaView>());
 
         // The second Space is the second step of the ladder: the gallery at exactly this image, limited to the thread.
         Press(window, Key.Space);
@@ -448,7 +448,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ListBoxItem row = Row(recent, "104");
         Assert.True(row.IsFocused);
         Assert.True(recent.IsPostExpanded("104"));
-        Assert.False(Media(row).IsEffectivelyVisible);
+        Assert.Empty(row.GetVisualDescendants().OfType<PostMediaView>());
         await AtAttachmentAsync("104", 1, 3);
         GalleryEntryKey first = window.InspectorSplitCurrent!.EntryKey;
         Press(window, Key.Right);
@@ -646,7 +646,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Border thumbnail = Thumbnail(answered);
         await UntilAsync(downloads, () => thumbnail.IsEffectivelyVisible, "the post thumbnail keyboard stop");
         Control thumbnailStop = Assert.IsType<Border>(Assert.IsType<Grid>(thumbnail.Parent).Parent);
-        Assert.False(Media(answered).IsEffectivelyVisible);
+        Assert.Empty(answered.GetVisualDescendants().OfType<PostMediaView>());
         Assert.True(answered.Focus());
         Press(window, Key.Tab);
         Assert.True(Part<InlineLinkText>(answered, "RecentPostNumber").IsFocused);
@@ -761,9 +761,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => window.InspectorSplitMediaCount == 3 && window.InspectorSplitCurrent?.Post?.PostId == "104", "the media of the selected post");
         ListBoxItem row = Row(recent, "104");
         Assert.True(row.IsFocused && Details(row).IsEffectivelyVisible);
-        Assert.False(Media(row).IsVisible);
+        Assert.Empty(row.GetVisualDescendants().OfType<PostMediaView>());
         Assert.False(Part<ActionLabelRow>(row, "RecentPostActions").IsVisible);
-        Assert.False(Part<ActionLabelRow>(Row(recent, "43"), "RecentPostActions").IsVisible);
+        Assert.DoesNotContain(Row(recent, "43").GetVisualDescendants().OfType<ActionLabelRow>(),
+            actions => actions.Name == "RecentPostActions" && actions.IsEffectivelyVisible);
         Grid split = downloads.Find<Grid>("InspectorSplitPane");
         // r87: the old text row (Reader, Gallery, Queue, More) is replaced by the shared stage bar under the picture.
         Assert.Empty(split.Children.OfType<ActionLabelRow>());
@@ -2672,7 +2673,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             && window.InspectorSplitCurrent is { Post.PostId: "104", Attachment.Position: 1 }
             && window.InspectorSplitMedia is { Shown: not null, IsShowingStalePicture: false },
             "the first of three attachments on the Posts stage");
-        Assert.False(Media(Row(recent, "104")).IsEffectivelyVisible);
+        Assert.Empty(Row(recent, "104").GetVisualDescendants().OfType<PostMediaView>());
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         GalleryEntryKey expected = window.InspectorSplitCurrent!.EntryKey;
         ReaderMediaSidebar stage = window.InspectorSplitMedia;
@@ -3159,7 +3160,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 Assert.Equal("105", Assert.IsType<InspectorRecentPost>(recent.SelectedItem).Id);
                 Assert.True(IsVisibleInPostViewport(recent, row));
                 Assert.True(Part<ReaderBodyTextBlock>(row, "RecentPostText").IsEffectivelyVisible);
-                Assert.False(Media(row).IsEffectivelyVisible);
+                Assert.Empty(row.GetVisualDescendants().OfType<PostMediaView>());
                 Rect list = StageBoundsIn(recent, dock), split = StageBoundsIn(pane, dock);
                 Assert.True(window.InspectorSplitStacked ? split.Bottom <= list.Top + 1
                     : list.Right <= split.Left + 1 || split.Right <= list.Left + 1);
@@ -4091,7 +4092,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         && recent.SelectedItem is InspectorRecentPost { Id: "102" }
                         && recent.IsPostExpanded("102")
                         && (split ? window.InspectorSplitCurrent?.EntryKey == expected.EntryKey
-                            : !window.InspectorSplitMedia.IsEffectivelyVisible && !Media(row).IsEffectivelyVisible)
+                            : !window.InspectorSplitMedia.IsEffectivelyVisible
+                                && !row.GetVisualDescendants().OfType<PostMediaView>().Any())
                         && IsVisibleInPostViewport(recent, row),
                         "the revealed and focused post 102 in the narrow Posts tab");
                 }
