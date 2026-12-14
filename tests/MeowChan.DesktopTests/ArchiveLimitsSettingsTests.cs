@@ -416,6 +416,8 @@ public sealed class ArchiveLimitsSettingsTests : IDisposable
             setting.Set(config, maximum);
 
             using SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
+            editor.SelectCategory("settings.worker-budgets");
+            editor.FindControl<Expander>("SettingsLimitsGroup")!.IsExpanded = true;
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => AutomationProperties.GetAutomationId(control) == name + "Input");
             Assert.Equal(((decimal)minimum, (decimal)maximum, (decimal?)maximum), (input.Minimum, input.Maximum, input.Value));

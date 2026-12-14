@@ -151,6 +151,8 @@ public sealed class AdaptiveWatchRecheckTests
         }) { IsAvailable = true };
         try
         {
+            editor.SelectCategory("settings.downloads");
+            editor.FindControl<Expander>("SettingsDownloadsMoreGroup")!.IsExpanded = true;
             ToggleSwitch enabled = Find<ToggleSwitch>(editor, "AdaptiveRecheckEnabledInput");
             NumericUpDown start = Find<NumericUpDown>(editor, "AdaptiveRecheckStartSecondsInput");
             NumericUpDown min = Find<NumericUpDown>(editor, "AdaptiveRecheckMinimumSecondsInput");
@@ -234,7 +236,8 @@ public sealed class AdaptiveWatchRecheckTests
             {
                 Assert.All(inputs, input =>
                 {
-                    StackPanel field = Assert.IsType<StackPanel>(input.Parent);
+                    DockPanel value = Assert.IsType<DockPanel>(input.Parent);
+                    StackPanel field = Assert.IsType<StackPanel>(value.Parent);
                     Grid row = Assert.IsType<Grid>(field.Parent);
                     Control label = row.Children[0];
                     Assert.True(Assert.IsType<Border>(row.Parent).IsEffectivelyVisible);
