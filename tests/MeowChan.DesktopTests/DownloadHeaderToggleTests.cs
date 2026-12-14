@@ -303,6 +303,7 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
         fixture.CallWindow("RefreshSubmitOnPaste");
         Grid body = fixture.Find<Grid>("WorkspaceBody");
         Grid intake = fixture.Find<Grid>("DownloadsIntake");
+        Border results = fixture.Find<Border>("DownloadsPanel");
         TextBox input = fixture.Find<TextBox>("UrlInput");
         Button add = fixture.Find<Button>("AddUrlButton");
         TextBlock heading = fixture.Find<TextBlock>("DownloadsAccessibleHeading");
@@ -321,7 +322,9 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
             Assert.InRange(Math.Abs(CenterY(more, fixture.Window) - CenterY(input, fixture.Window)), 0, 1);
             Assert.True(input.Bounds.Right <= add.Bounds.Left);
             Assert.InRange(Math.Abs(add.Bounds.Right - intake.Bounds.Width), 0, 1);
-            Assert.InRange(Math.Abs(BoundsIn(add, body).Right - BoundsIn(fixture.Find<Border>("DownloadsPanel"), body).Right), 0, 1);
+            Rect resultsBounds = BoundsIn(results, body);
+            Assert.Equal(WorkspaceMetrics.Space8, BoundsIn(input, body).Left - resultsBounds.Left, precision: 0);
+            Assert.Equal(WorkspaceMetrics.Space8, resultsBounds.Right - BoundsIn(add, body).Right, precision: 0);
 
             var placeholder = Assert.Single(input.GetVisualDescendants().OfType<TextBlock>(),
                 control => control.Name == "PART_Placeholder");
