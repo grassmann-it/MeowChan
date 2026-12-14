@@ -523,7 +523,8 @@ public partial class MainWindow
             _lastInspectorMediaPosition = null;
             _inspectorStagedEntry = entry;
             _inspectorStageFit = fit;
-            view.ShowPlaceholder(Texts.T("reader.sidebar.loading"));
+            // The shared picture loader shows the loading notice if the verified image takes longer.
+            if (view.Shown != null || view.StatusText.Length > 0) view.ShowPlaceholder(string.Empty);
             string key = InspectorSplitKey(entry);
             string dimensions = entry.Attachment is { Width: int width, Height: int height } && width > 0 && height > 0
                 ? MediaFactGrid.FormatDimensions(width, height) : string.Empty;
