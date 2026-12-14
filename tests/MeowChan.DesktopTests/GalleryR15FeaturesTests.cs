@@ -92,7 +92,10 @@ public sealed class GalleryR15FeaturesTests : IDisposable
         {
             window.Show();
             ContextMenu before = OpenMenu();
-            var expected = MenuProbe.Entries(before).Select(item => (item.Id, item.Section, item.Enabled, item.DisabledReason)).ToArray();
+            var beforeEntries = MenuProbe.Entries(before);
+            var expected = beforeEntries.Select(item => (item.Id, item.Section, item.Enabled, item.DisabledReason)).ToArray();
+            var expectedCopy = Assert.Single(beforeEntries, item => item.Id == "media.menu.group.copy").Children
+                .Select(item => (item.Id, item.Section, item.Enabled, item.DisabledReason)).ToArray();
             before.Close();
             ContextGestures.Settle(window);
 
@@ -100,8 +103,12 @@ public sealed class GalleryR15FeaturesTests : IDisposable
             ContextMenu after = OpenMenu();
             var entries = MenuProbe.Entries(after);
             Assert.Equal(expected, entries.Select(item => (item.Id, item.Section, item.Enabled, item.DisabledReason)));
-            var copy = Assert.Single(entries, item => item.Id == "media.copy-file");
+            var copyGroup = Assert.Single(entries, item => item.Id == "media.menu.group.copy");
+            Assert.Equal(expectedCopy, copyGroup.Children.Select(item => (item.Id, item.Section, item.Enabled, item.DisabledReason)));
+            var copy = Assert.Single(copyGroup.Children, item => item.Id == "media.copy-file");
             Assert.True(copy.Enabled);
+            copyGroup.Item.IsSubMenuOpen = true;
+            ContextGestures.Settle(window);
             copy.Activate();
             Assert.Same(entry, copied);
         }
@@ -198,15 +205,17 @@ public sealed class GalleryR15FeaturesTests : IDisposable
 
             Border plate = Get<Border>(viewer, "_fileOnlyPlate");
             Assert.Contains("workspace-overlay", plate.Classes);
-            StackPanel content = Assert.IsType<StackPanel>(plate.Child);
-            ContentControl icon = Assert.IsType<ContentControl>(content.Children[0]);
-            Assert.Equal("x-circle", MenuIcons.KeyOf(icon.Content as Control));
-            Assert.Equal(TextAlignment.Center, Assert.IsType<TextBlock>(content.Children[1]).TextAlignment);
+            WorkspaceEmptyState content = Assert.IsType<WorkspaceEmptyState>(plate.Child);
+            Border iconField = Assert.Single(content.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon"));
+            IconGlyph icon = Assert.IsType<IconGlyph>(iconField.Child);
+            Assert.True(content.IsError);
+            Assert.Equal(WorkspaceIcons.SeverityWarning, icon.Role);
+            Assert.Equal(TextAlignment.Center, content.Sentence!.TextAlignment);
             Assert.Contains("primary", viewer.RetryMediaButton.Classes);
             Assert.DoesNotContain("primary", viewer.OpenExternalButton.Classes);
             Assert.DoesNotContain("primary", viewer.FileOnlyFolderButton.Classes);
 
-            WrapPanel buttons = Assert.IsType<WrapPanel>(content.Children[2]);
+            WrapPanel buttons = Assert.Single(content.Children.OfType<WrapPanel>());
             Assert.Equal(new Control[] { viewer.OpenExternalButton, viewer.FileOnlyFolderButton, viewer.RetryMediaButton }, buttons.Children);
             Assert.Equal(Orientation.Horizontal, buttons.Orientation);
             Assert.Equal(HorizontalAlignment.Center, buttons.HorizontalAlignment);
@@ -219,7 +228,8 @@ public sealed class GalleryR15FeaturesTests : IDisposable
             GalleryEntry pdf = Entry("document.pdf");
             await viewer.ShowAsync(pdf, CancellationToken.None);
             Assert.True(viewer.FileOnlyShown);
-            Assert.Equal("file-text", MenuIcons.KeyOf(icon.Content as Control));
+            Assert.False(content.IsError);
+            Assert.Equal("file-text", icon.Role);
             Assert.Contains("primary", viewer.FileOnlyFolderButton.Classes);
             Assert.DoesNotContain("primary", viewer.OpenExternalButton.Classes);
             Assert.DoesNotContain("primary", viewer.RetryMediaButton.Classes);
