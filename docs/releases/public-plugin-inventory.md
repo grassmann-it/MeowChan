@@ -55,8 +55,9 @@ template (`Szurubooru.cs`) to `plugins/sources/` for the delivered compiler.
 The vichan family bundle replaces the single-site bundles of Lainchan, Leftypol,
 SushiChan, Uboachan and Wizchan, and the jschan family bundle the ZZZchan bundle
 (1.0.x); each site keeps its source ID.
-The same vichan family bundle also provides the experimental
+The same vichan family bundle also provides the
 [Dobrochan Refuge source](../../plugins/Examples/VichanFamily/Sites/Dobrochan/README.md)
+(declared experimental in the plugin manifest, shown as **Beta** in the verified 1.2.0 UI)
 with strict media verification. Existing profiles must explicitly enable it;
 new profiles using bundled defaults start with it on.
 

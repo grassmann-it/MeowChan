@@ -64,29 +64,29 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 ## New in 1.2.0
 
-- 🖼️ **Media sidebar with a stage.** Grid, big photo and video player right beside your downloads.
+- 🖼️ **Overlay media sidebar with auto-hide.** Full-height photo and video stage with translucent controls that fade out when idle—right beside your downloads, media, archive and reader.
 - 🐱 **More Booru sources.** Danbooru is joined by AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and Gelbooru.com.
 - ⚡ **Open the main pages while your profile loads.** Actions that write to the profile become available after verification.
 
 ### Your media, up front
 
-- **Mini reader in Downloads.** Select a thread and read it on the spot. Expand saved photos, open replies under the post they answer and jump to the full Reader when you want more room. [Downloads and mini reader](docs/releases/v1.2.0.md#downloads-and-mini-reader)
-- **Grid and stage.** The **Media** tab shows everything a thread has saved as a grid. Select a tile to open it large on a resizable stage, photo or video, while the grid stays in reach. **←** and **→** move through the files across rows, and a right-click offers rating, tags, export and more.
-- **A dockable media panel.** Downloads, Media, Archive, Reader, Tagging and Booru give the selected media a stage with relevant details and actions.
+- **Mini reader in Downloads.** Select a thread and read it on the spot. Filter posts, expand saved photos, open replies under or beside short posts and jump to the full Reader when you want more room. [Downloads and mini reader](docs/releases/v1.2.0.md#downloads-and-mini-reader)
+- **Grid and stage.** The **Media** tab shows everything a thread has saved as a grid. Select a tile to open it large on a resizable stage, photo or video, while the grid stays in reach. **←** and **→** move through the files across rows (holding an arrow key skips intermediate tiles), and a right-click offers rating, tags, export and more.
+- **A dockable media panel with an auto-hiding overlay.** Downloads, Media, Archive, Reader, Tagging and Booru give the selected media a stage with relevant details and actions. In Downloads, Media, Archive and Reader, compact controls sit as a translucent overlay that hides after an idle delay (configurable, or switch to fixed bars in Settings).
 - **Gallery in every theme.** The Gallery, filmstrip and media controls follow the active theme, Light included. In the Reader and the mini reader, hovering over a saved video can play a muted loop. [Reader and Archive](docs/releases/v1.2.0.md#reader-and-archive)
 - **Booru gallery with the whole page in view.** Gallery keeps one image large with its source tags, and the rest of the page sits in the **Posts** dock as tiles or a list. Step between images and pages separately, or play supported clips in the preview. [Booru setup](docs/Help.md#set-up-booru) · [Source tiers](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
 
 ### Startup and background work
 
 - **Start working from the first frame.** All main pages are available as soon as the main window appears. On a warm start, Downloads shows your saved list until the live rows arrive.
-- **Less background work.** MeowChan keeps its archive index and file checks across restarts, staggers the first checks of restored watches and limits background reads (64 MiB/min by default for each of the two read budgets). [Performance details](docs/releases/v1.2.0.md#performance)
+- **Less background work.** MeowChan keeps its archive index and file checks across restarts, staggers the first checks of restored watches and limits background reads (64 MiB/min by default for each of the two read budgets); responsiveness is confirmed in dogfood use. [Performance details](docs/releases/v1.2.0.md#performance)
 
 ### And more
 
 - **Reader.** Search within a thread, jump to a posting day and follow plain-text replies such as `>>123`. Open the thread status in the header to check the thread or jump to Downloads. [Reader search and navigation](docs/Help.md#reader-find-thread-overview-and-jump-to-day)
 - **Compare and Trash.** Compare similar photos and duplicate or conflicting imports in a large image view. Trash shows a preview before you restore or permanently delete a file. [Find similar photos](docs/releases/v1.2.0.md#find-similar-photos)
 - **Media Privacy (opt-in).** Turn on **Blur local media previews** under **Settings → Reading & media** and choose the areas to cover.
-- **Themes.** Try colors live in Theme Studio, import a palette or share a local `.meowpack` with fonts, icons and a mascot. [Theme Studio and packages](docs/Help.md#theme-studio-imports-and-theme-packages)
+- **Themes.** **Dark** uses pure black for OLED screens while **Dark (soft)** keeps the softer gray palette, both with your saved or system accent. Try colors live in Theme Studio, import a palette or share a local `.meowpack` with fonts, icons and a mascot. [Theme Studio and packages](docs/Help.md#theme-studio-imports-and-theme-packages)
 - **Start dialog and toolbars.** The start dialog shows release highlights with **Report a bug** and **Support development** links. Toolbar labels stay visible longer for higher-priority actions as the window narrows. [Toolbar layout](docs/Help.md#toolbar-layout)
 - **Downloads.** New profiles start with a 5 MiB/s bandwidth limit. Confirm a download folder for several threads at once: MeowChan adopts matching originals already in the folder and queues only missing files. [Download scheduling](docs/Help.md#download-scheduling)
 
@@ -120,7 +120,7 @@ Earlier highlights: 1.1.3 added side-by-side reading of text-only posts, animate
 
 1. Choose your package under [Downloads](#downloads). On Windows, extract the whole ZIP and run `MeowChan.exe`. On macOS, open the DMG and drag `MeowChan.app` to Applications. On Linux, make the AppImage executable and run it, or extract a Linux archive and run `./MeowChan`.
 2. Open **Settings**, choose a download folder and save. In **Downloads**, paste a supported thread or board URL and choose **Add**. For a board, review the threads you want to watch.
-3. Open **Archive** after posts and media have been saved. Double-click a thread to read it, or right-click and choose **Open in gallery** or **Export as HTML**.
+3. Open **Archive** after posts and media have been saved. Double-click a thread to read it, or right-click and choose **Open in gallery** or **Export thread as HTML**.
 
 Moving from GChan? [Import your watches and saved files](docs/Help.md#moving-from-gchan) · [Deutsche Anleitung](docs/user-guide/gchan-umstieg.md)
 

@@ -4751,7 +4751,7 @@ The gallery’s image background defaults to **Theme**. The gallery’s **Backgr
 menu also offers **Black**, **White** and **Checkerboard**. See
 [App themes and colors](#app-themes-and-colors) for customizing the app palette.
 
-Wähle unter **Ansicht → Posts** das **Farbschema des Readers**. **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
+Wähle unter **Ansicht → Beiträge** das **Farbschema des Readers**. **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
 und **Photon** färben die Beitragsfläche und die Zitatvorschau. Die Ansicht
 speichert deine Auswahl sofort. Unter **Einstellungen → Lesen & Medien →
 Darstellung** übernimmst du dieselbe Einstellung mit **Speichern**. Im großen

@@ -97,11 +97,12 @@ Release-Body. Für den Draft die Fassung vom freigegebenen Commit unverändert
 übernehmen. Die Downloadlinks müssen auf die Namen aus der Tabelle zeigen.
 Validierungsstatus und manuelle Plattformnachweise am konkreten Run festmachen.
 
-Die Release Notes nennen belegte Integrationsmessungen mit ihrem jeweiligen
-Szenario. Kennzeichne zusätzliche Endmessungen mit Build-SHA, Plattform, Profil
-und Szenario. Vergleiche mit 1.1.3 nur bei gleicher Messgrundlage. Arbeite
-Änderungen an den Release Notes vor der Bindung des freigegebenen SHA ein.
-Führe anschließend `scripts/release/check-1.2.0.sh` vollständig aus.
+Die Release Notes nennen keine unbelegten Performance-Messwerte oder
+Prozentvergleiche; das Alltagsverhalten wird als im Dogfood bestätigt
+eingeordnet (ggf. spätere Messwerte nur mit Build-SHA, Plattform, Profil und
+Szenario). Arbeite Änderungen an den Release Notes vor der Bindung des
+freigegebenen SHA ein. Führe anschließend `scripts/release/check-1.2.0.sh`
+vollständig aus.
 
 ```bash
 test "$(git ls-remote --exit-code origin "refs/heads/$BR" | cut -f1)" = "$SHA"

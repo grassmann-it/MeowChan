@@ -36,10 +36,13 @@
   Lock or reset the layout. Archive and Reader can show the thread list in a
   horizontal strip, and Media can show the tag list in columns above or below
   the grid.
-- Use the shared media stage for previews and comparisons. On stages for local
-  files, use the heart and stars to mark favourites and rate files. Where
-  available, use links to filter by board, open the Reader or jump to a saved
-  post. Edit tags at the stage.
+- Use the shared media stage for previews and comparisons. In Downloads, Media,
+  Archive and Reader, compact stage controls overlay the full-height preview by
+  default and hide after an idle delay (configurable under **Settings → Reading
+  & media → Media controls**, with a **Fixed bars** option and single-section
+  drawers). On stages for local files, use the heart and stars to mark
+  favourites and rate files. Where available, use links to filter by board,
+  open the Reader or jump to a saved post. Edit tags at the stage.
 - Move eligible originals to **Trash**. Restore multiple files with progress
   and cancellation, or confirm **Delete permanently** or **Empty trash…**.
   The confirmation shows protected files and warns about other known profiles
@@ -125,6 +128,12 @@
   platform requirements, upgrade details and the full changes.
 
 - **Deutsch**
+  Die Medienbühne in Downloads, Medien, Archiv und Reader nutzt standardmäßig
+  ein halbtransparentes Bedien-Overlay mit automatischem Ausblenden (unter
+  **Einstellungen → Lesen & Medien → Media-Controls** anpassbar oder auf
+  **Feste Leiste** umschaltbar). **Dunkel** verwendet reines Schwarz für OLED,
+  **Dunkel (weich)** behält die sanfteren Grautöne.
+
   Öffne **Ähnliche finden…** für ein lokal gespeichertes Originalfoto.
   Vergleiche Treffer nebeneinander im Fenster **Ähnliche finden**.
 

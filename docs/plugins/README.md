@@ -1,6 +1,6 @@
 # Plugin guide
 
-MeowChan's 1.1 source tree supports C# source plugins and image filters in separate
+MeowChan's 1.2 source tree supports C# source plugins and image filters in separate
 processes. This guide describes that implementation; it does not announce a
 published package or certify a desktop release. See [validation and current
 limits](validation.md) for what each check establishes.
@@ -13,7 +13,7 @@ candidate and the delivered compiler, with no developer SDK required.
 - [Install, edit, test and activate a plugin](using-plugins.md)
 - [Write an SDK-only source](source-plugins.md)
 - [Settings, image filters and scoped data access](filters-and-settings.md)
-- [Additional local media filters](local-media-filters.md) — integration wave, separately validated from Alpha 2
+- [Additional local media filters](local-media-filters.md) — four local media filters bundled alongside the dimensions example
 - [Optional hosting, prebuilt bundles and resources](hosting-and-resources.md)
 - [Validate a plugin and interpret failures](validation.md)
 - [Source capability matrix](source-capabilities.md) — what each source supports; required template for new sources

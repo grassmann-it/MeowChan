@@ -2,7 +2,7 @@
 
 ## Release screenshots
 
-These five scenes were captured on the final release candidate in **Dark** mode at 1×. The app window is 1920 × 1080 with the English UI, except scene 4 at 900 × 920 in German.
+These five preview scenes were captured on an earlier 1.2.0 release candidate in **Dark** mode at 1× (before OLED pure black and the auto-hiding stage overlay). The app window is 1920 × 1080 with the English UI, except scene 4 at 900 × 920 in German.
 They come from an isolated capture profile with visually reviewed, safe-for-work subjects.
 
 | Scene | Window contents | UI | PNG |
@@ -11,7 +11,7 @@ They come from an isolated capture profile with visually reviewed, safe-for-work
 | 5 | Downloads → Details → Media | EN | `rc-05-downloads-thread-media-en-dark.png` |
 | 13 | Downloads → Details → Media with the stage | EN | `rc-13-downloads-media-stage-en-dark.png` |
 | 3 | Downloads → Details → Media → Gallery → View | EN | `rc-03-media-gallery-filmstrip-en-dark.png` |
-| 4 | Downloads → Details → Posts beside media in the bottom dock | DE | `rc-04-downloads-bottom-dock-de-dark.png` |
+| 4 | Downloads → Details → Beiträge (captured before the Posts → Beiträge rename) beside media in the bottom dock | DE | `rc-04-downloads-bottom-dock-de-dark.png` |
 
 [![Downloads shows a saved cat photo with the reply expanded underneath.](rc-01-downloads-inline-reply-en-dark.png)](rc-01-downloads-inline-reply-en-dark.png)
 
