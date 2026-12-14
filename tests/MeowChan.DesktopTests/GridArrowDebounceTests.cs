@@ -47,25 +47,24 @@ public sealed class GridArrowDebounceTests
         view.RestoreResultView(BooruResultView.Gallery, MediaTileSize.Medium);
         view.RestoreMediaSidebar(true);
 
-        FakeDebounceClock clock = new();
-        BooruGalleryHitsDock dock = Find<BooruGalleryHitsDock>(view, "BooruGalleryHitsDock");
-        dock.ArrowDebounceClock = clock;
-        Assert.Equal(Config.GridArrowDebounceMillisecondsDefault, dock.ArrowDebounceMilliseconds);
-
-        List<string> stageHistory = [];
-        Action<string>? baseActivate = dock.ActivatePost;
-        dock.ActivatePost = postId =>
-        {
-            stageHistory.Add(postId);
-            baseActivate?.Invoke(postId);
-        };
-
         Window window = new() { Content = view, Width = 1280, Height = 800, Classes = { MotionPolicy.OffClass } };
         window.Show();
         try
         {
             window.PlatformImpl!.Activated?.Invoke();
             await BooruTestSupport.SearchAsync(model.Search, "cat");
+            FakeDebounceClock clock = new();
+            BooruGalleryHitsDock dock = Find<BooruGalleryHitsDock>(view, "BooruGalleryHitsDock");
+            dock.ArrowDebounceClock = clock;
+            Assert.Equal(Config.GridArrowDebounceMillisecondsDefault, dock.ArrowDebounceMilliseconds);
+
+            List<string> stageHistory = [];
+            Action<string>? baseActivate = dock.ActivatePost;
+            dock.ActivatePost = postId =>
+            {
+                stageHistory.Add(postId);
+                baseActivate?.Invoke(postId);
+            };
             await BooruTestSupport.WaitAsync(() => dock.RealizedCount == 4, "the four gallery hits");
             Assert.Equal("101", view.Gallery.CurrentPostId);
 
@@ -270,12 +269,14 @@ public sealed class GridArrowDebounceTests
     {
         using TempDirectory profile = new();
         File.WriteAllText(Path.Combine(profile.Path, "settings.json"),
-            """{"SchemaVersion":1,"GridArrowDebounceMilliseconds":5000}""");
+            """{"SchemaVersion":1,"GridArrowDebounceMilliseconds":5000,"MaxParallelDownloads":"invalid"}""");
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
         using var admission = lease.Admission.EnterStartupWriter();
         Config loaded = Config.LoadConfig(profile.Path, lease);
         Assert.Equal(Config.GridArrowDebounceMillisecondsMaximum, loaded.GridArrowDebounceMilliseconds);
         loaded.PersistNumericRepair(lease, admission);
+        Config persisted = Config.LoadConfig(profile.Path, lease);
+        Assert.Equal(Config.GridArrowDebounceMillisecondsMaximum, persisted.GridArrowDebounceMilliseconds);
         string notice = Assert.IsType<string>(loaded.TakeNumericRepairNotice());
         Assert.Contains(nameof(Config.GridArrowDebounceMilliseconds) + " → ", notice);
     }

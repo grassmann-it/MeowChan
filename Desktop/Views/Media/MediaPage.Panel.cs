@@ -153,7 +153,7 @@ public sealed partial class MediaPage
 
     private void InstallPanelArrowTracking()
     {
-        _grid.AddHandler(KeyDownEvent, OnGridArrowKeyTunnel, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnGridArrowKeyTunnel, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnGridArrowKeyBubble, RoutingStrategies.Bubble, handledEventsToo: true);
         _grid.AddHandler(PointerPressedEvent, OnGridArrowPointerPressedTunnel, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
@@ -161,6 +161,7 @@ public sealed partial class MediaPage
     private void OnGridArrowKeyTunnel(object? sender, KeyEventArgs e)
     {
         _gridArrowSelectionPending = !e.Handled && !ShortcutService.IsCapturing
+            && e.Source is Visual source && (ReferenceEquals(source, _grid) || _grid.IsVisualAncestorOf(source))
             && !CommandRouter.IsNativeInput(e.Source, e.Key)
             && e.Key is Key.Left or Key.Right or Key.Up or Key.Down
             && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift;
