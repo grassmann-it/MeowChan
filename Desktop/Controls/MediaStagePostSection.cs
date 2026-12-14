@@ -31,10 +31,12 @@ internal sealed class MediaStagePostSection : Decorator
     private MediaInfoSections? _sections;
     internal MediaPostCapture? AutomaticCapture { get; private set; }
 
-    internal MediaStagePostSection(ReaderMediaSidebar sidebar, Control picture, MediaPostRepliesView replies)
+    internal MediaStagePostSection(ReaderMediaSidebar sidebar, Control picture, MediaPostRepliesView replies,
+        bool deferHiddenChrome = false)
         : this(sidebar, replies)
     {
-        var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true);
+        if (deferHiddenChrome) StageBar.IsVisible = false;
+        var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true, deferHiddenChrome: deferHiddenChrome);
         layout.FitMediaSideStage = true;
         layout.PictureChromeHeight = sidebar.MediaSidePictureChromeHeight;
         sidebar.UseResponsiveMediaPicture();

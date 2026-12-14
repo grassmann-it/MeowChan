@@ -906,7 +906,7 @@ internal sealed partial class ReaderMediaSidebar
         Panel foot = _horizontalContentApplied ? _bottomColumns : (Panel?)sideEditor ?? (dockFoot ? _layout : _overlayLayer);
         if (_keepInlineEditor && _sectionLayout != null) _sectionLayout.SideEditor = sideEditor == null ? null : _details;
         bool moveHead = _headBar.Parent != head;
-        bool moveDetails = _details.Parent != foot;
+        bool moveDetails = !_usesSectionPostDock && _details.Parent != foot;
         Control? focused = null;
         NavigationMethod focusMethod = NavigationMethod.Unspecified;
         Vector? metadataOffset = null;
@@ -926,7 +926,7 @@ internal sealed partial class ReaderMediaSidebar
             (_headBar.Parent as Panel)?.Children.Remove(_headBar);
             (_closeFace.Parent as Panel)?.Children.Remove(_closeFace);
             head.Children.Add(_headBar);
-            head.Children.Add(_closeFace);
+            if (!_usesSectionPostDock) head.Children.Add(_closeFace);
             _headBar.Classes.Set("media-sidebar-overlay", overlay);
             _headBar[!BackgroundProperty] = new DynamicResourceExtension(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
             // r87: a dock stage starts directly under its header (design 2.3, no inset).

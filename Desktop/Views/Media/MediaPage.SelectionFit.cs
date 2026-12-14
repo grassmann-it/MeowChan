@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.WorkViews;
+using MeowChan.Diagnostics;
 using Ursa.Controls;
 
 namespace MeowChan;
@@ -120,6 +121,7 @@ public sealed partial class MediaPage
     private void FitSelectionLine()
     {
         if (!_workViewRegistered || _lifetime.IsCancellationRequested || _selMore.Flyout?.IsOpen == true) return;
+        using var phase = PerformanceDiagnostics.Measure("media.selection.fit");
         Button[] tools = SelectionTools();
         bool single = _grid.Selection.Count == 1;
         Button first = single ? _selGallery : _selQueue;
@@ -129,14 +131,18 @@ public sealed partial class MediaPage
             : OffersSelectionAction(third) ? third : null;
         bool Required(Button button) => button == primary || button == _selTrash;
         string Id(Button button) => WorkViewElement.GetId(button)!;
-        int offered = 0;
+        ToolbarLayoutSet layout = ToolbarCustomization.Current;
+        int offered = 0, eligible = 0;
         for (int i = 0; i < tools.Length; i++)
         {
             Button button = tools[i];
             if (!OffersSelectionAction(button)) continue;
             offered |= 1 << i;
-            if (Required(button) || !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, Id(button)))
-                ToolbarActionWidths(button, primary: button == primary);
+            string id = Id(button);
+            if (!Required(button) && (ToolbarCustomization.IsForcedMenu(layout, id)
+                || i >= 6 && layout.ChoiceOf(id)?.Placement != ToolbarPlacement.Bar)) continue;
+            eligible |= 1 << i;
+            ToolbarActionWidths(button, primary: button == primary);
         }
         double width = _selectionRow.Bounds.Width;
         bool compact = width > 0 && width < MediaToolbarLayout.CompactWidth;
@@ -153,10 +159,7 @@ public sealed partial class MediaPage
         Button[] available = (single ? tools.AsEnumerable()
                 : new[] { _selQueue, _selTrash, _selGallery, _selTag }.Concat(tools.Skip(4)))
             .Where(OffersSelectionAction).ToArray();
-        ToolbarLayoutSet layout = ToolbarCustomization.Current;
-        Button[] candidates = available.Where(button => Required(button)
-                || !ToolbarCustomization.IsForcedMenu(layout, Id(button))
-                    && (Array.IndexOf(tools, button) < 6 || layout.ChoiceOf(Id(button))?.Placement == ToolbarPlacement.Bar))
+        Button[] candidates = available.Where(button => (eligible & (1 << Array.IndexOf(tools, button))) != 0)
             .OrderBy(button => Required(button) ? 0 : WorkViewGate.Visible(button, _workView) ? 1 : 2)
             .ThenBy(button => Required(button) ? 0 : ToolbarCustomization.Priority(Id(button), Array.IndexOf(available, button)))
             .ToArray();
@@ -243,8 +246,9 @@ public sealed partial class MediaPage
         int last = Array.IndexOf(scratch.Parked, true, 0, count);
         if (last >= 0 && last < candidates.Length && Array.IndexOf(scratch.Parked, true, last + 1, count - last - 1) < 0)
         {
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < candidates.Length; i++)
             {
+                if (scratch.Parked[i] && i != last) continue;
                 var widths = ToolbarActionWidths(ranked[i], primary: ranked[i] == primary);
                 scratch.Compact[i] = i == last || scratch.Labels[i] ? widths.Labelled : widths.Compact;
             }

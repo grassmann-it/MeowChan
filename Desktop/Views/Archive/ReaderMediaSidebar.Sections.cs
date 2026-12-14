@@ -107,14 +107,14 @@ internal sealed partial class ReaderMediaSidebar
     }
 
     internal MediaStageLayout PlaceStageSections(Control picture, MediaStageBar bar, MediaInfoSection? post = null,
-        bool horizontalInfo = false, bool fileOnly = false, bool allowAutomatic = true)
+        bool horizontalInfo = false, bool fileOnly = false, bool allowAutomatic = true, bool deferHiddenChrome = false)
     {
         _horizontalStageInfo = horizontalInfo;
         _allowAutomaticSections = allowAutomatic;
         _sectionBar = bar;
         var sections = CreateStageSections(post, fileOnly);
         bar.AttachDetails(sections, ToggleInfoPanel, () => CanConfigureAutomaticSections);
-        _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo)
+        _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo, deferHiddenChrome)
         {
             SideOnlySections = fileOnly, ClipToBounds = fileOnly, Horizontal = _isBottomDock, PictureAspect = SideStageAspect,
             TransportVisible = () => _videoRow.IsVisible,
