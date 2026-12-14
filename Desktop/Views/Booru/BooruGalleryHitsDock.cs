@@ -537,7 +537,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             if (!_expanded || _pendingReveal < 0 || _pendingReveal >= _rows.Length || _panel.Viewport.Height <= 0) return;
             int index = _pendingReveal;
             _pendingReveal = -1;
-            _scroll.Offset = new Vector(0, _panel.Plan.RevealOffset(index, _panel.Offset.Y, _panel.Viewport.Height, _rows.Length));
+            _scroll.Offset = new Vector(0, _panel.Plan.RevealOffset(index, _panel.VisibleOffset, _panel.Viewport.Height, _rows.Length));
         }, DispatcherPriority.Loaded);
     }
 
@@ -654,6 +654,11 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         public Size PageScrollSize => Viewport;
         public Size Extent { get; private set; }
         public Size Viewport { get; private set; }
+        // Keep the continuous offset for touch and scrollbar dragging. Realize and
+        // draw the same whole rows so a fractional offset cannot leave a sliver on top.
+        internal double VisibleOffset => Plan.RowStride > 0 && Plan.CellHeight <= Viewport.Height
+            ? Math.Min(Math.Round(_offset.Y / Plan.RowStride) * Plan.RowStride, Plan.MaximumWholeRowOffset(_owner._rows.Length, Viewport.Height))
+            : _offset.Y;
         public Vector Offset
         {
             get => _offset;
@@ -684,15 +689,16 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             Viewport = viewport;
             Extent = extent;
             _offset = offset;
-            _owner.Realize(Plan, offset.Y, viewport.Height);
+            _owner.Realize(Plan, VisibleOffset, viewport.Height);
             if (changed) RaiseScrollInvalidated(EventArgs.Empty);
             return viewport;
         }
 
         protected override Size ArrangeOverride(Size finalSize)
         {
+            double offset = VisibleOffset;
             foreach (var (index, cell) in _owner._realized)
-                cell.Arrange(new Rect(Plan.Left(index), Plan.Top(index) - _offset.Y, Plan.CellWidth, Plan.CellHeight));
+                cell.Arrange(new Rect(Plan.Left(index), Plan.Top(index) - offset, Plan.CellWidth, Plan.CellHeight));
             return finalSize;
         }
     }
