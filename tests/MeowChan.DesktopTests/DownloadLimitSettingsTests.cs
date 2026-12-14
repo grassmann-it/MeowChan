@@ -229,9 +229,14 @@ public sealed class DownloadLimitSettingsTests
                 Assert.Null(setup.FindControl<TextBlock>("SetupBandwidthUnlimited"));
                 SettingsNumberInput settingsInput = editor.FindControl<SettingsNumberInput>("BandwidthInput")!;
                 TextBlock settingsHint = editor.FindControl<TextBlock>("BandwidthHintText")!;
-                StackPanel settingsEditorCell = Assert.IsType<StackPanel>(settingsInput.Parent);
+                DockPanel value = Assert.IsType<DockPanel>(settingsInput.Parent);
+                Assert.Equal(2, value.Children.Count);
+                Border resetSlot = Assert.IsType<Border>(value.Children[0]);
+                Assert.Equal("SettingModifiedResetButton", Assert.IsType<Button>(resetSlot.Child).Name);
+                Assert.Same(settingsInput, value.Children[1]);
+                StackPanel settingsEditorCell = Assert.IsType<StackPanel>(value.Parent);
                 Assert.Equal(2, settingsEditorCell.Children.Count);
-                Assert.Same(settingsInput, settingsEditorCell.Children[0]);
+                Assert.Same(value, settingsEditorCell.Children[0]);
                 Assert.Equal("BandwidthInputError", settingsEditorCell.Children[1].Name);
 
                 TextBox setupInput = setup.FindControl<TextBox>("SetupBandwidthInput")!;

@@ -372,7 +372,7 @@ public sealed class DownloadsDetailsDockTests
     [InlineData(950, 1000, ThreadPreviewPlacement.Auto)]
     [InlineData(1280, 1000, ThreadPreviewPlacement.Bottom)]
     [InlineData(1920, 1000, ThreadPreviewPlacement.Bottom)]
-    public void BottomDockHeaderStaysWithinTwelvePixelsOfTheGripWithAndWithoutBanner(int width, int height, ThreadPreviewPlacement placement) =>
+    public void BottomDockHeaderKeepsItsInsetBelowTheGripWithAndWithoutBanner(int width, int height, ThreadPreviewPlacement placement) =>
         RunWithGrid(fixture =>
         {
             using DockLayoutCycleProbe cycles = new();
@@ -397,7 +397,8 @@ public sealed class DownloadsDetailsDockTests
                 Assert.True(header.IsEffectivelyVisible);
                 double gripTop = grip.TranslatePoint(default, window)!.Value.Y;
                 double headerTop = header.TranslatePoint(default, window)!.Value.Y;
-                Assert.InRange(headerTop - gripTop, grip.Bounds.Height - 0.5, 12);
+                Assert.Equal(DetailsDockRules.Grip, grip.Bounds.Height, precision: 0);
+                Assert.Equal(WorkspaceMetrics.Space4, headerTop - (gripTop + grip.Bounds.Height), precision: 0);
             }
             return Task.CompletedTask;
         });
@@ -422,7 +423,7 @@ public sealed class DownloadsDetailsDockTests
             Assert.Same(body, dock.GetVisualParent());
             Assert.Equal(2, Grid.GetRow(dock));
             Assert.DoesNotContain(body.GetVisualDescendants(), child => child is BottomDockHost);
-            Assert.Equal(8, grip.Bounds.Height, 1);
+            Assert.Equal(DetailsDockRules.Grip, grip.Bounds.Height, 1);
             Assert.InRange(dock.Bounds.Height + grip.Bounds.Height - content.Bounds.Height, 0, DetailsDockRules.Chrome + 4);
             Assert.True(content.Bounds.Height >= minContent, content.Bounds.ToString());
             Assert.True(fixture.Threads.Bounds.Height >= fixture.Threads.ColumnHeaderHeight + 4 * fixture.Threads.RowHeight - 1);
