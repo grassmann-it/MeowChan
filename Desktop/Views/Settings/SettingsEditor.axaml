@@ -150,6 +150,9 @@
         </Style>
         <Style Selector="Button.settings-reset-icon">
             <Setter Property="MinWidth" Value="28" />
+            <Setter Property="Width" Value="28" />
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Height" Value="28" />
             <Setter Property="Padding" Value="4,0" />
         </Style>
         <Style Selector="TextBlock.settings-limit-range">
@@ -213,7 +216,7 @@
         </Style>
     </UserControl.Styles>
     <Grid x:Name="SettingsRoot" RowDefinitions="Auto,*,Auto" AutomationProperties.Name="{Binding SettingsTitle}">
-        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="0,16,0,8" MaxWidth="1088" HorizontalAlignment="Center"
+        <StackPanel x:Name="SettingsHeader" Classes="workspace-page-header toast-top-bar" Margin="{DynamicResource Workspace.Inset.SettingsHeading}" MaxWidth="1088" HorizontalAlignment="Center"
                     Spacing="{DynamicResource Workspace.Layout.Space.ControlGap}">
             <Button x:Name="SettingsReaderReturn" Classes="subtle" IsVisible="False" IsEnabled="{Binding IsEditable}"
                     Content="{Binding SettingsReturnLabel}" HorizontalAlignment="Left" Click="OnSettingsReturnClick" />
@@ -365,7 +368,8 @@
                                         <controls:IconGlyph Grid.Column="3" Role="chevron-down" SlotSize="{StaticResource Workspace.Icon.Slot.Chevron}" />
                                     </Grid>
                                 </Button>
-                                <Button x:Name="AccentColorResetButton" VerticalAlignment="Center" Click="OnResetAccentColorClick" IsEnabled="{Binding CanResetAccentColor}" />
+                                <Button x:Name="AccentColorResetButton" Classes="settings-reset-icon ghost"
+                                        VerticalAlignment="Center" Click="OnResetAccentColorClick" IsEnabled="{Binding CanResetAccentColor}" />
                             </Grid>
                         </Grid>
                     </Border>

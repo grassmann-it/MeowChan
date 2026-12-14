@@ -148,8 +148,7 @@ internal static class DesignTokenRuntime
         resources[WorkspaceTokens.InsetPageHeadingBelowDock] = WorkspacePageGrid.WithTop(layout.PageHeadingInset, 0);
         resources[WorkspaceTokens.InsetPageColumn] = WorkspacePageGrid.WithTop(layout.PageInset, 0);
         resources[WorkspaceTokens.InsetHostedPage] = WorkspacePageGrid.WithTop(layout.PageInset, layout.SpaceControlGap);
-        resources["Workspace.Inset.SettingsHeading"] = new Thickness(layout.SpaceGroupGap, layout.SpacePageInset,
-            layout.SpaceGroupGap, layout.SpaceControlGap);
+        resources["Workspace.Inset.SettingsHeading"] = new Thickness(0, layout.SpaceGroupGap, 0, layout.SpaceControlGap);
         resources["Workspace.Inset.MediaCard"] = new Thickness(layout.SpaceControlGap);
         resources["Workspace.Inset.Section"] = layout.SectionInset;
         resources["Workspace.Inset.DialogBody"] = layout.DialogBodyInset;
