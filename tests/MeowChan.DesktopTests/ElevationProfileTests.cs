@@ -126,6 +126,25 @@ public sealed class ElevationProfileTests
     private const string EffectsScope = ":is(TopLevel)." + DesignEffectsPolicy.ActiveClass + " ";
     private const string ButtonTemplatePart = " /template/ ContentPresenter#PART_ContentPresenter";
 
+    internal static readonly string[] PopupStyleSelectors =
+    [
+        "Border.panel-drag-symbol",
+        "FlyoutPresenter.dock-layout-menu /template/ Border",
+        "FlyoutPresenter.gallery-overflow /template/ Border",
+        "FlyoutPresenter.admission-results /template/ Border",
+        "FlyoutPresenter.reading-history /template/ Border",
+        "FlyoutPresenter.quick-tag-popover /template/ Border",
+        "FlyoutPresenter.quick-settings /template/ Border",
+        "FlyoutPresenter.reader-thread-info /template/ Border",
+        "FlyoutPresenter.theme-color-picker /template/ Border",
+        "FlyoutPresenter.help-popover /template/ Border",
+        "FlyoutPresenter.workspace-popover /template/ Border",
+        "FlyoutPresenter.confirm-popover /template/ Border",
+        "MenuFlyoutPresenter.dock-layout-menu /template/ Border",
+        "Border.dock-media-flyout-frame",
+        "ContextMenu.thread-status-menu /template/ Border",
+    ];
+
     private static readonly Dictionary<string, string> EffectRoles = new(StringComparer.Ordinal)
     {
         ["Border.shell-bar"] = WorkspaceTokens.ShadowDock,
@@ -200,6 +219,8 @@ public sealed class ElevationProfileTests
 
         if (use.Value == DynamicShadow(ToastShadowKey) && IsToastBorder(use.Target))
             return true;
+        if (use.Value == DynamicShadow(WorkspaceTokens.ShadowPopup) && IsWorkspaceViewFrame(use.Target))
+            return true;
         if (use.Target.Name != A + "Setter" || use.Target.Parent is not { } style
             || style.Name != A + "Style" || style.Parent != style.Document?.Root)
             return false;
@@ -207,9 +228,12 @@ public sealed class ElevationProfileTests
         string selector = (string?)style.Attribute("Selector") ?? "";
         if (selector == "Border.workspace-modal-card")
             return use.Value == DynamicShadow(ThemeTokens.ShadowSeed);
+        string[] targets = selector.Split(',', StringSplitOptions.TrimEntries);
+        if (use.Value == DynamicShadow(WorkspaceTokens.ShadowPopup) && targets.All(PopupStyleSelectors.Contains))
+            return true;
 
         // Inspect every branch of a comma-separated selector. A role needs the opt-in scope on each branch.
-        return selector.Split(',', StringSplitOptions.TrimEntries).All(target =>
+        return targets.All(target =>
             target.StartsWith(EffectsScope, StringComparison.Ordinal)
             && EffectRoles.TryGetValue(target[EffectsScope.Length..], out string? key)
             && use.Value == DynamicShadow(key));
@@ -237,6 +261,12 @@ public sealed class ElevationProfileTests
         && (border.Parent?.Name == A + "Popup"
             || (border.Parent?.Name == A + "Popup.Child" && border.Parent.Parent?.Name == A + "Popup")
             || (border.Parent?.Name == A + "ControlTemplate" && (string?)border.Parent.Attribute("TargetType") == "FlyoutPresenter"));
+
+    private static bool IsWorkspaceViewFrame(XElement border) =>
+        border.Name == A + "Border" && border.Parent is { } template && template.Name == A + "ControlTemplate"
+        && template.Parent is { } setter && setter.Name == A + "Setter" && (string?)setter.Attribute("Property") == "Template"
+        && setter.Parent is { } style && style.Name == A + "Style" && style.Parent == style.Document?.Root
+        && (string?)style.Attribute("Selector") == "FlyoutPresenter.workspace-view-flyout";
 
     [Fact]
     public void TheClosedComboBoxFrameCannotBorrowThePopupShadow()
