@@ -2864,9 +2864,11 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         MethodDeclarationSyntax readDimensions = shell.Method(nameof(MainWindow.ReadSimilarPhotoDimensionsCoreAsync));
         InvocationExpressionSyntax codec = Assert.Single(readDimensions.Calls(nameof(ImageOrientation.CreateCodec), nameof(ImageOrientation)));
         Assert.Equal(new[] { "header", "token" }, codec.ArgumentList.Arguments.Select(argument => argument.Expression.ToString()));
-        Assert.Contains(readDimensions.DescendantNodes().OfType<ObjectCreationExpressionSyntax>(),
-            creation => creation.Type.ToString() == "ReaderPreviewHeaderProbe.HeaderWindowStream"
-                && creation.ArgumentList?.Arguments.Last().Expression.ToString() == "ReaderPreviewReservation.HeaderReadCeilingBytes");
+        VariableDeclarationSyntax reservation = Assert.Single(readDimensions.DescendantNodes().OfType<VariableDeclarationSyntax>(),
+            declaration => declaration.Type.ToString() == "ReaderPreviewHeaderProbe.HeaderWindowStream");
+        var header = Assert.IsType<ImplicitObjectCreationExpressionSyntax>(Assert.Single(reservation.Variables).Initializer?.Value);
+        Assert.Equal(new[] { "stream", "ReaderPreviewReservation.HeaderReadCeilingBytes" },
+            header.ArgumentList.Arguments.Select(argument => argument.Expression.ToString()));
         Assert.Single(readDimensions.Calls(nameof(ImageOrientation.DisplaySize), nameof(ImageOrientation)));
         Assert.Empty(readDimensions.Calls(nameof(SKBitmap.Decode)));
         Assert.Empty(readDimensions.Calls(nameof(ImageOrientation.DecodeOriginal)));
