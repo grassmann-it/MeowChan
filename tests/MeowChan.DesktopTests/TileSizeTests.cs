@@ -223,7 +223,7 @@ public sealed class TileSizeTests : IDisposable
             Assert.Equal(size.CellWidth - 8, size.PictureWidth);
             Assert.Equal(1.5, size.PictureWidth / size.PreviewHeight, 6);
             Assert.True(size.PreviewHeight + 8 < size.CellHeight);
-            Assert.Equal(ArchiveTileMetrics.BelowPreview, size.CellHeight - size.PreviewHeight);
+            Assert.Equal(size.PreviewHeight + ArchiveTileMetrics.BelowPreview, size.CellHeight);
         }
     }
 
@@ -318,7 +318,7 @@ public sealed class TileSizeTests : IDisposable
             window.Show();
             window.UpdateLayout();
             MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
-            list.Width = (columns + .5) * panel.ColumnWidth;
+            list.Width = columns * panel.ColumnWidth;
             window.UpdateLayout();
             Assert.Equal(columns, panel.Columns);
             list.SelectedIndex = 0;
@@ -365,7 +365,7 @@ public sealed class TileSizeTests : IDisposable
             window.Show();
             window.UpdateLayout();
             MediaTilePanel panel = Assert.IsType<MediaTilePanel>(list.ItemsPanelRoot);
-            list.Width = (columns + .5) * panel.ColumnWidth;
+            list.Width = columns * panel.ColumnWidth;
             window.UpdateLayout();
             Assert.Equal(columns, panel.Columns);
             Assert.Equal(FlowDirection.RightToLeft, panel.FlowDirection);

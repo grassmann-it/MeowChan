@@ -68,8 +68,9 @@ public sealed class ToastHostTests
                 Assert.Equal(1d, card.Opacity);
                 Rect bounds = InWindow(card);
                 Assert.InRange(bounds.Width, Config.ToastMinimumWidthDefault - 1, Config.ToastMaximumWidthDefault + 1);
-                double right = panelOpen ? InWindow(inspector).Left : window.ClientSize.Width;
-                if (position == ToastPosition.BottomCenter) Near(right / 2, bounds.Center.X);
+                Rect overlay = InWindow(host);
+                double right = panelOpen ? InWindow(inspector).Left : overlay.Right;
+                if (position == ToastPosition.BottomCenter) Near((overlay.Left + right) / 2, bounds.Center.X);
                 else Near(right - WorkspaceMetrics.ToastInset, bounds.Right);
                 if (position == ToastPosition.TopRight) Near(InWindow(header).Bottom + WorkspaceMetrics.ToastInset, bounds.Top);
                 else Near(InWindow(footer).Top - WorkspaceMetrics.ToastInset, bounds.Bottom);

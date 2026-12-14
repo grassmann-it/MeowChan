@@ -150,7 +150,7 @@ public sealed class ToolbarVisualIconAuditTests
         Settle(window);
         Control search = Bar(page, "BooruSearchToolbar");
         Audit(search, BooruWorkbenchView.SubmitName, BooruWorkbenchView.SearchOverflowName);
-        Assert.Equal("sliders", IconButtons.KeyOf(Bar<Button>(search, BooruWorkbenchView.SearchOverflowName)));
+        Assert.Equal("filter", IconButtons.KeyOf(Bar<Button>(search, BooruWorkbenchView.SearchOverflowName)));
         Button watchers = Bar<Button>(page.View.Header, BooruWorkbenchView.OpenWatchersName);
         Assert.True(HasRenderedIcon(watchers));
         Assert.Equal("eye", IconButtons.KeyOf(watchers));

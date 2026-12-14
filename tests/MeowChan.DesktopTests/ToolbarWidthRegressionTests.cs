@@ -195,7 +195,8 @@ public sealed class ToolbarWidthRegressionTests
                     Assert.NotEqual(inline.IsEffectivelyVisible, entry.IsVisible);
                     if (!entry.IsVisible)
                     {
-                        Assert.True(inline.Bounds.Right <= row.Bounds.Width + 0.5);
+                        Control owner = ReferenceEquals(inline, read) ? fixture.Find<StackPanel>("InspectorHeaderButtons") : row;
+                        Assert.True(inline.TranslatePoint(new Point(inline.Bounds.Width, 0), owner)!.Value.X <= owner.Bounds.Width + 0.5);
                         continue;
                     }
                     var content = Assert.IsType<GalleryToolbarActionContent>(inline.Content);
