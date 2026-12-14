@@ -9,6 +9,8 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -400,7 +402,7 @@ public sealed class MediaTileEnterTests
         }
 
         /// <summary>Presents the given panel row independently of grid selection and returns its visible "Open in gallery" button.</summary>
-        internal Control ShowPanelOn(int index)
+        internal Control ShowPanelOn(int index, bool withPicture = false)
         {
             MediaLibraryTileRow row = Rows[index];
             // Seed the shown row so the layout can attach the panel without starting an image load.
@@ -410,7 +412,10 @@ public sealed class MediaTileEnterTests
             _page.ApplySavedPanelWidth(_page.PageLayout.PanelWidth);
             ReaderMediaSidebar panel = PanelView = Assert.IsType<ReaderMediaSidebar>(_page.Panel);
             typeof(MediaPage).GetMethod("DescribePanel", InstanceNonPublic)!.Invoke(_page, [panel, row, false]);
-            // Without the image load, stand in for its result: the shown file was checked (73-2: actions wait for that check).
+            if (withPicture)
+                panel.ShowPicture(new WriteableBitmap(new PixelSize(8, 8), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul),
+                    picture => picture.Dispose(), playable: false, double.PositiveInfinity, double.PositiveInfinity);
+            // Stand in for a verified decode. Editing the dock's tags also requires that its picture is exposed.
             panel.SetImageVerification(true);
 
             // Attach the stage to the page so key events bubble through the panel and page.

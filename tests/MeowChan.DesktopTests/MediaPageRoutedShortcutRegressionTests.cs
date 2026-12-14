@@ -34,7 +34,7 @@ public sealed class MediaPageRoutedShortcutRegressionTests
     {
         f.Grid.Selection.Select(0);
         f.Grid.Selection.Select(2);
-        Control open = f.ShowPanelOn(1);
+        Control open = f.ShowPanelOn(1, withPicture: true);
         BooruComponentDispatcher.Wait(f.PanelView!.MetadataTask, "the displayed panel revision");
         List<MediaLibraryEntry> opened = new();
         f.Page.TagPopoverAsync = (entry, _, _, isCurrent, _) =>
@@ -55,7 +55,7 @@ public sealed class MediaPageRoutedShortcutRegressionTests
     public void RatingFromVideoControlsUsesTheDisplayedMedium() => MediaTileEnterTests.Run(f =>
     {
         f.Grid.SelectedIndex = 0;
-        f.ShowPanelOn(1);
+        f.ShowPanelOn(1, withPicture: true);
         BooruComponentDispatcher.Wait(f.PanelView!.MetadataTask, "the displayed panel revision");
         Button videoControl = new();
         f.PanelView!.VideoRow.Children.Add(videoControl);

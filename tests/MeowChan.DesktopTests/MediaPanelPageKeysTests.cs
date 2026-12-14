@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Gallery;
@@ -47,9 +48,19 @@ public sealed class MediaPanelPageKeysTests
     public void TheShowInThreadKeyActsOnThePanelsMediumWithTheFocusInThePanel() => WithPanel((fixture, recorder, open) =>
     {
         fixture.Press(open, Key.T);
+        Assert.False(fixture.LastHandled);
+        Assert.Empty(recorder.Threads);
+
+        MediaLibraryEntry captured = fixture.Entries[1] with
+        {
+            Thread = new ResourceId("4chan", "g", "42"), BooruPostId = null, Unassigned = false
+        };
+        MediaLibraryTileRow row = fixture.Rows[1];
+        fixture.Rows[1] = row with { Tile = row.Tile with { Entry = captured, Occurrences = [captured] } };
+        fixture.Press(fixture.ShowPanelOn(1), Key.T);
 
         Assert.True(fixture.LastHandled);
-        Assert.Same(fixture.Entries[1], Assert.Single(recorder.Threads));
+        Assert.Same(captured, Assert.Single(recorder.Threads));
     });
 
     [Theory]
