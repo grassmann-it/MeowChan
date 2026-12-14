@@ -481,7 +481,7 @@ public sealed class MediaFirstSidebarTests
                 Assert.Equal(theme, editTags.ActualThemeVariant);
                 Assert.Equal(theme, close.ActualThemeVariant);
                 object? scrim = window.FindResource(theme, "Workspace.MediaBarScrim");
-                Assert.Equal(Color.Parse(theme == ThemeVariant.Light ? "#E6FFFFFF" : "#E6222024"),
+                Assert.Equal(Color.Parse(theme == ThemeVariant.Light ? "#E6FFFFFF" : "#E6080608"),
                     Assert.IsAssignableFrom<ISolidColorBrush>(scrim).Color);
                 Assert.Equal(scrim, headBar.Background);
                 Assert.Equal(scrim, details.Background);
@@ -685,7 +685,7 @@ public sealed class MediaFirstSidebarTests
     });
 
     [Fact]
-    public void GearOffersTheSharedSidebarAndVideoPreferencesAndReflectsShortcutChanges() => BooruComponentDispatcher.Run(() =>
+    public void GearPersistsSidebarAndVideoPreferencesAndTheInfoShortcutTogglesFacts() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Config saved = new();
@@ -733,7 +733,15 @@ public sealed class MediaFirstSidebarTests
             Assert.False(sidebar.DecisionRow.IsEffectivelyVisible);
             ContextGestures.Click(sidebar.InfoToggle);
             Assert.False(sidebar.FactsFlyout.IsOpen);
-            Assert.True(sidebar.RouteInfoKey(new KeyEventArgs { Key = Key.A, KeyModifiers = KeyModifiers.Shift, Source = sidebar.Frame }));
+            var infoKey = new KeyEventArgs { Key = Key.I, KeyModifiers = KeyModifiers.Shift, Source = sidebar.Frame };
+            Assert.True(sidebar.RouteInfoKey(infoKey));
+            Assert.True(sidebar.FactsFlyout.IsOpen);
+            ContextGestures.Click(sidebar.InfoToggle);
+            Assert.False(sidebar.FactsFlyout.IsOpen);
+            Assert.False(saved.MediaSidebarAutoHide);
+            var autoHide = Open();
+            ContextGestures.ClickMenuItem(autoHide.Items[0], Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(autoHide.Items[0])));
+            autoHide.Menu.Hide();
             Assert.True(saved.MediaSidebarAutoHide);
             Settle(window);
             var second = Open();
