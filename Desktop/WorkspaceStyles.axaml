@@ -2311,6 +2311,59 @@
     <Style Selector="controls|MediaStageBar.stage-overlay">
         <Setter Property="Background" Value="Transparent" />
     </Style>
+    <Style Selector="Border.media-section-tabs-surface">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+    </Style>
+    <Style Selector=":is(Panel).dock-controls-overlay Border.media-section-tabs-surface">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.media-section-drawer-surface">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
+        <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector=":is(Panel).dock-controls-overlay Border.media-section-drawer-surface">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaBarScrim}" />
+    </Style>
+    <Style Selector="ToggleButton.media-section-tab:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="0,2,0,0" />
+    </Style>
+    <Style Selector=":is(Panel).dock-controls-overlay ToggleButton.media-section-tab:checked /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
+    </Style>
+    <Style Selector=":is(Border).dock-controls-overlay TextBlock.media-post-file-title,
+                     :is(Border).dock-controls-overlay TextBlock#ReaderMediaSidebarMeta,
+                     :is(Border).dock-controls-overlay TextBlock#ReaderMediaSidebarFactSummary,
+                     :is(Border).dock-controls-overlay controls|InlineLinkText,
+                     controls|MediaStageBar.dock-controls-overlay controls|InlineLinkText,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
+    </Style>
+    <Style Selector="Border.dock-controls-scrim">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Border.dock-controls-scrim">
+        <Setter Property="Background" Value="#16181D" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast :is(Panel).dock-controls-overlay Border.media-section-drawer-surface">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+    </Style>
     <Style Selector="ToggleButton.media-post-stage-button:checked">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
@@ -5206,7 +5259,8 @@
         <Setter Property="Transitions"><Transitions><BrushTransition Property="Background" Duration="0:0:0.08" /></Transitions></Setter>
     </Style>
     <!-- The reader navigation bar fades in and out with the pointer's idle state; under reduced motion it switches at once. -->
-    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-surfaces) WrapPanel.reader-cross, :is(TopLevel):not(.motion-off):not(.motion-off-surfaces) Border.media-sidebar-overlay">
+    <Style Selector=":is(TopLevel):not(.motion-off):not(.motion-off-surfaces) WrapPanel.reader-cross, :is(TopLevel):not(.motion-off):not(.motion-off-surfaces) Border.media-sidebar-overlay, :is(TopLevel):not(.motion-off):not(.motion-off-surfaces) :is(Panel).dock-controls-fade,
+                     :is(TopLevel):not(.motion-off):not(.motion-off-surfaces) Border.dock-controls-fade">
         <Setter Property="Transitions" Value="{DynamicResource Workspace.Motion.NormalOpacity}" />
     </Style>
     <!-- A filter chip appears with a short fade (the tag bar's own chips are rebuilt often and tile chips are recycled: no fade there). -->

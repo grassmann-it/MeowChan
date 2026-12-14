@@ -25,14 +25,20 @@ namespace MeowChan.Desktop;
 
 internal readonly record struct SidebarOverlayIdle(long LastActivity, bool Held = false, bool Leaving = false)
 {
-    internal SidebarOverlayIdle Observe(long now, int idleMs, bool overBar, bool pressed, bool popup, out bool hide)
+    internal SidebarOverlayIdle Observe(long now, int idleMs, bool overBar, bool pressed, bool popup, out bool hide,
+        bool compact = false)
     {
+        if (compact && idleMs == 0)
+        {
+            hide = false;
+            return new(now);
+        }
         long last = LastActivity;
         bool held = Held;
         var activity = new GalleryOverlayActivity(true, true, true, true, false, pressed, popup, false, Hovered: overBar);
-        hide = activity.CanHideAfterHold(now, idleMs, ref last, ref held);
+        hide = activity.CanHideAfterHold(now, idleMs, ref last, ref held, compact ? Config.MediaControlsHideMsMinimum : Config.ControlsIdleHideMsMinimum);
         bool leaving = Leaving && !held;
-        if (leaving) hide = Stopwatch.GetElapsedTime(last, now) >= TimeSpan.FromMilliseconds(400);
+        if (leaving) hide = Stopwatch.GetElapsedTime(last, now) >= TimeSpan.FromMilliseconds(compact ? Math.Min(idleMs, 400) : 400);
         return new(last, held, leaving);
     }
 }
@@ -202,7 +208,9 @@ internal sealed partial class ReaderMediaSidebar
         MediaSidebarInfo = _infoPreferences.MediaSidebarInfo,
         MediaSidebarFacts = _infoPreferences.MediaSidebarFacts,
         MediaSidebarPinned = Pinned,
-        MediaSidebarAutoHide = _infoPreferences.MediaSidebarAutoHide
+        MediaSidebarAutoHide = _infoPreferences.MediaSidebarAutoHide,
+        UseMediaControlsOverlay = _infoPreferences.UseMediaControlsOverlay,
+        MediaControlsHideMs = _infoPreferences.MediaControlsHideMs
     };
 
     internal event Action? InfoVisibilityChanged;
@@ -228,7 +236,7 @@ internal sealed partial class ReaderMediaSidebar
             InfoVisibilityChanged?.Invoke();
             return;
         }
-        if (_isBottomDock && _horizontalStageInfo)
+        if (_isBottomDock && _horizontalStageInfo && !UsesCompactStage)
         {
             TopLevel.GetTopLevel(this)?.UpdateLayout();
             if (_sectionLayout?.HorizontalInfoAvailable == true)
@@ -242,6 +250,11 @@ internal sealed partial class ReaderMediaSidebar
         }
         if (!_postWithoutMedia && _fileName.Length > 0 && !_sectionsObscured && !IsStageSectionProtected)
         {
+            if (UsesCompactStage)
+            {
+                if (_factsSection?.Expanded == true) _sections!.CloseDrawer();
+                if (FactsFlyout.Body.Content != _info) FactsFlyout.Body.Content = _info;
+            }
             TopLevel.GetTopLevel(this)?.UpdateLayout();
             FactsFlyout.Toggle(InfoToggle, FactsPopupArea ?? this, FactsPopupArea == null ? PopupHeader : null,
                 maximumShare: 100);
@@ -263,12 +276,21 @@ internal sealed partial class ReaderMediaSidebar
         SaveSidebarSetting?.Invoke(config => config.MediaSidebarAutoHide = hide);
     }
 
+    private void ToggleMediaControlsMode()
+    {
+        bool overlay = !_infoPreferences.UseMediaControlsOverlay;
+        _settingsMenu.Hide();
+        ConfigureInfo(_infoPreferences with { UseMediaControlsOverlay = overlay });
+        SaveSidebarSetting?.Invoke(config => config.MediaControls = overlay ? Config.MediaControlsOverlay : Config.MediaControlsFixed);
+    }
+
     private void InitializeSettingsMenu()
     {
         SettingsButton.Content = WorkspaceIcons.WithMenuChevron(CommandBindings.IconFromKey("settings", 16));
         SettingsButton.Width = WorkspaceMetrics.InputHeight + WorkspaceMetrics.ChevronCompact;
         // MenuFlyout's presenter takes the backing collection before Opening.
         MenuItem autoHide = AddCheck("autoHide", "ReaderMediaSidebarSettingsAutoHide", ToggleAutoHide);
+        MenuItem mediaControls = AddCheck("mediaControls", "ReaderMediaSidebarMediaControls", ToggleMediaControlsMode);
         AddVideoCheck("videoAutoplay", SettingsFieldId.ReaderSidebarVideoAutoplay, "settings.reader.sidebarVideoAutoplay", "play",
             config => config.ReaderSidebarVideoAutoplay, (config, value) => config.ReaderSidebarVideoAutoplay = value);
         AddVideoCheck("videoLoop", SettingsFieldId.ReaderSidebarVideoLoop, "settings.reader.sidebarVideoLoop", "repeat",
@@ -279,6 +301,10 @@ internal sealed partial class ReaderMediaSidebar
         _settingsMenu.OverlayInputPassThroughElement = SettingsButton;
         _settingsMenu.Opening += (_, _) =>
         {
+            mediaControls.IsVisible = UsesCompactStage && SaveSidebarSetting != null;
+            mediaControls.Header = Texts.T("settings.mediaControls.overlay");
+            mediaControls.IsChecked = _infoPreferences.UseMediaControlsOverlay;
+            mediaControls.Icon ??= CommandBindings.NamedIcon("eye");
             autoHide.IsVisible = !_dockStageHeader;
             string label = Texts.T("command.media.sidebar.autohide");
             autoHide.Header = label;
@@ -612,8 +638,9 @@ internal sealed partial class ReaderMediaSidebar
         GotFocus += (_, _) => RevealBars();
         AddHandler(KeyDownEvent, (_, e) =>
         {
-            if (_overlayHidden && e.Key == Key.Tab) RevealBars();
-        }, RoutingStrategies.Tunnel);
+            if (UsesCompactStage) ObserveStageKey(e);
+            else if (_overlayHidden && e.Key == Key.Tab) RevealBars();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AttachedToVisualTree += (_, _) => RevealBars();
         DetachedFromVisualTree += (_, _) => _pressedPointers.Clear();
         PropertyChanged += (_, change) =>
@@ -731,26 +758,31 @@ internal sealed partial class ReaderMediaSidebar
         if (_hoverPopup.IsOpen) { _hoverPopup.IsOpen = false; return true; }
         if (TopLevel.GetTopLevel(this)?.OpenedPopups.FirstOrDefault(p =>
             p.IsOpen && p.Child is not ToolTip && p.PlacementTarget is Control anchor
-            && (InBar(this, anchor) || InBar(_hoverSurface, anchor))) is { } popup)
+            && OwnsPopupAnchor(anchor)) is { } popup)
         {
             popup.IsOpen = false;
             return true;
         }
-        return false;
+        return TryCloseStageDrawer();
     }
 
+    private bool OwnsPopupAnchor(Control anchor) => InBar(this, anchor) || InBar(_hoverSurface, anchor)
+        || _sectionLayout is { IsCompactDock: true } stage && InBar(stage, anchor);
+
     private bool HasBarPopup(bool includeToolTips = false) => _cancelTagEditor != null || _settingsMenu.IsOpen || FactsFlyout.IsOpen
-        || ColorLabelEditor?.Flyout is MenuFlyout { IsOpen: true } || TopLevel.GetTopLevel(this)?.OpenedPopups.Any(p =>
-        p != _hoverPopup && (includeToolTips || p.Child is not ToolTip) && p.PlacementTarget is Control anchor &&
-        (InBar(this, anchor) || InBar(_hoverSurface, anchor))) == true;
+        || ColorLabelEditor?.Flyout is MenuFlyout { IsOpen: true } || StageBar?.DirectColorEditor?.Flyout is MenuFlyout { IsOpen: true }
+        || _sectionBar?.DirectColorEditor?.Flyout is MenuFlyout { IsOpen: true }
+        || _sectionBar?.More?.ContextMenu is { IsOpen: true } || TopLevel.GetTopLevel(this)?.OpenedPopups.Any(p =>
+            p != _hoverPopup && (includeToolTips || p.Child is not ToolTip) && p.PlacementTarget is Control anchor
+            && OwnsPopupAnchor(anchor)) == true;
 
     // A native Windows video draws over sibling controls. Keep them reachable while that player owns the frame.
     internal bool FitDockFrame { get; init; }
 
-    private bool UseOverlayBars => !_dockStageHeader && (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
+    private bool UseOverlayBars => UsesCompactStage ? UseCompactStageOverlay : !_dockStageHeader && (!_isBottomDock || FitDockFrame) && !_postWithoutMedia && (FitDockFrame || _infoPreferences.MediaSidebarAutoHide)
         && !(OperatingSystem.IsWindows() && _factPlayer != null);
 
-    private bool DockFoot => (_isBottomDock && _rateAndTag == null && !_stageFacts) || !UseOverlayBars || Pinned && !FitDockFrame;
+    private bool DockFoot => UsesCompactStage || (_isBottomDock && _rateAndTag == null && !_stageFacts) || !UseOverlayBars || Pinned && !FitDockFrame;
 
     private void ApplyContentColumns()
     {
@@ -890,8 +922,8 @@ internal sealed partial class ReaderMediaSidebar
         // A live tag flyout follows its anchor. Leave its bar attached until the editor closes.
         Control? tagAnchor = _adaptiveDock != null ? _tagEditorAnchor : null;
         if (tagAnchor != null && InBar(_headBar, tagAnchor))
-            overlay = ReferenceEquals(_headBar.Parent, _overlayLayer);
-        Panel head = overlay ? _overlayLayer : _dockedHead;
+            overlay = ReferenceEquals(_headBar.Parent, _stageHeaderLayer ?? _overlayLayer);
+        Panel head = overlay ? _stageHeaderLayer ?? _overlayLayer : _dockedHead;
         bool dockFoot = DockFoot;
         MediaStageLayout? sideEditor = _tagDock == null && _keepInlineEditor && !_isBottomDock && dockFoot ? _sectionLayout : null;
         Panel foot = _horizontalContentApplied ? _bottomColumns : (Panel?)sideEditor ?? (dockFoot ? _layout : _overlayLayer);
@@ -940,6 +972,7 @@ internal sealed partial class ReaderMediaSidebar
         }
         if (metadataOffset is { } savedOffset) _metadataSlot.Offset = savedOffset;
         if (focused != null) RestoreDockFocus(focused, focusMethod);
+        PositionCompactStageChrome();
         double inset = _frame.Bounds.Width < WorkspaceMetrics.MediaFactStackWidth ? WorkspaceMetrics.Space4 : WorkspaceMetrics.Space8;
         if (_dockStageHeader)
         {
@@ -976,18 +1009,26 @@ internal sealed partial class ReaderMediaSidebar
         _fadeStarted = null;
         _overlayHidden = false;
         _headBar.Opacity = _details.Opacity = 1;
+        SetCompactStageControls(shown: true, hitTest: true);
         UpdateInfoLayout();
-        if (UseOverlayBars && _infoPreferences.MediaSidebarAutoHide && IsEffectivelyVisible && this.IsAttachedToVisualTree()) _hideOverlay.Start();
+        bool autoHide = UsesCompactStage ? _infoPreferences.MediaControlsHideMs > 0 : _infoPreferences.MediaSidebarAutoHide;
+        if (UseOverlayBars && autoHide && IsEffectivelyVisible && this.IsAttachedToVisualTree()) _hideOverlay.Start();
         else _hideOverlay.Stop();
     }
 
     internal void ObserveIdle(long now)
     {
-        if (!UseOverlayBars) return;
+        if (!UseOverlayBars || !IsEffectivelyVisible || !this.IsAttachedToVisualTree())
+        {
+            _hideOverlay.Stop();
+            return;
+        }
+        bool compact = UsesCompactStage;
         bool popup = (!DockFoot && TagsRequested && _expandedRows.IsVisible) || _hoverPopup.IsOpen || HasBarPopup(includeToolTips: true);
         bool focused = _details.IsKeyboardFocusWithin || _headBar.IsKeyboardFocusWithin || _closeFace.IsKeyboardFocusWithin;
-        _idle = _idle.Observe(now, _infoPreferences.ControlsIdleHideMs, _headBar.IsPointerOver || _details.IsPointerOver || _closeFace.IsPointerOver,
-            _pressedPointers.Count != 0, popup || focused, out bool hide);
+        _idle = _idle.Observe(now, compact ? _infoPreferences.MediaControlsHideMs : _infoPreferences.ControlsIdleHideMs,
+            _headBar.IsPointerOver || _details.IsPointerOver || _closeFace.IsPointerOver, _pressedPointers.Count != 0,
+            popup || focused || compact && _sectionLayout!.HoldsCompactControls, out bool hide, compact);
         if (!hide || (!DockFoot && _decisionError.IsVisible) || HasStatus)
         {
             if (_fadeStarted.HasValue) RevealBars();
@@ -1002,10 +1043,12 @@ internal sealed partial class ReaderMediaSidebar
                 _fadeDuration = duration;
                 _headBar.Opacity = 0;
                 if (!DockFoot) _details.Opacity = 0;
+                SetCompactStageControls(shown: false, hitTest: true);
             }
             if (Stopwatch.GetElapsedTime(_fadeStarted.Value, now) < _fadeDuration) return;
         }
         _overlayHidden = true;
+        SetCompactStageControls(shown: false, hitTest: false);
         _hideOverlay.Stop();
         UpdateInfoLayout();
     }

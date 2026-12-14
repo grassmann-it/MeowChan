@@ -49,7 +49,7 @@ internal sealed partial class ReaderMediaSidebar
         _sectionLayout?.ResetTagDockFit();
     }
 
-    private bool SideTagDockActive => _tagDock != null && !_isBottomDock;
+    private bool SideTagDockActive => _tagDock != null && !_isBottomDock && !UsesCompactStage;
     private bool CompactTagDockActive => SideTagDockActive || _horizontalMediaTagEdit;
     private bool SideTagSourceCurrent => _sectionTagPresentationRevision == _mediumRevision
         && _sectionTagsCurrent?.Invoke() != false;
@@ -111,15 +111,17 @@ internal sealed partial class ReaderMediaSidebar
 
     private bool TryOpenHorizontalMediaTagDock(Control? origin)
     {
-        if (_tagDock == null || _keepInlineEditor || !_isBottomDock || !HorizontalInfoAvailable
+        if (_tagDock == null || _keepInlineEditor || !UsesCompactStage && (!_isBottomDock || !HorizontalInfoAvailable)
             || _tagsSection is not { IsEffectivelyVisible: true } section || !AutoTagDockAvailable()) return false;
         MediaTagDockPreferences limits = TagDockPreferences;
-        double height = (_sections?.Bounds.Height ?? 0) - section.Header.Bounds.Height;
+        double height = UsesCompactStage ? (_sectionLayout?.Bounds.Height ?? 0) * 0.45
+            : (_sections?.Bounds.Height ?? 0) - section.Header.Bounds.Height;
         if (!_horizontalMediaTagEdit && height < limits.InlineHeight) return false;
         _horizontalMediaTagEdit = true;
         _inlineFocusRequested = true;
         _tagDockReturnFocus = origin ?? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         _buildHorizontalMediaTagEditor ??= () => _horizontalMediaTagHost;
+        if (UsesCompactStage) _sections!.Select(section, true);
         MoveTagDockContents();
         section.Present(_buildHorizontalMediaTagEditor, _tags?.Count.ToString("N0", Texts.Culture));
         UpdateBottomTags();

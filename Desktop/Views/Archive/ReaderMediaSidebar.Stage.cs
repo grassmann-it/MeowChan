@@ -1,11 +1,14 @@
+using System;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.VisualTree;
+using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Effects;
 
@@ -15,6 +18,12 @@ internal sealed partial class ReaderMediaSidebar
 {
     private bool _dockStage, _dockStageHeader;
     private DockPictureChrome? _stageInfo, _stageFocus;
+    private OverlayLayer? _stageHeaderLayer;
+    private PointerFocusReclaim? _stageFocusReclaim;
+    internal bool UsesCompactStage => _sectionLayout?.IsCompactDock == true;
+    private bool UseCompactStageOverlay => UsesCompactStage && _infoPreferences.UseMediaControlsOverlay && !_postWithoutMedia
+        && !(OperatingSystem.IsWindows() && _factPlayer != null);
+
     private bool _keyboardPictureFocus;
     private (string? Medium, double Aspect)? _dockPosterAspect;
     private (string Medium, double Aspect)? _plannedSideAspect;
@@ -61,7 +70,8 @@ internal sealed partial class ReaderMediaSidebar
     {
         Name = "ReaderMediaSidebarFactSummary", Classes = { "workspace-meta", "tnum" },
         TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1,
-        Margin = new Thickness(WorkspaceMetrics.Space8, 0), IsVisible = false
+        Margin = new Thickness(WorkspaceMetrics.Space8, 0), IsVisible = false,
+        VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right
     };
 
     private void PresentStageFactSummary(bool exposed)
@@ -73,7 +83,7 @@ internal sealed partial class ReaderMediaSidebar
             .Where(value => !string.IsNullOrWhiteSpace(value))) : string.Empty;
         _stageFactSummary.Text = text;
         ToolTip.SetTip(_stageFactSummary, text);
-        bool reserveLine = _sectionLayout is { FitMediaSideStage: true, Horizontal: false };
+        bool reserveLine = !UsesCompactStage && _sectionLayout is { FitMediaSideStage: true, Horizontal: false };
         _stageFactSummary.MinHeight = reserveLine ? WorkspaceMetrics.Space16 : 0;
         _stageFactSummary.IsVisible = reserveLine || text.Length > 0;
         FactsFlyout.Summary = exposed ? bytes : null;
@@ -137,6 +147,91 @@ internal sealed partial class ReaderMediaSidebar
             _frame.Children.Add(_stageInfo);
         }
         UpdateCardRows();
+    }
+
+    private void UseCompactStageChrome(MediaStageLayout stage, bool externalStage)
+    {
+        if (!_dockStageHeader)
+            UseDockStageHeader(_rateAndTagButton, _headerFavorite, Open, InfoToggle);
+        _card.Children.Remove(_stageFactSummary);
+        _stageFactSummary.MinHeight = 0;
+        _stageInfo?.Child = null;
+        _header.InsertStageInfoAction(InfoToggle);
+        _stageHeaderLayer = new OverlayLayer { ZIndex = 3 };
+        Grid.SetRow(_stageHeaderLayer, 1);
+        _layout.Children.Add(_stageHeaderLayer);
+        Control chromeOwner = externalStage ? stage : this;
+        chromeOwner.AttachedToVisualTree += (_, _) => _stageFocusReclaim ??=
+            PointerFocusReclaim.Attach(chromeOwner, () =>
+            {
+                if (UsesCompactStage && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true })
+                    Focus(NavigationMethod.Pointer);
+            });
+        chromeOwner.DetachedFromVisualTree += (_, _) =>
+        {
+            _stageFocusReclaim?.Dispose();
+            _stageFocusReclaim = null;
+        };
+        if (externalStage)
+        {
+            // In Downloads the controls and the media view are siblings within the stage.
+            stage.AddHandler(PointerMovedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+            stage.AddHandler(PointerPressedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+            stage.AddHandler(KeyDownEvent, (_, e) => ObserveStageKey(e), RoutingStrategies.Tunnel, handledEventsToo: true);
+            stage.PointerEntered += (_, _) => OnPointerActivity();
+            stage.GotFocus += (_, _) => RevealBars();
+        }
+        stage.Sections.PresentationChanged += () =>
+        {
+            if (stage.Sections.HasOpenDrawer) RevealBars();
+            else _idle = new(System.Diagnostics.Stopwatch.GetTimestamp());
+            if (_horizontalMediaTagEdit && (_tagsSection?.Expanded != true || !stage.Sections.InfoVisible))
+                CloseHorizontalMediaTagDock();
+            UpdateBottomVideoFacts();
+        };
+        PositionBars();
+        RevealBars();
+    }
+
+    private void PositionCompactStageChrome()
+    {
+        if (_sectionLayout is not { IsCompactDock: true } stage || _stageHeaderLayer == null) return;
+        bool overlay = UseCompactStageOverlay;
+        stage.ConfigureCompactOverlay(overlay);
+        if (overlay)
+        {
+            stage.Sections.SetTabSummary(null);
+            _header.SetStageOverlay(true, _stageFactSummary);
+        }
+        else
+        {
+            _header.SetStageOverlay(false, null);
+            stage.Sections.SetTabSummary(_stageFactSummary);
+        }
+        _headBar.Classes.Set("dock-controls-overlay", overlay);
+        _headBar.Classes.Set("dock-controls-scrim", overlay);
+        if (overlay) _headBar.ClearValue(BackgroundProperty);
+    }
+
+    private void SetCompactStageControls(bool shown, bool hitTest)
+    {
+        if (!UsesCompactStage) return;
+        _headBar.Opacity = shown ? 1 : 0;
+        _headBar.IsHitTestVisible = hitTest;
+        _sectionLayout!.ShowCompactControls(shown, hitTest);
+        double bottom = hitTest && UseCompactStageOverlay ? DockStageMetrics.CompactFooterHeight : 0;
+        _videoRow.Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8 + bottom);
+    }
+
+    internal bool TryCloseStageDrawer() => UsesCompactStage && !HasBarPopup() && _sections!.CloseDrawer();
+
+    private void ObserveStageKey(KeyEventArgs e)
+    {
+        if (!UsesCompactStage || ShortcutService.IsCapturing) return;
+        if (UseCompactStageOverlay) OnPointerActivity();
+        if (!e.Handled && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None
+            && !MediaStageBar.IsPositionEditor(e.Source) && TryCloseStageDrawer())
+            e.Handled = true;
     }
 
     private double? PictureOverlayAspect() => _videoFrame?.Aspect != null || _bitmap == null

@@ -525,7 +525,7 @@ internal sealed partial class ReaderMediaSidebar
         UpdateBottomVideoFacts();
     }
 
-    private bool ShowsVideoFacts => FactsFlyout.IsOpen;
+    private bool ShowsVideoFacts => FactsFlyout.IsOpen || _factsSection is { Expanded: true, IsEffectivelyVisible: true };
 
     private void UpdateBottomVideoFacts()
     {

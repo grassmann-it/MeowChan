@@ -297,11 +297,14 @@ public partial class MainWindow
         _mediaPage.SavePanelSetting = update => OpenActions.Start(async () =>
         {
             bool previous = _config.SidebarFactsVisible;
+            string previousControls = _config.MediaControls;
             MediaTagDockPreferences previousDock = _config.TagDock;
             await SaveQuickSettingsAsync(update);
             if (previousDock != _config.TagDock) RefreshTagDockLayouts();
             if (previous != _config.SidebarFactsVisible)
                 _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarInfo]);
+            if (previousControls != _config.MediaControls)
+                _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaControls]);
         }, "media.sidebar.info");
         _mediaPage.AttachSavedFilters(_session);
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });

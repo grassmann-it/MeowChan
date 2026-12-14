@@ -26,6 +26,8 @@ internal enum MediaStageSlot { Favorite, Rating, ColorLabel, Rate, Post, CopyLin
 internal sealed class MediaStageBar : Panel
 {
     internal const double Height40 = DockStageMetrics.BandHeight;
+    internal bool CompactDock { get; set; }
+    internal double BandHeight => CompactDock ? DockStageMetrics.CompactBandHeight : Height40;
     internal const double Control = WorkspaceMetrics.InputHeight;
     internal const double Inset = WorkspaceMetrics.Space4;
     internal const double GroupGap = WorkspaceMetrics.Space12;
@@ -654,20 +656,20 @@ internal sealed class MediaStageBar : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        if (_details != null) CompactNavigation = availableSize.Width < 400;
+        if (_details != null) CompactNavigation = availableSize.Width < (CompactDock ? 480 : 400);
         if (_compactLabelDot != null && _tagCount != null && RateAndTag is { } tags)
         {
             bool compactTags = availableSize.Width < 360;
             _compactLabelDot.IsVisible = compactTags;
-            _tagCount.IsVisible = !compactTags;
-            tags.Width = compactTags ? Control : availableSize.Width < 400 ? 40 : TagActionWidth;
+            _tagCount.IsVisible = !CompactDock && !compactTags;
+            tags.Width = CompactDock || compactTags ? Control : availableSize.Width < 400 ? 40 : TagActionWidth;
             if (_colorButton != null) _colorButton.Width = DockStageMetrics.CompactControl;
         }
         foreach (Control child in Children) child.Measure(new Size(double.PositiveInfinity, Control));
         if (_positionExposed) _lastPositionWidth = Math.Ceiling(Position.DesiredSize.Width);
         double width = NavigationOnly ? 2 * Inset + NavigationWidth + PositionWidth()
             : double.IsFinite(availableSize.Width) ? availableSize.Width : DesiredStageWidth;
-        return new Size(Math.Max(0, width), Height40);
+        return new Size(Math.Max(0, width), BandHeight);
     }
 
     internal double DesiredStageWidth => 2 * Inset + NavigationWidth + PositionWidth()

@@ -28,7 +28,8 @@ internal sealed class MediaCompactHeader : Grid
     private bool _hasPostTitle;
     private double _measuredWidth = double.NaN;
     private bool _keepLayout;
-    private bool _mediaStage;
+    private bool _mediaStage, _stageOverlay;
+    private TextBlock? _stageSummary;
     private string? _mediaLocation;
     private InlineLinkTarget? _firstOrigin, _secondOrigin, _originPrefix;
     private string? _plainOrigin;
@@ -144,6 +145,63 @@ internal sealed class MediaCompactHeader : Grid
         {
             if (action is Button button) DockStageMetrics.SizeAction(button, DockStageMetrics.CompactControl);
             else if (action is Border) action.Width = DockStageMetrics.CompactControl;
+        }
+    }
+
+    internal void InsertStageInfoAction(ToggleButton info)
+    {
+        if (_actions.Children.Contains(info)) return;
+        DockStageMetrics.SizeAction(info, DockStageMetrics.CompactControl);
+        info.Classes.Add("ghost");
+        _actions.Children.Insert(Math.Max(0, _actions.Children.Count - 2), info);
+    }
+
+    internal void SetStageOverlay(bool overlay, TextBlock? summary)
+    {
+        if (_stageOverlay == overlay && ReferenceEquals(_stageSummary, summary)) return;
+        _stageOverlay = overlay;
+        if (_stageSummary != null) Children.Remove(_stageSummary);
+        _stageSummary = summary;
+        if (summary != null) Children.Add(summary);
+        ColumnDefinitions = overlay ? new("*,Auto,Auto,Auto") : new("*,0,Auto");
+        SetColumn(_actions, overlay ? 3 : 2);
+        SetColumnSpan(_metadata, overlay ? 1 : 2);
+        SetColumn(_metadata, 0);
+        SetRow(_metadata, 1);
+        _metadata.MaxWidth = double.PositiveInfinity;
+        _metadata.Margin = default;
+        Height = overlay ? double.NaN : DockStageMetrics.HeaderHeight;
+        if (!overlay)
+        {
+            RowDefinitions[0].Height = new GridLength(WorkspacePageGrid.RowHeight);
+            RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
+            SetRowSpan(_actions, 2);
+            _metadata.VerticalAlignment = VerticalAlignment.Top;
+            UpdateStageLocation();
+        }
+        InvalidateMeasure();
+    }
+
+    private void MeasureStageHeader(double width)
+    {
+        bool wide = _stageOverlay && width >= 504;
+        RowDefinitions[0].Height = new GridLength(wide ? 40 : WorkspacePageGrid.RowHeight);
+        RowDefinitions[1].Height = new GridLength(wide ? 0 : DockStageMetrics.HeaderHeight - WorkspacePageGrid.RowHeight);
+        SetRowSpan(_actions, 1);
+        SetColumn(_metadata, wide ? 1 : 0);
+        SetColumnSpan(_metadata, wide ? 1 : 2);
+        SetRow(_metadata, wide ? 0 : 1);
+        _metadata.VerticalAlignment = VerticalAlignment.Center;
+        _metadata.MaxWidth = wide ? width / 3 : double.PositiveInfinity;
+        _metadata.Margin = wide ? new Thickness(WorkspaceMetrics.Space8, 0) : default;
+        SetRowSpan(_title, 1);
+        _title.VerticalAlignment = VerticalAlignment.Center;
+        if (_stageSummary is { } summary)
+        {
+            SetColumn(summary, 2);
+            SetColumnSpan(summary, wide ? 1 : 2);
+            SetRow(summary, wide ? 0 : 1);
+            summary.MaxWidth = double.IsFinite(width) ? width * 0.42 : double.PositiveInfinity;
         }
     }
 
@@ -321,7 +379,8 @@ internal sealed class MediaCompactHeader : Grid
     {
         if (_mediaStage)
         {
-            bool wide = availableSize.Width >= DockStageMetrics.HeaderLabelWidth;
+            bool wide = !_stageOverlay && availableSize.Width >= DockStageMetrics.HeaderLabelWidth;
+            if (_stageOverlay) MeasureStageHeader(availableSize.Width);
             if (_stageThread is { IsVisible: true } thread)
                 PresentStageCommand(thread, "media.stage.thread", "gallery.show-in-thread", "media", wide);
             if (_stageOnlyThread is { IsVisible: true } onlyThread)

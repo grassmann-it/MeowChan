@@ -263,6 +263,7 @@ public partial class MainWindow
             await _session.SaveViewPreferencesAsync(change);
             _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_config));
             _taggingPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_config));
+            if (fields.Contains(SettingsFieldId.MediaControls)) ConfigureInspectorSplitMedia();
             _settingsEditor?.RefreshConfirmedSettings(fields);
         };
         _archivePage.ArchiveSectionPreferences = _config.ArchiveSections;

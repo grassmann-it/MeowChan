@@ -887,6 +887,9 @@ public partial class SettingsEditor
                 case SettingsFieldId.ReaderMediaSidebarScope:
                     RefreshMediaSidebarScopeChoices(_config.ReaderMediaSidebarScope);
                     break;
+                case SettingsFieldId.MediaControls:
+                    RefreshMediaControlsChoices(_config.MediaControls);
+                    break;
                 case SettingsFieldId.MediaSidebarInfo:
                     RefreshMediaSidebarInfoChoices(_config.SidebarFactsVisible ? "Always" : "Off");
                     break;
@@ -1018,7 +1021,7 @@ public partial class SettingsEditor
         nameof(ReaderMediaSidebarLabel), nameof(ReaderMediaSidebarHint),
         nameof(ReaderMediaSidebarScopeLabel), nameof(ReaderMediaSidebarScopeHint),
         nameof(MediaSidebarInfoLabel), nameof(MediaSidebarInfoHint),
-        nameof(MediaControlsLabel), nameof(MediaControlsHideMsLabel), nameof(MediaControlsHideMsHint), nameof(MediaControlsHideMsHelp),
+        nameof(MediaControlsLabel), nameof(MediaControlsHideMsLabel), nameof(MediaControlsHideMsHint),
         nameof(ReaderMediaSidebarSideLabel), nameof(ReaderMediaSidebarSideHint),
         nameof(MediaSidebarInfoMaximumShareLabel), nameof(MediaSidebarInfoMaximumShareHint), nameof(MediaSidebarInfoMaximumShareHelp),
         nameof(ReaderMediaSidebarWidthLabel), nameof(ReaderMediaSidebarWidthHint), nameof(ReaderMediaSidebarWidthHelp),
