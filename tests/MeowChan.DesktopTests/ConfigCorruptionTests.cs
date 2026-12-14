@@ -240,7 +240,7 @@ public sealed class ConfigCorruptionTests
 
     [Theory]
     [MemberData(nameof(LimitCases))]
-    public void AnOutOfRangeLimitKeepsThePrimaryProfileAndPreservesTheOriginalOnRepair(string property, long value, long expected)
+    public void AnOutOfRangeNumericLimitIsPersistedWithoutQuarantiningTheProfile(string property, long value, long expected)
     {
         using Profile profile = new();
         JsonObject root = JsonNode.Parse(profile.GoodPrimary)!.AsObject();
@@ -260,8 +260,9 @@ public sealed class ConfigCorruptionTests
         Assert.Equal(expected, System.Text.Json.JsonSerializer.SerializeToElement(config).GetProperty(property).GetInt64());
         AssertUntouched(profile, names, edited, profile.GoodBackup, property + "=" + value);
         config.PersistNumericRepair(lease, admission);
-        string preserved = Assert.Single(Directory.GetFiles(profile.Directory, "settings.json.corrupt-*"));
-        Assert.Equal(edited, File.ReadAllBytes(preserved));
+        Assert.Empty(Directory.GetFiles(profile.Directory, "settings.json.corrupt-*"));
+        Assert.Equal(names, profile.Names());
+        Assert.Null(config.TakeNumericRepairNotice());
         Assert.Equal(profile.GoodBackup, File.ReadAllBytes(profile.Backup));
         JsonObject repaired = JsonNode.Parse(File.ReadAllText(profile.Primary))!.AsObject();
         Assert.Equal(expected, repaired[property]!.GetValue<long>());
