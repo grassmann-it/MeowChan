@@ -188,6 +188,7 @@ internal sealed partial class BooruWorkbenchView
         private readonly TextBlock _sourceMeasure = new();
         private int _actionTier = -1;
         private int _searchTier = ShortSourceTier;
+        private double _lastSearchWidth = double.NaN;
         private bool _wrap;
         private bool _hasResultTools;
         private bool _hasRefresh;
@@ -336,7 +337,10 @@ internal sealed partial class BooruWorkbenchView
                 needs[tier] = used + MinimumQueryWidth + PageInset < NarrowPage ? used + MinimumQueryWidth
                     : Math.Max(NarrowPage - PageInset, used + FieldMinimum);
             }
-            _searchTier = ToolbarLabelTiers.Resolve(width, _searchTier, needs);
+            // A resize back to a known width should restore the same toolbar geometry.
+            int previousTier = width == _lastSearchWidth ? _searchTier : 0;
+            _searchTier = ToolbarLabelTiers.Resolve(width, previousTier, needs);
+            _lastSearchWidth = width;
             Slots narrowest = SlotsFor(ShortSourceTier);
             _wrap = hasResultTools
                 ? page < WrapPage || width < narrowest.Fixed + CompactFieldMinimum

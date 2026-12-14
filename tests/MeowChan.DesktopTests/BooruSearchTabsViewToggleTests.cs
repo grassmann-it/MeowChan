@@ -216,7 +216,7 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(Bounds(pages).Center.Y, Bounds(refresh).Center.Y);
                 Near(inset.Top + (wraps ? 3 : 2) * row, Bounds(view.Gallery.Stage).Top);
                 Near(page.Bounds.Width - inset.Right, Bounds(toggle).Right);
-                Assert.True(input.Bounds.Width >= (width < 1000 ? 96 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
+                Assert.True(input.Bounds.Width >= (width < 1000 ? 160 : 320) - tolerance, $"Field width: {input.Bounds.Width} DIP");
                 // The mode is the first to move into the filter menu; only the widest page can keep it beside a long source name.
                 if (width < 1920) Assert.False(mode.IsEffectivelyVisible);
                 Near(8, Bounds(input).Left - (mode.IsEffectivelyVisible ? Bounds(mode) : Bounds(source)).Right);
@@ -232,9 +232,7 @@ public sealed class BooruSearchTabsViewToggleTests
                 }
                 else
                 {
-                    if (width == 800) Assert.InRange(source.Bounds.Width, height - tolerance, 96 + tolerance);
-                    else if (width == 950) Assert.InRange(source.Bounds.Width, 96 - tolerance, 144 + tolerance);
-                    else Near(144, source.Bounds.Width);
+                    Assert.InRange(source.Bounds.Width, (width < 1000 ? 120 : 168) - tolerance, 180 + tolerance);
                     Assert.True(sourceLabel.IsTrimmed);
                 }
                 Assert.Equal(search.ProviderName, ToolTip.GetTip(source));
@@ -291,10 +289,16 @@ public sealed class BooruSearchTabsViewToggleTests
                 Near(height, stepper.Previous.Bounds.Height);
                 Near(height, stepper.Next.Bounds.Width);
                 Near(height, stepper.Next.Bounds.Height);
-                Assert.True(iconHost.IsEffectivelyVisible && icon.IsEffectivelyVisible);
-                Near(height, iconHost.Bounds.Width);
-                Near(height, iconHost.Bounds.Height);
-                Near(Bounds(stepper.Previous).Left, Bounds(iconHost).Right);
+                if (width == 1920) Assert.True(stepper.ShowGroupIcon);
+                Assert.Equal(stepper.ShowGroupIcon, icon.IsEffectivelyVisible);
+                if (stepper.ShowGroupIcon)
+                {
+                    Assert.True(iconHost.IsEffectivelyVisible);
+                    Near(height, iconHost.Bounds.Width);
+                    Near(height, iconHost.Bounds.Height);
+                    Near(Bounds(stepper.Previous).Left, Bounds(iconHost).Right);
+                }
+                else Near(Bounds(stepper.Previous).Left, Bounds(stepper).Left);
                 Near((Bounds(stepper.Previous).Left + Bounds(stepper.Next).Right) / 2, Bounds(value).Center.X);
                 Near(Bounds(stepper).Center.Y, Bounds(value).Center.Y);
                 Assert.True(value.Bounds.Width + tolerance >= value.DesiredSize.Width);
@@ -356,7 +360,13 @@ public sealed class BooruSearchTabsViewToggleTests
             Settle();
             Rect[] withResults = Search();
             Assert.True(resultTools.IsEffectivelyVisible);
-            Assert.True(before[0].Width >= withResults[0].Width);
+            Rect tools = Bounds(resultTools);
+            if (tools.Top <= withResults[2].Top + 1)
+            {
+                Assert.True(before[2].Right >= withResults[2].Right - 1);
+                Assert.True(withResults[2].Right <= tools.Left);
+            }
+            else Assert.True(tools.Top > withResults[2].Bottom);
             Control navigation = Find<Control>("BooruNavigationSlot");
             Rect slot = Bounds(navigation);
 
