@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Localization;
@@ -125,9 +126,13 @@ public sealed class CommandPaletteTests : IDisposable
             await BooruTestSupport.WaitAsync(() => window.OwnedWindows.OfType<LegacyTrashWindow>().Any(dialog => dialog.IsVisible),
                 "the existing Trash dialog to open");
             var opened = window.OwnedWindows.OfType<LegacyTrashWindow>().Single(dialog => dialog.IsVisible);
+            window.PlatformImpl!.Deactivated?.Invoke();
+            opened.PlatformImpl!.Activated?.Invoke();
             opened.Close();
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
             window.PlatformImpl!.Activated?.Invoke();
-            await BooruTestSupport.WaitAsync(() => window.IsEnabled, "the owner to be re-enabled after closing Trash");
+            await BooruTestSupport.WaitAsync(() => window.IsActive && window.CanExecuteShellPowerCommand(window, Key.None),
+                "the active shell to resume command routing after closing Trash");
         }
 
         async Task<Window> OpenFromShellAsync()
