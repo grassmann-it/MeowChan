@@ -558,7 +558,11 @@ internal sealed class MediaInfoSections : Panel
 
     internal double MeasureBottomAligned(double width, double bodyBudget, double collapsedGap)
     {
-        _collapsedGap = collapsedGap;
+        if (_collapsedGap != collapsedGap)
+        {
+            _collapsedGap = collapsedGap;
+            InvalidateMeasure();
+        }
         var open = _sections.Where(section => section.IsVisible && section.Expanded && section.HasContent)
             .Select(section => (Section: section, Height: section.MeasureBody(width))).ToArray();
         double total = open.Sum(item => item.Height);

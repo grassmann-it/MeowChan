@@ -57,7 +57,17 @@ internal sealed class MediaTagDock : Panel
     internal Func<string?>? ShortcutsHint { get; set; }
     internal Action<bool>? Requested { get; set; }
     internal double HeaderHeight { get; private set; }
-    internal double HeaderGap { get; set; }
+    private double _headerGap;
+    internal double HeaderGap
+    {
+        get => _headerGap;
+        set
+        {
+            if (_headerGap == value) return;
+            _headerGap = value;
+            InvalidateMeasure();
+        }
+    }
     private IReadOnlyList<string>? _tags;
     private string? _blocked;
 

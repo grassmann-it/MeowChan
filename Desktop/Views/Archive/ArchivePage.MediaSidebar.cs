@@ -305,6 +305,7 @@ public partial class ArchivePage
         CreateSidebarVideo(sidebar);
         // r93: the shared stage (no compact head in the picture, no frame, no filmstrip) with the shared bar under it.
         MediaStageBar stageBar = sidebar.AttachStageBar("ReaderMediaStageBar", OpenSidebarStageMenu, sections: true);
+        sidebar.UseResponsiveMediaPicture();
         ConfigureReaderStageSections(sidebar);
         stageBar.Step = StepMediaSidebarStage;
         stageBar.BindPositionJump(sidebar, JumpMediaSidebarStage);
