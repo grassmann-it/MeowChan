@@ -121,13 +121,13 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.Equal(WorkspacePageGrid.TopInset, panel.Margin.Top);
                 Assert.Equal(bottomInset, panel.Margin.Bottom);
                 var header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-                Assert.Equal(DockStageMetrics.HeaderHeight, header.Bounds.Height);
-                Assert.Equal(WorkspacePageGrid.RowHeight, header.RowDefinitions[0].ActualHeight);
-                Assert.Equal(DockStageMetrics.HeaderHeight - WorkspacePageGrid.RowHeight, header.RowDefinitions[1].ActualHeight);
+                bool singleRow = header.Bounds.Width >= 504;
+                Assert.Equal(singleRow ? 40 : 48, header.Bounds.Height);
+                Assert.Equal(singleRow ? 40 : WorkspacePageGrid.RowHeight, header.RowDefinitions[0].ActualHeight);
+                Assert.Equal(singleRow ? 0 : DockStageMetrics.HeaderHeight - WorkspacePageGrid.RowHeight, header.RowDefinitions[1].ActualHeight);
                 double headerTop = header.TranslatePoint(default, panel)!.Value.Y;
                 Assert.Equal(0, headerTop);
-                Assert.Equal(headerTop + header.Bounds.Height,
-                    panel.Card.TranslatePoint(default, panel)!.Value.Y);
+                Assert.Equal(headerTop, panel.Card.TranslatePoint(default, panel)!.Value.Y);
                 Assert.True(panel.Card.Bounds.Height > 0);
                 Assert.False(panel.Details.IsEffectivelyVisible);
                 Control last = Assert.IsType<MediaStagePostSection>(page.PostDock);
@@ -138,7 +138,7 @@ public sealed class MediaPagePanelLayoutTests
             Layout(height + 200);
             double expandedFrame = panel.Frame.Bounds.Height;
             Assert.True(expandedFrame >= firstFrame);
-            Assert.Equal(DockStageMetrics.StageSlotHeight(page.PostDock!.Bounds.Height, page.PostDock.StageBar.IsVisible ? DockStageMetrics.BandHeight : 0), expandedFrame, 1);
+            Assert.Equal(page.PostDock!.Bounds.Height, expandedFrame, 1);
 
             // Expanding chrome in the neighbouring column must not add any inset or cap to the sidebar.
             Control filters = (Control)typeof(MediaPage).GetField("_filterSurface", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;

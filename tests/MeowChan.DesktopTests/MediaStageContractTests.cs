@@ -147,19 +147,20 @@ public sealed class MediaStageContractTests
     }
 
     [Fact]
-    public void SideAccordionRestoresOnlyItsLastChoiceAfterHorizontalInfoAndHiding() =>
+    public void DockTabsRestoreTheSameSingleSectionAcrossPlacementAndInfoVisibility() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             ReaderMediaSidebar sidebar = new();
-            MediaSectionPreferences saved = new() { TagsExpanded = true, FileExpanded = true, AutoExpand = false };
+            MediaSectionPreferences saved = new() { AutoExpand = false };
             sidebar.ConfigureStageSections(saved, value => saved = value);
             var picture = new Border();
-            var bar = new MediaStageBar("Accordion");
-            var stage = sidebar.PlaceStageSections(picture, bar, sidebar.CreatePostSection());
+            var bar = new MediaStageBar("DockTabs");
+            var stage = sidebar.PlaceStageSections(picture, bar, sidebar.CreatePostSection(), compactTabs: true);
+            stage.Obscured = false;
             var sections = stage.Sections.Sections;
             foreach (var section in sections) section.Present(() => new Border { Height = 64 });
-            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(372, 1080 - DockStageMetrics.HeaderHeight));
-            Assert.Equal(992, picture.Bounds.Height);
+            ReaderMediaSidebarLayoutTests.Layout(stage, new Size(372, 1032));
+            Assert.Equal(1032, picture.Bounds.Height);
             Assert.False(stage.Sections.IsVisible);
             sidebar.ToggleInfoPanel();
             Assert.DoesNotContain(sections, s => s.Expanded);
@@ -171,16 +172,18 @@ public sealed class MediaStageContractTests
             }
             stage.Horizontal = true;
             ReaderMediaSidebarLayoutTests.Layout(stage, new Size(1900, 382));
-            Assert.All(sections, s => Assert.True(s.Expanded));
-            Assert.Equal(MediaInfoSectionKind.File, saved.OpenSection);
+            Assert.Equal(MediaInfoSectionKind.Facts, Assert.Single(sections, s => s.Expanded).Kind);
+            Assert.Equal(MediaInfoSectionKind.Facts, saved.OpenSection);
+            Assert.Equal(382, picture.Bounds.Height);
+            Assert.Equal(1900, picture.Bounds.Width);
             stage.Horizontal = false;
             ReaderMediaSidebarLayoutTests.Layout(stage, new Size(372, 1032));
-            Assert.Equal(575, picture.Bounds.Height);
+            Assert.Equal(1032, picture.Bounds.Height);
             sidebar.ToggleInfoPanel();
             Assert.False(saved.InfoVisible);
             Assert.DoesNotContain(sections, s => s.Expanded);
             sidebar.ToggleInfoPanel();
-            Assert.Equal(MediaInfoSectionKind.File, Assert.Single(sections, s => s.Expanded).Kind);
+            Assert.Equal(MediaInfoSectionKind.Facts, Assert.Single(sections, s => s.Expanded).Kind);
         });
 
     [Fact]
@@ -255,7 +258,7 @@ public sealed class MediaStageContractTests
 
     internal static void AssertBarContract(MediaStageBar bar, string where)
     {
-        Assert.Equal(MediaStageBar.Height40, bar.Bounds.Height, 0);
+        Assert.Equal(bar.BandHeight, bar.Bounds.Height, 0);
         IReadOnlyList<Control> shown = bar.VisibleControls();
         Assert.Same(bar.Previous, shown[0]);
         Assert.Same(bar.Position, shown[1]);
@@ -271,7 +274,7 @@ public sealed class MediaStageContractTests
                 Assert.Equal(MediaStageBar.Control, bounds.Height, 0);
                 Assert.True(bounds.Width > 0, control.Name);
             }
-            Assert.InRange(bounds.Center.Y, 19, 21);
+            Assert.InRange(bounds.Center.Y, bar.BandHeight / 2 - 1, bar.BandHeight / 2 + 1);
             Assert.True(new Rect(bar.Bounds.Size).Inflate(0.5).Contains(bounds), $"{where}: {control.Name} lies outside the bar");
             if (i > 0) Assert.True(bounds.X >= rects[i - 1].Right - 0.5, $"{where}: {control.Name} overlaps {shown[i - 1].Name}");
         }
@@ -548,7 +551,7 @@ public sealed class MediaStageContractTests
     [InlineData(500, 640, 360, "quer")]
     [InlineData(500, 360, 640, "hoch")]
     [InlineData(500, 640, 360, "video")]
-    public void TheMediaPanelKeepsTheStageAndPostSeparateDuringRedocking(
+    public void TheMediaPanelKeepsItsFullStageAndPostDrawerDuringRedocking(
         int panelSize, int pictureWidth, int pictureHeight, string media) => BooruComponentDispatcher.Run(async () =>
     {
         Texts.Initialize();
@@ -582,7 +585,7 @@ public sealed class MediaStageContractTests
             OpenGallery = (_, _) => Task.CompletedTask
         };
         page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
-        page.RestorePanelPost(false);
+        page.RestorePanelSections(new() { InfoVisible = true, AutoExpand = false });
         page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = panelSize, TagList = false }, save: false);
         Window window = new() { Content = page, Width = 1916, Height = 1035, Classes = { MotionPolicy.OffClass } };
         try
@@ -623,8 +626,7 @@ public sealed class MediaStageContractTests
                     Rect current = Bounds(bar, panel);
                     Assert.Equal(before.X, current.X, 0.5);
                     Assert.Equal(before.Width, current.Width, 0.5);
-                    if (index == selected) Assert.Equal(before.Y, current.Y, 0.5);
-                    else Assert.True(Math.Abs(current.Y - before.Y) > 40);
+                    Assert.Equal(before.Y, current.Y, 0.5);
                 }
             }
 
@@ -643,7 +645,11 @@ public sealed class MediaStageContractTests
                 await BooruTestSupport.WaitAsync(() => dock.HasPost && page.PanelTask.IsCompleted, $"the Media post at {edge}");
                 foreach (bool? preference in new bool?[] { null, false, true })
                 {
-                    page.RestorePanelPost(preference);
+                    page.RestorePanelSections(new()
+                    {
+                        InfoVisible = true, AutoExpand = false,
+                        OpenSection = preference == true ? MediaInfoSectionKind.Post : MediaInfoSectionKind.None
+                    });
                     if (preference == true)
                         await BooruTestSupport.WaitAsync(() => dock.Replies.Opening is not null, $"the expanded post at {edge}");
                     ContextGestures.Settle(window);
@@ -669,10 +675,8 @@ public sealed class MediaStageContractTests
                     string state = $"{edge}-{panelSize}-{media}-{(expanded ? "offen" : "zu")}";
                     AssertBarContract(bar, state);
                     Assert.Null(bar[MediaStageSlot.Post]);
-                    double ratio = (double)pictureWidth / pictureHeight;
-                    bool landscapeSide = !bottom && ratio > 1.16;
-                    Assert.True(expanded == (dock.Disclosure.IsEffectivelyVisible && dock.Disclosure.IsAttachedToVisualTree()),
-                        $"{state}: disclosure visible {dock.Disclosure.IsEffectivelyVisible}, attached {dock.Disclosure.IsAttachedToVisualTree()}");
+                    Assert.True(dock.Disclosure.IsEffectivelyVisible && dock.Disclosure.IsAttachedToVisualTree());
+                    Assert.Equal(DockStageMetrics.TabHeight, dock.Disclosure.Bounds.Height);
                     Assert.DoesNotContain(bar.Occurrences, bar.VisibleControls());
                     Assert.Contains(bar.More, bar.VisibleControls());
                     Assert.Equal($"{selected + 1} / 2", bar.Position.Text);
@@ -682,46 +686,23 @@ public sealed class MediaStageContractTests
                     Control pictureSlot = panel.Frame.GetVisualParent() as ReaderMediaSidebar.VideoFrame ?? panel.Frame;
                     Rect field = Bounds(pictureSlot, panel);
                     Rect picture = Bounds(video ? panel.Frame : panel.Picture, panel);
-                    Assert.InRange(card.Top - header.Bottom, -0.5, 0.5);
-                    if (bottom && expanded)
-                    {
-                        Assert.True(barRect.Left >= card.Right);
-                        Assert.Equal(card.Top, barRect.Top, 0.5);
-                    }
-                    else
-                    {
-                        Assert.InRange(card.Bottom - barRect.Top, -0.5, 0.5);
-                        Assert.Equal(bottom ? Math.Min(card.Width, 640) : card.Width, barRect.Width, 0.5);
-                    }
-                    Assert.True(card.Height > 0);
-                    double available = dock.Bounds.Height - DockStageMetrics.BandHeight;
-                    double chrome = card.Height - field.Height;
-                    double LandscapeHeight() => DockStageMetrics.SidePictureHeight(field.Width, available - chrome, ratio) + chrome;
+                    Assert.Equal(0, header.Top, 0.5);
+                    Assert.Equal(new Rect(panel.Bounds.Size), card);
+                    Assert.Equal(card.Bottom, barRect.Bottom, 0.5);
+                    Assert.Equal(card.Width, barRect.Width, 0.5);
+                    Assert.Equal(DockStageMetrics.CompactBandHeight, barRect.Height);
+                    Rect tab = Bounds(dock.Disclosure, panel);
+                    Assert.Equal(tab.Bottom, barRect.Top, 0.5);
+                    MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
                     if (expanded)
                     {
-                        Rect post = Bounds((Control)dock.Disclosure.Parent!, panel);
-                        Assert.Equal(DockStageMetrics.SectionHeaderHeight, dock.Disclosure.Bounds.Height);
-                        if (bottom)
-                        {
-                            Assert.True(post.Left >= card.Right + WorkspaceMetrics.Space8 - 1);
-                            Assert.Equal(dock.Bounds.Height, card.Height, 0.5);
-                        }
-                        else
-                        {
-                            Assert.True(post.Top >= barRect.Bottom - 0.5);
-                            MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
-                            double tagDockHeight = stage.Children.OfType<MediaTagDock>()
-                                .SingleOrDefault(tags => tags.IsEffectivelyVisible)?.Bounds.Height ?? 0;
-                            double expected = landscapeSide ? LandscapeHeight() : available - stage.Sections.Bounds.Height - tagDockHeight;
-                            Assert.Equal(expected, card.Height, 0.5);
-                        }
+                        Assert.True(stage.Sections.HasOpenDrawer);
+                        Assert.True(Bounds(stage.Sections, panel).Top < tab.Top);
                     }
                     else
                     {
-                        double expected = landscapeSide ? LandscapeHeight() : available;
-                        Assert.Equal(expected, card.Height, 0.5);
-                        Assert.Equal(dock.Bounds.Width, card.Width, 0.5);
-                        Assert.Null(panel.SectionFocusTarget);
+                        Assert.Equal(DockStageMetrics.TabHeight, stage.Sections.Bounds.Height);
+                        Assert.False(stage.Sections.HasOpenDrawer);
                     }
                     Assert.True(picture.Width > 0 && picture.Height > 0 && field.Inflate(0.5).Contains(picture),
                         $"{state}: picture {picture} must be inside its field {field}");
@@ -756,15 +737,14 @@ public sealed class MediaStageContractTests
     });
 
     /// <summary>
-    /// r93: the reader's sidebar (Posts and Saved media) and the Tagging page use the same stage: the shared bar is its own row under the picture,
-    /// the picture is centred and complete, no frame, no compact head in the picture, no filmstrip and no row of text buttons.
+    /// The reader and the Tagging workspace share transport actions and the frameless picture.
     /// </summary>
     [Theory]
     [InlineData("reader", 320, 900, 600)]
     [InlineData("reader", 500, 600, 900)]
     [InlineData("tagging", 320, 600, 900)]
     [InlineData("tagging", 500, 900, 600)]
-    public void ReaderAndTaggingStagesUseTheSharedBarUnderAFramelessPicture(string kind, int width, int sourceWidth, int sourceHeight) =>
+    public void ReaderAndTaggingStagesKeepTheSharedBarAndFramelessPicture(string kind, int width, int sourceWidth, int sourceHeight) =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             using Avalonia.Media.Imaging.RenderTargetBitmap bitmap = new(new PixelSize(sourceWidth, sourceHeight));
@@ -806,10 +786,21 @@ public sealed class MediaStageContractTests
             Rect field = Bounds(stage.Frame, stage);
             Rect picture = Bounds(stage.Picture, stage);
             Rect header = Bounds(stage.HeaderRow, stage);
-            Assert.True(card.Height > 0 && card.Bottom <= barRect.Top + 0.5, $"{kind}: stage {card} overlaps the bar {barRect}");
-            Assert.True(barRect.Top - card.Bottom < 1, $"{kind}: a gap stays between stage and bar");
-            Assert.True(header.Bottom <= card.Top + 0.5, $"{kind}: the header {header} floats over the stage {card}");
-            Assert.True(card.Top <= DockStageMetrics.HeaderHeight + 1, $"{kind}: the stage starts at {card.Top}");
+            if (tagging)
+            {
+                Assert.True(card.Height > 0 && card.Bottom <= barRect.Top + 0.5);
+                Assert.InRange(barRect.Top - card.Bottom, -0.5, 0.5);
+                Assert.True(header.Bottom <= card.Top + 0.5);
+                Assert.True(card.Top <= DockStageMetrics.HeaderHeight + 1);
+            }
+            else
+            {
+                Assert.Equal(new Rect(stage.Bounds.Size), card);
+                Assert.Equal(0, header.Top, 0.5);
+                Assert.Equal(card.Bottom, barRect.Bottom, 0.5);
+                Assert.Equal(DockStageMetrics.CompactBandHeight, barRect.Height);
+                Assert.True(stage.HeaderRow.IsVisualAncestorOf(stage.InfoToggle));
+            }
             Assert.True(field.Inflate(0.5).Contains(picture), $"{kind}: picture {picture} is cut by the field {field}");
             Assert.True(Math.Abs(picture.Center.X - field.Center.X) < 1.5 && Math.Abs(picture.Center.Y - field.Center.Y) < 1.5,
                 $"{kind}: the picture {picture} is not centred in {field}");
