@@ -865,18 +865,24 @@ internal sealed partial class BooruMediaSidebar
             archiveEntry.Measure(new Size(Math.Max(0, infoWidth - _archive.Margin.Left - _archive.Margin.Right), double.PositiveInfinity));
             archiveHeight = archiveEntry.DesiredSize.Height + _archive.Margin.Top + _archive.Margin.Bottom;
         }
-        if (Tags.Content is Control tags)
-            tags.Measure(new Size(tagsWidth, double.PositiveInfinity));
+        Control? tags = Tags.Content as Control;
+        if (tags != null)
+        {
+            if (tags is BooruSidebarTagGroups groups) ConfigureLeadingTagRows(groups);
+            double innerTagsWidth = Math.Max(0, tagsWidth - Tags.Margin.Left - Tags.Margin.Right);
+            tags.Measure(new Size(innerTagsWidth, double.PositiveInfinity));
+        }
         _tagHeadingLayout.Measure(new Size(tagsWidth, double.PositiveInfinity));
         double tagsHead = _tagsSection.IsVisible ? _tagHeadingLayout.DesiredSize.Height : 0;
         double infoHead = Info.Height + (_tagsSection.IsVisible ? WorkspaceMetrics.Space8 : 0);
-        double tagsBody = (Tags.Content as Control)?.DesiredSize.Height + _tagsSection.Spacing ?? 0;
+        double tagsBody = tags?.DesiredSize.Height + _tagsSection.Spacing ?? 0;
+        double leadingTags = tags is BooruSidebarTagGroups tagGroups ? tagGroups.LeadingHeight + _tagsSection.Spacing : tagsBody;
         double infoBody = ((Facts.Content as Control)?.DesiredSize.Height + Facts.Margin.Top + Facts.Margin.Bottom ?? 0) + archiveHeight;
         bool showTags;
         bool showInfo;
         if (split)
         {
-            showTags = choices.Tags ?? (!_showPreview || tagsBody <= Math.Max(0, room - tagsHead));
+            showTags = choices.Tags ?? (!_showPreview || leadingTags <= Math.Max(0, room - tagsHead));
             showInfo = choices.Info ?? (infoBody <= Math.Max(0, room - infoHead));
         }
         else
@@ -884,8 +890,8 @@ internal sealed partial class BooruMediaSidebar
             double budget = Math.Max(0, room - tagsHead - infoHead);
             if (choices.Tags == true) budget = Math.Max(0, budget - tagsBody);
             if (choices.Info == true) budget = Math.Max(0, budget - infoBody);
-            showTags = choices.Tags ?? (!_showPreview || tagsBody <= budget);
-            if (choices.Tags == null && showTags) budget = Math.Max(0, budget - tagsBody);
+            showTags = choices.Tags ?? (!_showPreview || leadingTags <= budget);
+            if (choices.Tags == null && showTags) budget = Math.Max(0, budget - leadingTags);
             showInfo = choices.Info ?? (infoBody <= budget);
         }
         if (TagsOpen != showTags) SetTagsOpen(showTags);
@@ -897,12 +903,15 @@ internal sealed partial class BooruMediaSidebar
         if (!_tagsSection.IsVisible) return 0;
         double headerHeight = Math.Max(TagsHeader.MinHeight, _tagHeadingLayout.DesiredSize.Height);
         if (!Tags.IsVisible || Tags.Content is not BooruSidebarTagGroups groups) return headerHeight;
-        if (groups.VisibleRows != DetailOptions.VisibleTagRows)
-        {
-            groups.VisibleRows = DetailOptions.VisibleTagRows;
-            groups.InvalidateMeasure();
-        }
+        ConfigureLeadingTagRows(groups);
         return headerHeight + _tagsSection.Spacing + groups.LeadingHeight;
+    }
+
+    private void ConfigureLeadingTagRows(BooruSidebarTagGroups groups)
+    {
+        if (groups.VisibleRows == DetailOptions.VisibleTagRows) return;
+        groups.VisibleRows = DetailOptions.VisibleTagRows;
+        groups.InvalidateMeasure();
     }
 
     private double MeasureInfo(double width, double availableHeight)
