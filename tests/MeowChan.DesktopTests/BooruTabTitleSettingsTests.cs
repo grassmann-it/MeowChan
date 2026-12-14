@@ -75,10 +75,10 @@ public sealed class BooruTabTitleSettingsTests
                 new FakeBooruSearchPort { ProviderId = "art", ProviderName = "Artwork", InstanceId = "one" },
                 new FakeBooruSearchPort { ProviderId = "art", ProviderName = "Artwork", InstanceId = "two" }
             });
+            Assert.True(editor.RevealSetting(SettingsFieldId.BooruTabTitleFormat));
             TextBox format = Assert.Single(editor.GetLogicalDescendants().OfType<TextBox>(), control => control.Name == "BooruTabTitleFormatInput");
             TextBox prefix = Assert.Single(editor.GetLogicalDescendants().OfType<TextBox>(), control => control.Name == "BooruTabSourcePrefixInput");
             format.Text = "{query} · {source} [{count}]";
-            Assert.True(editor.RevealSetting(SettingsFieldId.BooruTabTitleFormat));
             editor.SelectBooruTabSource(BooruTabTitles.SourceKey("art", "one"));
             Assert.True(editor.RevealSetting(SettingsFieldId.BooruTabSourcePrefix));
             Assert.Equal("one", editor.BooruTabSourceSelection.InstanceId);

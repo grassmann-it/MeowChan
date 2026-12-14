@@ -369,6 +369,8 @@ public sealed class BooruTagBlacklistTests
             page.View.SetResultView(BooruResultView.Grid, save: false);
             await BooruTestSupport.SearchAsync(page.Model.Search, "sky");
             ContextGestures.Settle(window);
+            BooruMediaSidebar sidebar = BooruMediaSidebarTests.Sidebar(page.View);
+            if (!sidebar.TagsOpen) BooruMediaSidebarTests.ToggleSourceTags(sidebar);
 
             Button sidebarChip = await WaitForChipAsync(window, page, "BooruPanelTag:spoiler_tag");
             TextBlock note = ById<TextBlock>(page.View, BooruWorkbenchView.LinkNoteName);

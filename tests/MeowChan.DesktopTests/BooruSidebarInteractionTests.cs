@@ -168,11 +168,14 @@ public sealed class BooruSidebarInteractionTests
                 Assert.True(heading > 0);
                 Assert.Equal(Texts.T("media.fact.saved"), entries[heading].Item.Header);
                 Assert.False(entries[heading].Enabled);
-                foreach (string post in new[] { "gallery.open", BooruWorkbenchView.MenuOpenPost,
-                    BooruWorkbenchView.MenuCopyLink, BooruWorkbenchView.MenuLoad })
+                foreach (string post in new[] { "gallery.open", BooruWorkbenchView.MenuOpenPost, "media.menu.group.copy" })
                     Assert.InRange(ids.IndexOf(post), 0, heading - 1);
+                Assert.DoesNotContain(BooruWorkbenchView.MenuLoad, ids);
+                var copies = Assert.Single(entries, entry => entry.Id == "media.menu.group.copy").Children;
+                var postLink = Assert.Single(copies, entry => entry.Id == BooruWorkbenchView.MenuCopyLink);
+                var localFile = Assert.Single(copies, entry => entry.Id == "media.copy-file");
+                Assert.True(postLink.Section < localFile.Section);
                 Assert.Equal("favorites.toggle", ids[heading + 1]);
-                Assert.True(ids.IndexOf("media.copy-file") > heading);
                 Assert.True(ids.IndexOf("media.details") > heading);
             }
             menu.Close();
