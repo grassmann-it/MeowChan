@@ -576,9 +576,8 @@ public sealed class BooruMediaSidebarTests
         Focus(hit);
         ContextGestures.ShiftF10(hit);
         ContextMenu card = Assert.IsType<ContextMenu>(hit.ContextMenu);
-        MenuItem cardSearch = MenuItemById(card, MediaSourceMenu.SearchId);
         Assert.Empty(harness.Links.Opened);
-        MenuItemById(cardSearch, MediaSourceMenu.SearchId + ".saucenao").Command!.Execute(null);
+        MenuItemById(card, MediaSourceMenu.SearchId + ".saucenao").Command!.Execute(null);
         MenuItemById(card, MediaSourceMenu.CopyId).Command!.Execute(null);
         Assert.Equal("https://saucenao.com/search.php?url=https%3A%2F%2Fcdn.donmai.us%2Foriginal%2F101.png", Assert.Single(harness.Links.Opened));
         Assert.Equal("zebra blue_eyes", Assert.Single(harness.Links.Copied));
@@ -589,8 +588,7 @@ public sealed class BooruMediaSidebarTests
         Button picture = ById<Button>(Sidebar(view), "BooruMediaOpenGallery");
         ContextGestures.RightClick(picture);
         ContextMenu sidebar = Assert.IsType<ContextMenu>(picture.ContextMenu);
-        MenuItem sidebarSearch = MenuItemById(sidebar, MediaSourceMenu.SearchId);
-        MenuItemById(sidebarSearch, MediaSourceMenu.SearchId + ".saucenao").Command!.Execute(null);
+        MenuItemById(sidebar, MediaSourceMenu.SearchId + ".saucenao").Command!.Execute(null);
         MenuItemById(sidebar, MediaSourceMenu.CopyId).Command!.Execute(null);
         Assert.Equal("https://saucenao.com/search.php?url=https%3A%2F%2Fdanbooru.donmai.us%2Fposts%2F102", harness.Links.Opened.Last());
         Assert.Equal("sky alice", harness.Links.Copied.Last());
@@ -881,7 +879,8 @@ public sealed class BooruMediaSidebarTests
     [Fact]
     public void SidebarCommandsActOnlyOnItsHitAndMatchTheCardAfterSaving() => InWindow((harness, model, view, window) =>
     {
-        harness.Serve(pages: 1, perPage: 2);
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101"), BooruUiFixtures.Post("102", rating: BooruRating.Explicit))));
         List<string> shown = new();
         view.ShowInMedia = (identity, _) => { shown.Add(identity.PostId); return Task.FromResult(true); };
         Search(model, view);
@@ -1436,8 +1435,8 @@ public sealed class BooruMediaSidebarTests
             {
                 Button link = ById<Button>(sidebar, "BooruPanel" + prefix + "101");
                 Assert.Equal(width >= threshold, link.IsEffectivelyVisible);
-                MenuItem? entry = menu.Items.OfType<MenuItem>().SingleOrDefault(item => AutomationProperties.GetAutomationId(item) == id);
-                Assert.True(link.IsEffectivelyVisible ? entry == null && link.IsEnabled : entry?.IsEnabled == true);
+                Assert.True(MenuItemById(menu, id).IsEnabled);
+                if (link.IsEffectivelyVisible) Assert.True(link.IsEnabled);
             }
             menu.Close();
         }
