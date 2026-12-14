@@ -142,8 +142,14 @@
                                       CanUserReorderColumns="False" SelectionChanged="OnSelectionChanged">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn MinWidth="110" Width="130" Binding="{Binding Category, DataType=desktop:DiagnosticEntry}" />
-                                    <DataGridTextColumn MinWidth="200" Width="3*" Binding="{Binding Resource, DataType=desktop:DiagnosticEntry}" />
-                                    <DataGridTextColumn MinWidth="160" Width="2*" Binding="{Binding Summary, DataType=desktop:DiagnosticEntry}" />
+                                    <DataGridTextColumn MinWidth="160" Width="3*" Binding="{Binding Resource, DataType=desktop:DiagnosticEntry}" />
+                                    <DataGridTemplateColumn MinWidth="160" Width="7*" SortMemberPath="Summary">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate x:DataType="desktop:DiagnosticEntry">
+                                                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </controls:RowFocusDataGrid>
                         </Border>

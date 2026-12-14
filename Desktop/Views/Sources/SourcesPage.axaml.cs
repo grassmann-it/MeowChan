@@ -110,10 +110,13 @@ public partial class SourcesPage : UserControl
         _openDownloads = openDownloads;
     }
 
+    private bool _restoringDownloads;
+
     internal void Refresh(IReadOnlyList<ProviderDescriptor> providers, DesktopSessionView view, bool available)
     {
         if (_ended) return;
         _available = available;
+        _restoringDownloads = view.State == DesktopSessionState.Starting;
         if (available)
         {
             _rulesReadable = true;
@@ -330,10 +333,11 @@ public partial class SourcesPage : UserControl
         SourceCaptureAvailability.Text = Texts.T(row.Descriptor.CaptureAvailable
             ? "sources.captureAvailable" : "sources.captureUnavailable");
         TextBlock watchSummary = this.FindControl<TextBlock>("SourceWatchSummary")!;
-        watchSummary.Text = row.Summary;
-        watchSummary.IsVisible = row.Stats == null;
-        SourceStats.IsVisible = row.Stats != null;
-        if (row.Stats is { } stats) SourceStats.Update(SourceStatFooter.Items(stats));
+        bool loadingWatches = _restoringDownloads && row.IsActive && !row.IsBooruOnly;
+        watchSummary.Text = loadingWatches ? Texts.T("reader.sidebar.loading") : row.Summary;
+        watchSummary.IsVisible = loadingWatches || row.Stats == null;
+        SourceStats.IsVisible = !loadingWatches && row.Stats != null;
+        if (SourceStats.IsVisible && row.Stats is { } stats) SourceStats.Update(SourceStatFooter.Items(stats));
         ListBox watchList = this.FindControl<ListBox>("SourceWatchesList")!;
         int previewRows = Math.Clamp(GetWatchPreviewRows?.Invoke() ?? Config.SourcesWatchPreviewRowsDefault,
             Config.SourcesWatchPreviewRowsMinimum, Config.SourcesWatchPreviewRowsMaximum);

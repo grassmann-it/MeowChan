@@ -178,6 +178,13 @@ public partial class DiagnosticsPage
         WorkspaceEmptyState empty = this.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
         empty.IsVisible = _visibleDiagnostics.Count == 0;
         if (!empty.IsVisible) return;
+        bool restoring = _lastSessionState == DesktopSessionState.Starting;
+        empty.IconRole = restoring ? "clock" : "severity-success";
+        if (restoring)
+        {
+            empty.Show(Texts.T("startup.shell.phase.downloads"), title: Texts.T("reader.sidebar.loading"));
+            return;
+        }
         bool filtered = FilterableEntries.Any(IsPrimaryDiagnosticEntry);
         empty.Show(Texts.T(filtered ? "diagnostics.noMatch" : "diagnostics.empty"),
             title: Texts.T(filtered ? "emptyState.filtered.title" : "emptyState.diagnostics.title"));

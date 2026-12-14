@@ -79,11 +79,14 @@ public sealed class SourcesTests
                 var watch = FailedThread(42, active.SourceId, "Latest failure", DateTimeOffset.UnixEpoch);
                 DesktopSessionView session = new([watch], [], [], DesktopSessionState.Ready, null);
                 page.GetSourceMediaIntegrityPolicies = () => [Inactive(inactive)];
+                page.Refresh([active, inactive], session with { State = DesktopSessionState.Starting, Threads = [] }, false);
+                DataGrid table = page.FindControl<DataGrid>("SourceOverviewTable")!;
+                Assert.Equal("—", Assert.Single(table.ItemsSource!.OfType<SourceOverviewRow>()).Threads);
+                Assert.Equal(Texts.T("reader.sidebar.loading"), page.FindControl<TextBlock>("SourceOverviewSummary")!.Text);
                 page.Refresh([active, inactive], session, true);
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
 
-                DataGrid table = page.FindControl<DataGrid>("SourceOverviewTable")!;
                 Assert.True(table.IsEffectivelyVisible);
                 var attention = page.FindControl<TextBlock>("SourceOverviewAttention")!;
                 var summary = page.FindControl<TextBlock>("SourceOverviewSummary")!;

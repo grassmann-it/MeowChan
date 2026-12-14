@@ -22,6 +22,26 @@ namespace MeowChan.DesktopTests;
 public sealed class DiagnosticsPageTests
 {
     [Fact]
+    public void EmptyProblemsShowsLoadingUntilDownloadsAreRestored() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        DiagnosticsPage page = new();
+        try
+        {
+            page.FindControl<CheckBox>("DiagnosticProblemsOnly")!.IsChecked = true;
+            DesktopSessionView starting = new([], [], [], DesktopSessionState.Starting, null);
+            page.Refresh(starting, available: false);
+            WorkspaceEmptyState empty = page.FindControl<WorkspaceEmptyState>("DiagnosticsEmptyState")!;
+            Assert.True(empty.IsVisible);
+            Assert.Equal(Texts.T("reader.sidebar.loading"), empty.TitleText?.Text);
+            page.Refresh(starting with { State = DesktopSessionState.Ready }, available: true);
+            Assert.True(empty.IsVisible);
+            Assert.Equal(Texts.T("emptyState.diagnostics.title"), empty.TitleText?.Text);
+        }
+        finally { page.EndLifetime(); }
+    });
+
+    [Fact]
     public void ActionTooltipsExplainDisabledStatesAndRetainShortcutsWhenEnabledOrRebound() => BooruComponentDispatcher.Run(() =>
     {
         string previousLanguage = Texts.Language;

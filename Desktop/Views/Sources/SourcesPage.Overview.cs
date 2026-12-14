@@ -56,9 +56,10 @@ public partial class SourcesPage
         SourceOverviewAction[] inactive = issues.Where(item => !(item.Row.Enabled ?? item.Row.Active)).Select(item => item.Action).ToArray();
         PluginListRow[] activeSources = _sourceListRows.Where(row => row.Active).ToArray();
         int lastErrors = activeSources.Count(row => byId[row.Id].Source.LastError != null);
-        string summary = issues.Length == 0 && lastErrors == 0
-            ? Texts.T("sources.overview.allGood", activeSources.Length, _sourceListRows.Count)
-            : Texts.T("sources.overview.lastErrors", activeSources.Length, _sourceListRows.Count, lastErrors);
+        string summary = _restoringDownloads ? Texts.T("reader.sidebar.loading")
+            : issues.Length == 0 && lastErrors == 0
+                ? Texts.T("sources.overview.allGood", activeSources.Length, _sourceListRows.Count)
+                : Texts.T("sources.overview.lastErrors", activeSources.Length, _sourceListRows.Count, lastErrors);
         string activeText = Texts.Count("sources.overview.attentionActive", active.Length);
         string inactiveText = Texts.Count("sources.overview.attentionOff", inactive.Length);
 
@@ -84,7 +85,8 @@ public partial class SourcesPage
             string statusText = item.Warning ? item.Status : Texts.T("sources.badge.status.active");
             string? error = row.Source.LastError is { } failure
                 ? DiagnosticFailurePresentation.Line(failure.Failure, failure.Operation) : item.Problem ? item.Details : null;
-            return new SourceOverviewRow(item.Name, statusText, (row.Stats?.Threads ?? 0).ToString("N0", Texts.Culture), error ?? "—");
+            string threads = _restoringDownloads ? "—" : Texts.Number(row.Stats?.Threads ?? 0);
+            return new SourceOverviewRow(item.Name, statusText, threads, error ?? "—");
         }).ToArray();
         table.Columns[0].Header = Texts.T("folderSource.add.name");
         table.Columns[1].Header = Texts.T("column.status");
@@ -95,7 +97,7 @@ public partial class SourcesPage
         table.IsVisible = rows.Length > 0;
 
         var empty = this.FindControl<Grid>("SourceOverviewEmpty")!;
-        empty.IsVisible = scroll.IsVisible && rows.Length == 0 && (!_earlySourcesStateActive || _available);
+        empty.IsVisible = scroll.IsVisible && rows.Length == 0 && !_restoringDownloads && (!_earlySourcesStateActive || _available);
         Grid.SetRow(scroll, empty.IsVisible ? 1 : 2);
         scroll.MaxHeight = _narrow || empty.IsVisible ? 220 : double.PositiveInfinity;
         this.FindControl<TextBlock>("SourceOverviewEmptyHint")!.Text = Texts.T("sources.overview.noActive");

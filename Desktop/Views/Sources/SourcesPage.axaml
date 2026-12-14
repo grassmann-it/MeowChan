@@ -49,7 +49,14 @@
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Width="2*" Binding="{Binding Name, DataType=local:SourceOverviewRow}" />
                                     <DataGridTextColumn Width="2*" Binding="{Binding Status, DataType=local:SourceOverviewRow}" />
-                                    <DataGridTextColumn Width="Auto" Binding="{Binding Threads, DataType=local:SourceOverviewRow}" />
+                                    <DataGridTemplateColumn Width="Auto">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate x:DataType="local:SourceOverviewRow">
+                                                <TextBlock Text="{Binding Threads}" Classes="tnum" TextAlignment="Right"
+                                                           VerticalAlignment="Center" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
                                     <DataGridTemplateColumn Width="4*">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate x:DataType="local:SourceOverviewRow">
