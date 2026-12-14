@@ -1924,7 +1924,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Settle(window, width, 900);
                     Assert.Equal(bottom, panel.IsBottomDock);
                     if (!bottom) Assert.Equal(side == MediaPanelSide.Left ? 0 : 2, Grid.GetColumn(panel));
-                    Assert.True(panel.DecisionRow.IsEffectivelyVisible);
+                    Assert.True(SidePanelDesignTests.ById<ToggleButton>(panel, "TaggingStageBarRating3").IsEffectivelyVisible);
                     await BooruTestSupport.WaitAsync(() => ReferenceEquals(poster, panel.Picture.Source) && panel.InfoToggle.IsEffectivelyVisible,
                         "the facts control over the decoded Tagging preview");
                     Rect frame = panel.Frame.Bounds;

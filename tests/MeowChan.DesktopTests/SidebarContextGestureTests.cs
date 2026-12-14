@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.Raw;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;

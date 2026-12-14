@@ -348,7 +348,7 @@ public sealed class InspectorRecentPostPolishTests
         CapturedPost captured = new("2", 1, PostFieldPresence.All);
         GalleryEntry entry = new(new(thread, fixture.Directory, fixture.Asset.AssetId), fixture.Snapshot,
             fixture.Asset, captured, fixture.Attachment, false, false);
-        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts", "downloads-posts" }, SplitMode = true };
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts" }, SplitMode = true };
         Window window = new() { Width = 480, Height = 520, Content = list };
         InspectorRecentPost first = new("1", "Earlier post", "", "Short reply", "Short reply", "");
         InspectorRecentPost second = new("2", "Post with an image", "", "Short reply", "Short reply", "");
@@ -364,7 +364,8 @@ public sealed class InspectorRecentPostPolishTests
             ListBoxItem row = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(1));
             PostMediaView media = row.GetVisualDescendants().OfType<PostMediaView>().Single();
             Border picture = row.GetVisualDescendants().OfType<Border>().Single(border => border.Name == "RecentPostThumbnail");
-            var frame = Assert.IsType<Border>(picture.Parent);
+            var host = Assert.IsType<Grid>(picture.Parent);
+            var frame = Assert.IsType<Border>(host.Parent);
             const string elevation = "Workspace.Elevation.E0";
             var light = window.Resources[elevation];
             Assert.NotNull(light);
@@ -451,7 +452,7 @@ public sealed class InspectorRecentPostPolishTests
             ("Portrait", [portrait]), ("Landscape", [landscape]), ("Video with another attachment", [video, Medium(image, 960, 540, 2)]),
             ("Text only", []), (longText, [portrait])
         ];
-        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts", "downloads-posts" } };
+        InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts" } };
         list.VideoController = new ReaderInlineVideoController();
         ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Disabled);
         ScrollViewer.SetVerticalScrollBarVisibility(list, ScrollBarVisibility.Auto);
@@ -615,9 +616,11 @@ public sealed class InspectorRecentPostPolishTests
             StackPanel replies = row.GetVisualDescendants().OfType<StackPanel>().Single(panel => panel.Name == "RecentPostReplies");
             Assert.Equal(WorkspaceMetrics.Space8, replies.Spacing);
             Grid summary = Assert.Single(row.GetVisualDescendants().OfType<Grid>(), grid => grid.Name == "RecentPostSummary");
-            Assert.Equal(WorkspaceMetrics.PostThumbnailEdge, summary.ColumnDefinitions[0].Width.Value, 0);
+            double thumbnailEdge = ReaderDisplayPreferences.PostPreviewEdge(Config.ReaderThumbnailWidthDefault,
+                summary.Bounds.Width, textRoom: 220);
+            Assert.Equal(thumbnailEdge, summary.ColumnDefinitions[0].Width.Value);
             Control summaryText = Assert.Single(summary.Children, child => Grid.GetColumn(child) == 1);
-            Assert.Equal(WorkspaceMetrics.PostThumbnailEdge + WorkspaceMetrics.Space12, summaryText.Bounds.Left, 0);
+            Assert.Equal(thumbnailEdge + WorkspaceMetrics.Space12, summaryText.Bounds.Left, 0);
             list.SetReplies("4244", new InspectorReplyList(
                 [new("4246", ">>4246"), new("4247", ">>4247"), new("4248", ">>4248")], 1));
 

@@ -426,34 +426,46 @@ public sealed class TaggingLayoutRhythmTests
     [Fact]
     public void StateColumnUsesTheSameSingleGapAsEveryOtherColumnInRowsAndHeader() => WithPage(page =>
     {
+        TagQueueGroup group = new("review", "Review", 0, []);
+        RenderSnapshot(page, new TagQueueSnapshot(1, 0, [],
+            [Item(), Item() with { AssetId = "asset-2", GroupId = group.Id }], TagQueueLoadState.Ready, [group]));
         foreach (bool preview in new[] { true, false })
         foreach (bool compact in new[] { true, false })
         {
+            double width = compact ? 680 : 1440;
+            UpdateTableLayout(page, width);
+            page.RestorePreviewColumn(preview);
             TaggingQueueRowView row = new(showPreview: preview, compactTable: compact);
             Assert.Equal(Token(page, "Workspace.Space.12"), row.ColumnSpacing);
-            // Isolate column geometry from native text shaping: keep the real State container and use cell-sized probes for text cells.
-            foreach (TextBlock text in ((ILogical)row).GetLogicalDescendants().OfType<TextBlock>()) text.IsVisible = false;
-            foreach (int column in new[] { 5, 6 })
+            // Measure the cells with the original margins and visibility, independent of text shaping.
+            foreach (int column in new[] { 4, 5, 6 })
             {
                 Control text = row.Children.Single(c => Grid.GetColumn(c) == column);
-                Border probe = new() { Margin = text.Margin, HorizontalAlignment = text.HorizontalAlignment };
+                Border probe = new() { Margin = text.Margin, HorizontalAlignment = text.HorizontalAlignment, IsVisible = text.IsVisible };
                 Grid.SetColumn(probe, column);
                 row.Children.Remove(text);
                 row.Children.Add(probe);
             }
-            row.Measure(new Size(1440, double.PositiveInfinity));
-            row.Arrange(new Rect(0, 0, 1440, 44));
-            Control tags = row.Children.Single(c => Grid.GetColumn(c) == 6);
-            Control state = row.Children.Single(c => Grid.GetColumn(c) == 7);
-            Control group = row.Children.Single(c => Grid.GetColumn(c) == 5);
-            Assert.Equal(default(Thickness), state.Margin);
-            Assert.Equal(row.ColumnSpacing, state.Bounds.Left - tags.Bounds.Right, 6);
-            Assert.Equal(tags.Bounds.Left - group.Bounds.Right, state.Bounds.Left - tags.Bounds.Right, 6);
-            page.RestorePreviewColumn(preview);
             Assert.Equal(row.ColumnSpacing, page.ColumnHeader.ColumnSpacing);
-            Assert.Equal(default(Thickness), page.ColumnHeader.Children.Single(c => Grid.GetColumn(c) == 7).Margin);
+
+            foreach (Grid grid in new Grid[] { row, page.ColumnHeader })
+            {
+                grid.Measure(new Size(width, double.PositiveInfinity));
+                grid.Arrange(new Rect(0, 0, width, 44));
+                Control GroupCell(int column) => grid.Children.Single(c => Grid.GetColumn(c) == column);
+                Control tags = GroupCell(6), state = GroupCell(7);
+                Assert.Equal(!compact, GroupCell(5).IsVisible);
+                Control preceding = GroupCell(compact ? 4 : 5);
+                Assert.True(preceding.IsVisible && tags.IsVisible && state.IsVisible);
+                Assert.Equal(default(Thickness), state.Margin);
+                Assert.Equal(row.ColumnSpacing, tags.Bounds.Left - preceding.Bounds.Right, 6);
+                Assert.Equal(row.ColumnSpacing, state.Bounds.Left - tags.Bounds.Right, 6);
+            }
         }
     });
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void UpdateTableLayout(TaggingPage page, double listWidth);
     [Fact]
     public void StartRequiresVisibleOpenRowsAndReclaimsPrimaryWhenTheyReturn() => WithPage(page =>
     {
