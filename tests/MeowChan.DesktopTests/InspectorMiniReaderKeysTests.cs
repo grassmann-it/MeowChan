@@ -1065,6 +1065,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => stageHost.Bounds.Width >= 920 && window.InspectorMediaStage?.Shown != null, "the wide stage");
             MediaStageBar bar = StageBarOf(stageHost);
             Grid stageSurface = Assert.IsType<Grid>(bar.Parent);
+            Border infoColumn = Assert.IsType<Border>(downloads.Find<ScrollViewer>("InspectorStagePost").Parent);
             var stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
             Button gallery = Assert.IsType<Button>(bar.Gallery);
             Button more = Assert.IsType<Button>(bar.More);
@@ -1079,10 +1080,19 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 await UntilAsync(downloads, () => Math.Abs(stageHost.Bounds.Width - width) <= 1, $"the {width} DIP stage slot to arrange");
                 ContextGestures.Settle(window);
                 cycles.AssertNoCycles($"Downloads stage at {width} DIP ({language})");
-                // The Media tab reserves a sibling information column when it fits. The bar spans the picture column.
-                double infoWidth = stageSurface.ColumnDefinitions[1].ActualWidth;
-                Assert.InRange(Math.Abs(width - infoWidth - stageSurface.ColumnSpacing - bar.Bounds.Width), 0, 1);
-                Assert.InRange(Math.Abs(stage.Bounds.Width - bar.Bounds.Width), 0, 1);
+                // The bar follows the arranged picture column, including when a sibling information column fits.
+                Rect picture = StageBoundsIn(stage, stageSurface);
+                Rect actions = StageBoundsIn(bar, stageSurface);
+                Assert.InRange(Math.Abs(picture.Left - actions.Left), 0, 1);
+                Assert.InRange(Math.Abs(picture.Right - actions.Right), 0, 1);
+                double right = actions.Right;
+                if (infoColumn.IsEffectivelyVisible)
+                {
+                    Rect info = StageBoundsIn(infoColumn, stageSurface);
+                    Assert.InRange(info.Left - actions.Right, -1, DetailsDockRules.Grip + 1);
+                    right = info.Right;
+                }
+                Assert.InRange(Math.Abs(stageSurface.Bounds.Width - right), 0, 1);
                 Assert.Equal("9 / 184", bar.Position.Text);
                 if (width > 240) AssertStageDecisions(bar);
                 else Assert.True(bar.IsOverflowed(MediaStageSlot.Rating));

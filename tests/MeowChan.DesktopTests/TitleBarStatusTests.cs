@@ -97,7 +97,9 @@ public sealed class TitleBarStatusTests : IDisposable
             {
                 graph.SetSeries(peak);
                 var (points, _) = graph.Layout(graph.Bounds.Size);
-                AssertNear(capital.Top, Bounds(graph).Top + points[^1].Y, graph.Name + " cap height");
+                // The projected point uses layout coordinates. The glyph's ink edge is snapped to device pixels.
+                AssertNear(capital.Top, Bounds(graph).Top + points[^1].Y, graph.Name + " cap height",
+                    Math.Max(0.5, 1 / scale) + 1e-6);
                 AssertNear(capital.Bottom, Bounds(graph).Top + points[0].Y, graph.Name + " sample at zero");
             }
 
