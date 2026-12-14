@@ -27,7 +27,8 @@ public sealed class IconTextAlignmentTests
 {
     // File | number of explicit Left assignments | role
     private const string LeftAlignedButtonExceptions = """
-        Desktop/Controls/SearchScopeChip.cs|1|Field prefix in the search box
+        Desktop/Controls/MediaInfoSections.cs|1|Disclosure heading for the media details section
+        Desktop/Controls/SearchScopeChip.cs|2|Field prefix set at construction and restored after standalone mode
         Desktop/GalleryViewer.InfoLine.cs|1|Rating value displayed as a link in the status row
         Desktop/MediaLibraryTileView.cs|2|Text links inside media tiles
         Desktop/Shell/ReadingHistoryFlyout.cs|1|Flyout menu row

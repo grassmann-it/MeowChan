@@ -159,7 +159,7 @@ public sealed class IconButtonConversionTests
         Texts.SetLanguage("en");
         XElement settings = XDocument.Load(Root("Desktop/Views/Settings/SettingsEditor.axaml")).Root!;
         HashSet<string> buttons = settings.Descendants(A + "Button").Select(element => (string?)element.Attribute(X + "Name")).OfType<string>().ToHashSet();
-        Assert.Equal(7, SettingsEditor.SectionResetButtonNames.Length);
+        Assert.Equal(8, SettingsEditor.SectionResetButtonNames.Length);
         foreach (string name in SettingsEditor.SectionResetButtonNames) Assert.Contains(name, buttons);
         // Every "Reset <section>" button of the page is in the list, none is left out.
         Assert.Equal(buttons.Where(name => name.StartsWith("Reset", StringComparison.Ordinal) && name.EndsWith("Button", StringComparison.Ordinal) && name != "ResetAllButton").Order().ToArray(),
