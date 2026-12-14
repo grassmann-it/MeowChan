@@ -6,11 +6,33 @@ namespace MeowChan.Desktop.Booru;
 
 internal readonly record struct BooruGalleryHitsDockPlan(int Columns, double CellWidth, double CellHeight, double RowGap)
 {
-    internal const double Inset = 8, Gap = 4, MinimumTile = 80, ListHeight = 52, ListPicture = 44;
+    internal const double Inset = WorkspaceMetrics.Space8, Gap = WorkspaceMetrics.Space4, MinimumTile = 80, ListHeight = 52, ListPicture = 44;
+    internal const double GripHeight = WorkspaceMetrics.Space8;
+    internal const double HeaderHeight = DockStageMetrics.SectionHeaderHeight + WorkspaceMetrics.Space4;
     internal const double DetailsMinimum = 200;
     internal const int OverscanRows = 2, MaximumBitmaps = 64, MaximumDecodeEdge = 256;
 
     internal double RowStride => CellHeight + RowGap;
+
+    internal int WholeRows(double viewport) =>
+        RowStride <= 0 ? 1 : Math.Max(1, (int)Math.Floor((Math.Max(0, viewport) + RowGap) / RowStride));
+
+    internal double MaximumWholeRowOffset(int count, double viewport)
+    {
+        if (count <= 0 || viewport <= 0) return 0;
+        double extent = Extent(count);
+        if (extent <= viewport) return 0;
+        if (CellHeight > viewport) return Math.Max(0, extent - viewport);
+        int totalRows = 1 + (count - 1) / Columns;
+        return Math.Max(0, (totalRows - WholeRows(viewport)) * RowStride);
+    }
+
+    internal double ScrollExtent(int count, double viewport)
+    {
+        double extent = Extent(count);
+        if (count <= 0 || viewport <= 0 || extent <= viewport || CellHeight > viewport) return extent;
+        return Math.Max(extent, viewport + MaximumWholeRowOffset(count, viewport));
+    }
 
     internal static BooruGalleryHitsDockPlan ForWidth(double width, BooruGalleryDockView view, MediaTileSize size = MediaTileSize.Medium)
     {
@@ -50,18 +72,27 @@ internal readonly record struct BooruGalleryHitsDockPlan(int Columns, double Cel
 
     internal double RevealOffset(int index, double offset, double viewport, int count)
     {
-        double top = Top(index);
+        if (count <= 0 || index < 0 || viewport <= 0) return 0;
+        int row = Math.Clamp(index, 0, count - 1) / Columns;
+        double top = row * RowStride;
         double bottom = top + CellHeight;
-        double target = top < offset || CellHeight > viewport ? top : Math.Max(offset, bottom - viewport);
-        return Math.Clamp(target, 0, Math.Max(0, Extent(count) - viewport));
+        double maxOffset = MaximumWholeRowOffset(count, viewport);
+        if (CellHeight > viewport || top < offset)
+            return Math.Clamp(top, 0, maxOffset);
+        if (bottom > offset + viewport)
+        {
+            int firstRow = Math.Max(0, row - WholeRows(viewport) + 1);
+            return Math.Clamp(firstRow * RowStride, 0, maxOffset);
+        }
+        return Math.Clamp(offset, 0, maxOffset);
     }
 
     internal static (double Height, bool ForcedCollapsed) ClampHeight(double saved, double column,
         double detailsMin = DetailsMinimum, double min = Config.BooruGalleryDockHeightMinimum)
     {
-        double room = column - DetailsDockRules.Grip - detailsMin;
+        double room = column - GripHeight - detailsMin;
         return room < min
-            ? (DetailsDockRules.Head, true)
+            ? (HeaderHeight, true)
             : (Math.Clamp(saved, min, Math.Min(room, Config.BooruGalleryDockHeightMaximum)), false);
     }
 

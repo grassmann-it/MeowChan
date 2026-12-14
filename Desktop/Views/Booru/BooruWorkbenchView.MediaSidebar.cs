@@ -36,11 +36,7 @@ internal sealed partial class BooruWorkbenchView
     private const double SidebarPageMinimum = SidebarHitsMinimum + SidebarGap + Config.MediaPanelWidthMinimum;
 
     private readonly BooruMediaSidebar _mediaSidebar = new();
-    private readonly Grid _mediaSidebarColumn = new()
-    {
-        ColumnDefinitions = new ColumnDefinitions("*,0,0"),
-        RowDefinitions = new RowDefinitions("*,0,0")
-    };
+    private readonly SidebarColumnPanel _mediaSidebarColumn = new();
     private readonly BooruGalleryHitsDock _galleryHitsDock = new() { IsVisible = false };
     private PanelResizeGrip? _galleryDockGrip;
     private (int Height, bool Open, BooruGalleryDockView View) _galleryDockPreferences =
@@ -180,6 +176,9 @@ internal sealed partial class BooruWorkbenchView
     internal void ConfigureMediaSidebarDetails(Config.BooruDetailOptions options) =>
         _mediaSidebar.ConfigureDetails(options);
 
+    internal void ConfigureGridArrowDebounce(int delayMilliseconds) =>
+        _galleryHitsDock.ConfigureArrowDebounce(delayMilliseconds);
+
     internal void ConfigureMediaSidebarStageWidth(Func<double?> read, Func<double?, Task> save) =>
         _mediaSidebar.ConfigureStageWidth(read, save);
 
@@ -199,8 +198,8 @@ internal sealed partial class BooruWorkbenchView
             () => CurrentSidebarResult()?.PostId is { } id ? Texts.T("booru.ui.post.title", id) : Texts.T("action.details"),
             includeLeft: true, namePrefix: "BooruMediaSidebarDrag");
         _mediaSidebar.InsertLayoutLock(_sidebarDock.LockIndicator);
+        _mediaSidebarColumn.Owner = this;
         Grid.SetColumn(_mediaSidebarColumn, 2);
-        Grid.SetRow(_galleryHitsDock, 2);
         _mediaSidebarColumn.Children.AddRange([_mediaSidebar, _galleryHitsDock]);
         _mediaSidebar.RevealScope = _galleryHitsDock.RevealScope = _previewReveals;
         DeferredLayoutUpdate fitDock = new(() =>
@@ -812,8 +811,6 @@ internal sealed partial class BooruWorkbenchView
         double columnWidth = _mediaSidebarColumn.Bounds.Width > 0 ? _mediaSidebarColumn.Bounds.Width : MediaSidebarHostWidth();
         bool canSideBySide = visible && _sidebarAtBottom && columnWidth >= AdaptiveMediaDockRules.HorizontalContentMinimumWidth;
         bool sideBySide = canSideBySide && _galleryDockPreferences.Open;
-        ColumnDefinitions columns = _mediaSidebarColumn.ColumnDefinitions;
-        RowDefinitions rows = _mediaSidebarColumn.RowDefinitions;
 
         if (sideBySide)
         {
@@ -823,29 +820,9 @@ internal sealed partial class BooruWorkbenchView
                 if (existingGrip.IsFocused) FocusGalleryStage();
                 existingGrip.IsVisible = false;
             }
-            columns[0].Width = new GridLength(55, GridUnitType.Star);
-            columns[0].MinWidth = 220;
-            columns[1].Width = new GridLength(WorkspaceMetrics.Space8);
-            columns[2].Width = new GridLength(45, GridUnitType.Star);
-            columns[2].MinWidth = 180;
-            rows[1].Height = new GridLength(0);
-            rows[2].Height = new GridLength(0);
-            Grid.SetRow(_mediaSidebar, 0);
-            Grid.SetColumn(_mediaSidebar, 0);
-            Grid.SetRow(_galleryHitsDock, 0);
-            Grid.SetColumn(_galleryHitsDock, 2);
+            _mediaSidebarColumn.InvalidateMeasure();
             return;
         }
-
-        columns[0].Width = GridLength.Star;
-        columns[0].MinWidth = 0;
-        columns[1].Width = new GridLength(0);
-        columns[2].Width = new GridLength(0);
-        columns[2].MinWidth = 0;
-        Grid.SetRow(_mediaSidebar, 0);
-        Grid.SetColumn(_mediaSidebar, 0);
-        Grid.SetRow(_galleryHitsDock, 2);
-        Grid.SetColumn(_galleryHitsDock, 0);
 
         var fit = BooruGalleryHitsDockPlan.ClampHeight(_galleryDockDrag?.Raw ?? _galleryDockPreferences.Height, columnHeight);
         bool expanded = visible && _galleryDockPreferences.Open && !fit.ForcedCollapsed;
@@ -863,8 +840,96 @@ internal sealed partial class BooruWorkbenchView
             AutomationProperties.SetName(grip, label);
             ToolTip.SetTip(grip, label);
         }
-        rows[1].Height = new GridLength(expanded ? DetailsDockRules.Grip : 0);
-        rows[2].Height = new GridLength(!visible ? 0 : expanded ? fit.Height : DetailsDockRules.Head);
+        _mediaSidebarColumn.InvalidateMeasure();
+    }
+
+    private sealed class SidebarColumnPanel : Panel
+    {
+        private bool _sideBySide;
+        private double _leftWidth, _rightWidth, _sidebarHeight, _gripHeight, _postsHeight;
+
+        internal BooruWorkbenchView? Owner { get; set; }
+        internal double ArrangedPostsHeight => _postsHeight;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double width = double.IsFinite(availableSize.Width) ? availableSize.Width : Bounds.Width;
+            double height = double.IsFinite(availableSize.Height) ? availableSize.Height : Bounds.Height;
+            if (Owner is not { } owner) return new Size(width, height);
+            if (!owner._galleryHitsDock.IsVisible)
+            {
+                _sideBySide = false;
+                _sidebarHeight = height;
+                _gripHeight = _postsHeight = 0;
+                owner._mediaSidebar.Measure(new Size(width, height));
+                return new Size(
+                    double.IsFinite(availableSize.Width) ? width : owner._mediaSidebar.DesiredSize.Width,
+                    double.IsFinite(availableSize.Height) ? height : owner._mediaSidebar.DesiredSize.Height);
+            }
+
+            bool canSideBySide = owner._sidebarAtBottom && width >= AdaptiveMediaDockRules.HorizontalContentMinimumWidth;
+            _sideBySide = canSideBySide && owner._galleryDockPreferences.Open;
+            if (_sideBySide)
+            {
+                double gap = WorkspaceMetrics.Space8;
+                double content = Math.Max(0, width - gap);
+                double minLeft = Math.Min(220, content);
+                double minRight = Math.Min(180, Math.Max(0, content - minLeft));
+                _rightWidth = Math.Clamp(Math.Round(content * 0.45), minRight, Math.Max(minRight, content - minLeft));
+                _leftWidth = Math.Max(0, content - _rightWidth);
+                _sidebarHeight = _postsHeight = height;
+                _gripHeight = 0;
+                owner._mediaSidebar.Measure(new Size(_leftWidth, height));
+                owner._galleryHitsDock.Measure(new Size(_rightWidth, height));
+                return new Size(width, height);
+            }
+
+            var fit = BooruGalleryHitsDockPlan.ClampHeight(owner._galleryDockDrag?.Raw ?? owner._galleryDockPreferences.Height, height);
+            bool expanded = owner._galleryDockPreferences.Open && !fit.ForcedCollapsed;
+            if (!expanded)
+            {
+                _postsHeight = Math.Min(height, BooruGalleryHitsDockPlan.HeaderHeight);
+                _gripHeight = 0;
+                _sidebarHeight = Math.Max(0, height - _postsHeight);
+                owner._mediaSidebar.Measure(new Size(width, _sidebarHeight));
+                owner._galleryHitsDock.Measure(new Size(width, _postsHeight));
+                return new Size(width, height);
+            }
+
+            bool hasGrip = owner._galleryDockGrip is { IsVisible: true };
+            _gripHeight = hasGrip ? Math.Min(BooruGalleryHitsDockPlan.GripHeight, height) : 0;
+            double maxSidebar = Math.Max(0, height - _gripHeight - fit.Height);
+            owner._mediaSidebar.Measure(new Size(width, maxSidebar));
+            _sidebarHeight = Math.Min(maxSidebar, owner._mediaSidebar.GalleryContentHeight);
+            if (_sidebarHeight < maxSidebar)
+                owner._mediaSidebar.Measure(new Size(width, _sidebarHeight));
+            _postsHeight = Math.Max(0, height - _gripHeight - _sidebarHeight);
+            if (hasGrip) owner._galleryDockGrip!.Measure(new Size(width, _gripHeight));
+            owner._galleryHitsDock.Measure(new Size(width, _postsHeight));
+            return new Size(width, height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (Owner is not { } owner) return finalSize;
+            if (!owner._galleryHitsDock.IsVisible)
+            {
+                owner._mediaSidebar.Arrange(new Rect(finalSize));
+                return finalSize;
+            }
+            if (_sideBySide)
+            {
+                owner._mediaSidebar.Arrange(new Rect(0, 0, _leftWidth, finalSize.Height));
+                owner._galleryHitsDock.Arrange(new Rect(_leftWidth + WorkspaceMetrics.Space8, 0, _rightWidth, finalSize.Height));
+                return finalSize;
+            }
+            owner._mediaSidebar.Arrange(new Rect(0, 0, finalSize.Width, _sidebarHeight));
+            if (owner._galleryDockGrip is { IsVisible: true } grip)
+                grip.Arrange(new Rect(0, _sidebarHeight, finalSize.Width, _gripHeight));
+            double postsTop = _sidebarHeight + _gripHeight;
+            owner._galleryHitsDock.Arrange(new Rect(0, postsTop, finalSize.Width, Math.Max(0, finalSize.Height - postsTop)));
+            return finalSize;
+        }
     }
 
     private PanelResizeGrip EnsureGalleryDockGrip()
@@ -876,12 +941,11 @@ internal sealed partial class BooruWorkbenchView
             Background = Brushes.Transparent, IsTabStop = true, HorizontalAlignment = HorizontalAlignment.Stretch
         };
         AutomationProperties.SetAutomationId(grip, grip.Name);
-        Grid.SetRow(grip, 1);
         _mediaSidebarColumn.Children.Insert(1, grip);
         grip.ResizeStarted = () =>
         {
             if (_mediaSidebarLayoutLocked) return;
-            double height = _mediaSidebarColumn.RowDefinitions[2].Height.Value;
+            double height = _mediaSidebarColumn.ArrangedPostsHeight > 0 ? _mediaSidebarColumn.ArrangedPostsHeight : _galleryHitsDock.Bounds.Height;
             _galleryDockDrag = (height, height);
         };
         grip.ResizeMoved = delta =>
@@ -906,7 +970,7 @@ internal sealed partial class BooruWorkbenchView
         grip.ResizeKey = key =>
         {
             if (_mediaSidebarLayoutLocked || ShortcutServiceCapturing() || key is not (Key.Up or Key.Down)) return false;
-            double height = _mediaSidebarColumn.RowDefinitions[2].Height.Value;
+            double height = _mediaSidebarColumn.ArrangedPostsHeight > 0 ? _mediaSidebarColumn.ArrangedPostsHeight : _galleryHitsDock.Bounds.Height;
             CommitGalleryDockHeight(height + (key == Key.Up ? DetailsDockRules.KeyStep : -DetailsDockRules.KeyStep), height);
             return true;
         };

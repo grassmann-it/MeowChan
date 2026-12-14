@@ -938,6 +938,7 @@ public static class SettingsTransfer
             ToastMaximumSeconds = source.ToastMaximumSeconds,
             TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds,
             TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels,
+            GridArrowDebounceMilliseconds = source.GridArrowDebounceMilliseconds,
             ShortcutBindings = source.ShortcutBindings.Clone(),
             PluginEditorArguments = (string[])source.PluginEditorArguments.Clone(),
         };

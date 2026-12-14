@@ -26,6 +26,7 @@ public sealed partial class MediaPage
         int index = _grid.IndexFromContainer(item);
         if (index < 0) return;
         e.Handled = true;
+        FlushArrowPanelSelection();
         // A focused tile that is not part of the selection (Ctrl+arrow moved the focus only) becomes the selection, like a double click on it.
         if (!_grid.Selection.IsSelected(index)) _grid.SelectedItem = row;
         // Several selected tiles open together; one opens around itself.

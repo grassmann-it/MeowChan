@@ -57,6 +57,14 @@ public sealed partial class MediaPage
     private readonly ReaderMediaFollowThrottle _panelThrottle = new();
     private readonly Stopwatch _panelClock = Stopwatch.StartNew();
     private DispatcherTimer? _panelFollowTimer, _panelAnnounceTimer;
+    private int _panelArrowDebounceMs = Config.GridArrowDebounceMillisecondsDefault;
+    private QueryDebounce? _panelArrowDebounce;
+    private MediaLibraryTileRow? _debouncedArrowPanelPick;
+    private bool _gridArrowSelectionPending;
+
+    internal TimeProvider? ArrowDebounceClock { get; set; }
+    internal Action<Action>? ArrowDebouncePost { get; set; }
+    internal int ArrowDebounceMilliseconds => _panelArrowDebounceMs;
     private CancellationTokenSource? _panelLoading;
     // The load tokens, the shown medium and its decoded size live in the view's load state (ReaderMediaSidebarLoadState).
     private string _panelAnnouncement = string.Empty;
@@ -110,6 +118,69 @@ public sealed partial class MediaPage
         _panel?.ConfigureInfo(preferences);
     }
 
+    internal void ConfigureArrowDebounce(int delayMilliseconds)
+    {
+        int clamped = Math.Clamp(delayMilliseconds, Config.GridArrowDebounceMillisecondsMinimum, Config.GridArrowDebounceMillisecondsMaximum);
+        if (_panelArrowDebounceMs == clamped) return;
+        _panelArrowDebounceMs = clamped;
+        if (clamped == 0 && _debouncedArrowPanelPick != null) FlushArrowPanelSelection();
+    }
+
+    private QueryDebounce EnsurePanelArrowDebounce() =>
+        _panelArrowDebounce ??= new QueryDebounce(FlushArrowPanelSelection, ArrowDebounceClock, ArrowDebouncePost);
+
+    private void CancelArrowPanelDebounce()
+    {
+        _debouncedArrowPanelPick = null;
+        _panelArrowDebounce?.Cancel();
+    }
+
+    internal void FlushArrowPanelSelection()
+    {
+        MediaLibraryTileRow? pick = _debouncedArrowPanelPick;
+        CancelArrowPanelDebounce();
+        if (pick == null || !_panelShown || _lifetime.IsCancellationRequested) return;
+        if (_panel == null && _panelMountDeferred) MountDeferredPanel();
+        if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
+        if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
+        if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted))
+        {
+            _panelFollowTimer?.Stop();
+            _panelThrottle.Reset();
+            RequestPanel(pick);
+        }
+    }
+
+    private void InstallPanelArrowTracking()
+    {
+        _grid.AddHandler(KeyDownEvent, OnGridArrowKeyTunnel, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnGridArrowKeyBubble, RoutingStrategies.Bubble, handledEventsToo: true);
+        _grid.AddHandler(PointerPressedEvent, OnGridArrowPointerPressedTunnel, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void OnGridArrowKeyTunnel(object? sender, KeyEventArgs e)
+    {
+        _gridArrowSelectionPending = !e.Handled && !ShortcutService.IsCapturing
+            && !CommandRouter.IsNativeInput(e.Source, e.Key)
+            && e.Key is Key.Left or Key.Right or Key.Up or Key.Down
+            && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift;
+    }
+
+    private void OnGridArrowKeyBubble(object? sender, KeyEventArgs e) => _gridArrowSelectionPending = false;
+
+    private void OnGridArrowPointerPressedTunnel(object? sender, PointerPressedEventArgs e)
+    {
+        _gridArrowSelectionPending = false;
+        if (_debouncedArrowPanelPick is { } pending
+            && !e.Handled
+            && e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed
+            && ItemActivation.ContainerAt(e.Source, _grid) is ListBoxItem { DataContext: MediaLibraryTileRow clicked }
+            && ReferenceEquals(clicked, pending))
+        {
+            FlushArrowPanelSelection();
+        }
+    }
+
     /// <summary>
     /// The video options of the panel (the shell: the gallery's volume, start-muted choice and seek step, the reader's player and file limits; the panel
     /// always plays inline) and the gallery's fit limit, which the panel's picture follows. A change applies to what the panel shows now; the shell
@@ -135,6 +206,7 @@ public sealed partial class MediaPage
 
     internal string? ToggleSidebarFacts()
     {
+        FlushArrowPanelSelection();
         bool shown = _panelShown;
         if (!shown && !_layout.Panel) TogglePanelByShortcut();
         if (_panelMountDeferred) MountDeferredPanel();
@@ -407,6 +479,8 @@ public sealed partial class MediaPage
 
     private void StopHiddenPanel()
     {
+        if (_debouncedArrowPanelPick is { } arrowPick) _panelWanted = arrowPick;
+        CancelArrowPanelDebounce();
         ResetPanelThreadTitle();
         ClearPanelPostReads();
         _panel?.DescribeMediaHeader(null);
@@ -483,6 +557,7 @@ public sealed partial class MediaPage
 
     private void HidePanelContent()
     {
+        CancelArrowPanelDebounce();
         ResetPanelLocalPreview();
         _panelRestorePending = false;
         _panelResumeBooruPreviews = false;
@@ -632,12 +707,44 @@ public sealed partial class MediaPage
     // The grid's selection changed (a click, an arrow key, Ctrl or Shift): the panel shows the tile the change picked (MediaPanelFollow).
     private void OnPanelSelectionChanged(SelectionChangedEventArgs e)
     {
-        if (!_panelShown || _lifetime.IsCancellationRequested) return;
+        if (!_panelShown || _lifetime.IsCancellationRequested)
+        {
+            CancelArrowPanelDebounce();
+            return;
+        }
         using var phase = PerformanceDiagnostics.Measure("media.panel.selection");
         MediaLibraryTileRow? lastAdded = e.AddedItems.Count > 0 ? e.AddedItems[e.AddedItems.Count - 1] as MediaLibraryTileRow : null;
-        MediaLibraryTileRow? pick = MediaPanelFollow.Pick(e.AddedItems.Count, lastAdded, PendingPanelSelection ?? _panelWanted ?? _panelRow,
+        MediaLibraryTileRow? currentTarget = _debouncedArrowPanelPick ?? PendingPanelSelection ?? _panelWanted ?? _panelRow;
+        MediaLibraryTileRow? pick = MediaPanelFollow.Pick(e.AddedItems.Count, lastAdded, currentTarget,
             row => _grid.Selection.IsSelected(row.Index), () => SelectedRow);
         if (pick == null) return;
+        if (_gridArrowSelectionPending)
+        {
+            _pendingPanelSelection = null;
+            if (_panelArrowDebounceMs <= 0)
+            {
+                CancelArrowPanelDebounce();
+                if (_panel == null && _panelMountDeferred) MountDeferredPanel();
+                if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
+                if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
+                if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted))
+                {
+                    _panelFollowTimer?.Stop();
+                    _panelThrottle.Reset();
+                    RequestPanel(pick);
+                }
+                return;
+            }
+            if (ReferenceEquals(pick, _panelWanted) && ReferenceEquals(pick, _panelRow))
+            {
+                CancelArrowPanelDebounce();
+                return;
+            }
+            _debouncedArrowPanelPick = pick;
+            EnsurePanelArrowDebounce().Request(TimeSpan.FromMilliseconds(_panelArrowDebounceMs));
+            return;
+        }
+        CancelArrowPanelDebounce();
         // The layout can mount the panel and adopt this selection before the selection handler gets here.
         _pendingPanelSelection = ReferenceEquals(pick, _panelWanted) ? null : (pick, _panelWanted);
         if (_pendingPanelSelection != null && !SamePanelMediumOccurrence(pick.Entry, _panelWanted?.Entry))
@@ -661,7 +768,8 @@ public sealed partial class MediaPage
     // its medium when its tile is still among the results (found by its key), else follows the selection; its star and header are made anew.
     private void SyncPanelToRows(bool keepReply = false)
     {
-        MediaLibraryTileRow? pending = PendingPanelSelection;
+        MediaLibraryTileRow? pending = _debouncedArrowPanelPick ?? PendingPanelSelection;
+        CancelArrowPanelDebounce();
         _pendingPanelSelection = null;
         if (_lifetime.IsCancellationRequested) return;
         if (!_panelShown || _panel == null) { _panelRow = _panelWanted = null; return; }
@@ -746,7 +854,7 @@ public sealed partial class MediaPage
     // A wider or taller picture frame than the shown decode covers asks for one larger decode (through the same throttle).
     private void OnPanelFrameResized()
     {
-        if (!CanRunPanel || PendingPanelSelection != null || _panel is not { Shown: { } shown } panel) return;
+        if (!CanRunPanel || _debouncedArrowPanelPick != null || PendingPanelSelection != null || _panel is not { Shown: { } shown } panel) return;
         (double Width, double Height) needed = ReaderMediaSidebarRules.PhysicalTarget(panel.Frame.Bounds.Size, TopLevel.GetTopLevel(panel)?.RenderScaling ?? 1);
         if (!ReaderMediaSidebarRules.NeedsLargerDecode(shown.PixelSize, needed, panel.Load.ShownSource)) return;
         RequestPanel(_panelWanted ?? _panelRow); // a resize must not replace a pending selection with the old row

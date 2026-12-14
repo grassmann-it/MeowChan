@@ -362,6 +362,7 @@ public sealed partial class MediaPage : UserControl
         _importFiles.Click += (_, _) => { if (!_lifetime.IsCancellationRequested) ImportFilesRequested?.Invoke(); };
         _linkFolder.Click += (_, _) => { if (!_lifetime.IsCancellationRequested) LinkFolderRequested?.Invoke(); };
         InstallTileEnter(); // Enter on a focused tile (MediaPage.TileEnter.cs); registered first, so it runs after the other tunnel handlers
+        InstallPanelArrowTracking();
         _grid.AddHandler(KeyDownEvent, OnGridOpenKey, RoutingStrategies.Tunnel);
         InstallTileInteraction(); // double click on a tile, Ctrl+wheel and Ctrl+Plus/Minus for the tile size (MediaPage.Interaction.cs)
         if (deferSetup)
@@ -1807,6 +1808,7 @@ public sealed partial class MediaPage : UserControl
         if (!ReferenceEquals(e.Source, _grid) || _lifetime.IsCancellationRequested || ShortcutService.IsCapturing
             || !IsOpenKey(e) || SelectedRow == null) return;
         e.Handled = true;
+        FlushArrowPanelSelection();
         OpenActions.Start(() => _grid.Selection.Count > 1 ? OpenSelectionGalleryAsync() : OpenSelectedAsync(), "media.grid.key");
     }
 
@@ -2606,6 +2608,8 @@ public sealed partial class MediaPage : UserControl
         _selectionTableDialog?.Close();
         _panelFollowTimer?.Stop();
         _panelAnnounceTimer?.Stop();
+        _panelArrowDebounce?.Dispose();
+        _debouncedArrowPanelPick = null;
         StopPanelThumbnailWait();
         _panelAutoplay?.Stop();
         CancelPanelLoad();

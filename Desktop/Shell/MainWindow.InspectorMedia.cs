@@ -103,6 +103,7 @@ public partial class MainWindow
         // (later saves re-apply them through ConfigureMediaPanel).
         Config.FeedbackLimitOptions feedback = _config.GetFeedbackLimitOptions().Clamped();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        InspectorMediaGrid.ConfigureArrowDebounce(_config.ClampedGridArrowDebounceMilliseconds);
         DownloadsWatcherFindingGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         // A keyboard opening moves focus into the active tab and into the post list if Posts is selected.
         AddHandler(KeyDownEvent, OnInspectorKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);

@@ -37,7 +37,8 @@ internal sealed partial class BooruMediaSidebar
         Height = MediaStageBar.Height40, Margin = new Thickness(0, 0, WorkspaceMetrics.Space4, 0)
     };
     private readonly Grid _detailsColumn = new() { RowDefinitions = new("Auto,*,Auto") };
-    private readonly Grid _sections = new();
+    private readonly Grid _sections = new() { VerticalAlignment = VerticalAlignment.Top };
+    internal double GalleryContentHeight { get; private set; } = DockStageMetrics.HeaderHeight + MediaStageBar.Height40;
     private readonly Panel _scrollingTags = new();
     private readonly StackPanel _collapsedSections = new() { Name = "BooruMediaCollapsedSections" };
     private readonly StackPanel _infoSection = new() { Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, 0) };
@@ -750,8 +751,19 @@ internal sealed partial class BooruMediaSidebar
             }
             else MeasureInfo(split ? DetailOptions.InfoColumnWidth : detailsWidth, detailsHeight - MinimumTagsHeight());
             PlaceSectionDisclosures(split);
+            Size unconstrainedTags = new(
+                split ? Math.Max(0, detailsWidth - DetailOptions.InfoColumnWidth - SectionGap) : detailsWidth,
+                double.PositiveInfinity);
+            _tagsSection.Measure(unconstrainedTags);
+            _infoSection.Measure(new Size(split ? DetailOptions.InfoColumnWidth : detailsWidth, double.PositiveInfinity));
             _collapsedSections.Measure(new Size(detailsWidth, double.PositiveInfinity));
-            _sections.MaxHeight = Math.Max(0, detailsHeight - _collapsedSections.DesiredSize.Height);
+            double openTagsHeight = _contentScroll.IsVisible ? _tagsSection.DesiredSize.Height : 0;
+            double openInfoHeight = ReferenceEquals(_infoSection.Parent, _sections) ? _infoSection.DesiredSize.Height : 0;
+            double naturalOpen = split ? Math.Max(openTagsHeight, openInfoHeight) : openTagsHeight + openInfoHeight;
+            double maxOpen = Math.Max(0, detailsHeight - _collapsedSections.DesiredSize.Height);
+            _sections.MaxHeight = Math.Min(maxOpen, naturalOpen);
+            GalleryContentHeight = DockStageMetrics.HeaderHeight + (stacked ? MediaStageBar.Height40 : 0)
+                + _collapsedSections.DesiredSize.Height + _sections.MaxHeight;
         }
         else
         {
@@ -788,6 +800,7 @@ internal sealed partial class BooruMediaSidebar
             double detailsHeight = Math.Min(manualRoom, collapsedHeight + openHeight);
             _previewFrame.Height = _showPreview ? Math.Max(0, remaining - detailsHeight) : 0;
             _sections.MaxHeight = openHeight;
+            GalleryContentHeight = DockStageMetrics.HeaderHeight + MediaStageBar.Height40 + detailsHeight;
         }
         return base.MeasureOverride(availableSize);
     }
@@ -802,6 +815,7 @@ internal sealed partial class BooruMediaSidebar
         SetColumn(_infoSection, split ? 1 : 0);
         SetRow(_infoSection, split ? 0 : 1);
         _contentScroll.IsVisible = !collapseTags && _tagsSection.IsVisible;
+        _infoSection.Margin = new Thickness(0, !split && !collapseInfo && _contentScroll.IsVisible ? WorkspaceMetrics.Space8 : 0, 0, 0);
         _collapsedSections.IsVisible = _collapsedSections.Children.Count > 0;
     }
 
@@ -826,8 +840,10 @@ internal sealed partial class BooruMediaSidebar
         double infoWidth = split ? DetailOptions.InfoColumnWidth : width;
         double tagsWidth = split ? Math.Max(0, width - infoWidth - SectionGap) : width;
         if (Facts.Content is MediaFactGrid facts)
-            facts.PrepareSectionMeasure(Math.Max(0, infoWidth - Facts.Margin.Left - Facts.Margin.Right),
-                pairShortFacts: infoWidth >= DetailOptions.FactPairWidth);
+        {
+            double innerInfoWidth = Math.Max(0, infoWidth - Facts.Margin.Left - Facts.Margin.Right);
+            facts.PrepareSectionMeasure(innerInfoWidth, pairShortFacts: innerInfoWidth >= DetailOptions.FactPairWidth);
+        }
         if (Facts.Content is Control info)
             info.Measure(new Size(infoWidth, double.PositiveInfinity));
         double archiveHeight = 0;
@@ -840,14 +856,14 @@ internal sealed partial class BooruMediaSidebar
             tags.Measure(new Size(tagsWidth, double.PositiveInfinity));
         _tagHeadingLayout.Measure(new Size(tagsWidth, double.PositiveInfinity));
         double tagsHead = _tagsSection.IsVisible ? _tagHeadingLayout.DesiredSize.Height : 0;
-        double infoHead = Info.Height + _infoSection.Margin.Top;
+        double infoHead = Info.Height + (_tagsSection.IsVisible ? WorkspaceMetrics.Space8 : 0);
         double tagsBody = (Tags.Content as Control)?.DesiredSize.Height + _tagsSection.Spacing ?? 0;
         double infoBody = ((Facts.Content as Control)?.DesiredSize.Height + Facts.Margin.Top + Facts.Margin.Bottom ?? 0) + archiveHeight;
         bool showTags;
         bool showInfo;
         if (split)
         {
-            showTags = choices.Tags ?? (tagsBody <= Math.Max(0, room - tagsHead));
+            showTags = choices.Tags ?? (!_showPreview || tagsBody <= Math.Max(0, room - tagsHead));
             showInfo = choices.Info ?? (infoBody <= Math.Max(0, room - infoHead));
         }
         else
@@ -855,7 +871,7 @@ internal sealed partial class BooruMediaSidebar
             double budget = Math.Max(0, room - tagsHead - infoHead);
             if (choices.Tags == true) budget = Math.Max(0, budget - tagsBody);
             if (choices.Info == true) budget = Math.Max(0, budget - infoBody);
-            showTags = choices.Tags ?? (tagsBody <= budget);
+            showTags = choices.Tags ?? (!_showPreview || tagsBody <= budget);
             if (choices.Tags == null && showTags) budget = Math.Max(0, budget - tagsBody);
             showInfo = choices.Info ?? (infoBody <= budget);
         }

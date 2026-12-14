@@ -8448,6 +8448,8 @@
     "budgets.tileHoverDelayMillisecondsHint": "タイルにポインターを置いてからプレビューが表示されるまでの時間です。長くするとグリッド上を移動するだけではプレビューが出ず、短くするとすぐに表示されます。既定: {0} ミリ秒。範囲: {1}〜{2} ミリ秒。",
     "budgets.tileHoverMaximumEdgePixels": "タイルプレビューの最大辺（ピクセル）",
     "budgets.tileHoverMaximumEdgePixelsHint": "プレビューの最大の辺の長さです。それより大きい画像は収まるように縮小されます。プレビューはタイルの2倍を超えません。既定: {0} ピクセル。範囲: {1}〜{2} ピクセル。",
+    "budgets.gridArrowDebounceMilliseconds": "矢印キー移動後のステージ表示遅延（ミリ秒）",
+    "budgets.gridArrowDebounceMillisecondsHint": "矢印キーでグリッド内のフォーカスを移動してから、ステージがそのメディアを読み込むまでの待ち時間です（0 = 即時読み込み）。矢印キーを押し続けると途中のタイルを飛ばし、最後にフォーカスしたメディアだけを読み込みます。Enter キーは常に即時読み込みします。既定: {0} ミリ秒。範囲: {1}〜{2} ミリ秒。",
     "budgets.filenameSearchPageSize": "ファイル名検索:1ページの行数",
     "budgets.filenameSearchPageSizeHint": "アーカイブのファイル名検索がページ分割前に一度に表示する元ファイル名の一致行数。大きなページはスクロール中により多くのメモリーを使います。既定:{0}。範囲:{1}–{2}。",
     "budgets.mediaHashSearchPageSize": "メディアハッシュ検索:1ページの行数",

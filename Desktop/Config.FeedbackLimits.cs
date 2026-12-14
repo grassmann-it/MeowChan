@@ -36,6 +36,14 @@ public partial class Config
     internal const int TileHoverMaximumEdgePixelsDefault = 480;
     internal const int TileHoverMaximumEdgePixelsMinimum = 160;
     internal const int TileHoverMaximumEdgePixelsMaximum = 1200;
+    /// <summary>Milliseconds focus must rest on a grid tile after an arrow-key move before the stage loads that medium.</summary>
+    public int GridArrowDebounceMilliseconds { get; set; } = GridArrowDebounceMillisecondsDefault;
+    internal const int GridArrowDebounceMillisecondsDefault = 150;
+    internal const int GridArrowDebounceMillisecondsMinimum = 0;
+    internal const int GridArrowDebounceMillisecondsMaximum = 1000;
+
+    internal int ClampedGridArrowDebounceMilliseconds =>
+        Math.Clamp(GridArrowDebounceMilliseconds, GridArrowDebounceMillisecondsMinimum, GridArrowDebounceMillisecondsMaximum);
 
     /// <summary>The six feedback limits read together by the shell's toast and hover-preview callers.</summary>
     internal readonly record struct FeedbackLimitOptions(int ToastActionSeconds, int ToastWarningSeconds,

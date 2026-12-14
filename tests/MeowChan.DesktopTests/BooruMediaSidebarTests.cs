@@ -1562,14 +1562,21 @@ public sealed class BooruMediaSidebarTests
         Assert.False(sidebar.Facts.IsEffectivelyVisible);
         Assert.True(sidebar.SourceTagsAvailable);
         Assert.Equal(mode != BooruResultView.Gallery, sidebar.OpenGallery.IsEffectivelyVisible);
+        Size columnSize = view.DetailsPaneFocusScope.Bounds.Size;
         Size panelSize = sidebar.Bounds.Size;
         Rect preview = sidebar.PreviewFrameForTests.Bounds;
+        BooruGalleryHitsDock? galleryPosts = mode == BooruResultView.Gallery
+            ? ById<BooruGalleryHitsDock>(view, "BooruGalleryHitsDock") : null;
+        double initialPostsHeight = galleryPosts?.Bounds.Height ?? 0;
 
         ExpandInfo(sidebar, window);
         Assert.Contains("101.png", AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaFile")));
         Assert.Contains(SizeText.Format(1_234_567), AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaSize")));
         Assert.True(Fact<Control>(sidebar, "BooruMediaShown").IsEffectivelyVisible);
-        Assert.Equal(panelSize, sidebar.Bounds.Size);
+        Assert.Equal(columnSize, view.DetailsPaneFocusScope.Bounds.Size);
+        Assert.Equal(panelSize.Width, sidebar.Bounds.Width);
+        if (mode != BooruResultView.Gallery) Assert.Equal(panelSize, sidebar.Bounds.Size);
+        else Assert.True(galleryPosts!.Bounds.Height <= initialPostsHeight);
         Assert.Equal(preview.Width, sidebar.PreviewFrameForTests.Bounds.Width);
         Assert.True(sidebar.PreviewFrameForTests.Bounds.Height <= preview.Height);
 
@@ -1581,11 +1588,15 @@ public sealed class BooruMediaSidebarTests
         Assert.Equal("0", Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
         Assert.Contains("102.png", AutomationProperties.GetName(Fact<Control>(sidebar, "BooruMediaFile")));
         double openHeight = sidebar.PreviewFrameForTests.Bounds.Height;
+        double openPostsHeight = galleryPosts?.Bounds.Height ?? 0;
         ContextGestures.Click(sidebar.Info);
         ToggleSourceTags(sidebar);
         Settle(window);
         Assert.False(sidebar.Facts.IsEffectivelyVisible);
-        Assert.Equal(panelSize, sidebar.Bounds.Size);
+        Assert.Equal(columnSize, view.DetailsPaneFocusScope.Bounds.Size);
+        Assert.Equal(panelSize.Width, sidebar.Bounds.Width);
+        if (mode != BooruResultView.Gallery) Assert.Equal(panelSize, sidebar.Bounds.Size);
+        else Assert.True(galleryPosts!.Bounds.Height > openPostsHeight);
         Assert.Equal(preview.Width, sidebar.PreviewFrameForTests.Bounds.Width);
         Assert.True(sidebar.PreviewFrameForTests.Bounds.Height >= openHeight);
         AssertNoLocalEditing(sidebar);

@@ -603,6 +603,9 @@ public partial class SettingsEditor
         AddCatalogLimitRow(nameof(Config.TileHoverMaximumEdgePixels), "budgets.tileHoverMaximumEdgePixels",
             Config.TileHoverMaximumEdgePixelsDefault, Config.TileHoverMaximumEdgePixelsMinimum, Config.TileHoverMaximumEdgePixelsMaximum,
             config => config.TileHoverMaximumEdgePixels, (config, value) => config.TileHoverMaximumEdgePixels = value, "settings.unitPixels");
+        AddCatalogLimitRow(nameof(Config.GridArrowDebounceMilliseconds), "budgets.gridArrowDebounceMilliseconds",
+            Config.GridArrowDebounceMillisecondsDefault, Config.GridArrowDebounceMillisecondsMinimum, Config.GridArrowDebounceMillisecondsMaximum,
+            config => config.GridArrowDebounceMilliseconds, (config, value) => config.GridArrowDebounceMilliseconds = value, "settings.unitMilliseconds");
         AddCatalogLimitRow(nameof(Config.MascotFileLimitKiB), "budgets.mascotFileLimitKiB",
             Config.MascotFileLimitKiBDefault, Config.MascotFileLimitKiBMinimum, Config.MascotFileLimitKiBMaximum,
             config => config.MascotFileLimitKiB, (config, value) => config.MascotFileLimitKiB = value, "settings.unitKiB",

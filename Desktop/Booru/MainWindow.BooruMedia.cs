@@ -35,6 +35,7 @@ public partial class MainWindow
         view.PlaybackConfig = () => _session.Config;
         view.PlaybackGate = _playbackGate;
         view.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        view.ConfigureGridArrowDebounce(_session.Config.ClampedGridArrowDebounceMilliseconds);
         view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);
         view.IsPostSavedInMedia = IsSavedBooruPost;
         view.CanFindSimilar = CanFindSimilarBooruPost;

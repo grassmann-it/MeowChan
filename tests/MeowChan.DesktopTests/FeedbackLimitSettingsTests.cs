@@ -109,6 +109,7 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
     [InlineData(nameof(Config.ToastMaximumSeconds), 8, 1, 60)]
     [InlineData(nameof(Config.TileHoverDelayMilliseconds), 400, 50, 3000)]
     [InlineData(nameof(Config.TileHoverMaximumEdgePixels), 480, 160, 1200)]
+    [InlineData(nameof(Config.GridArrowDebounceMilliseconds), 150, 0, 1000)]
     public void EveryFeedbackLimitHasItsDefaultMinimumAndMaximum(string property, int expectedDefault, int minimum, int maximum)
     {
         Config config = new();
@@ -126,6 +127,8 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
         Assert.Equal(new Config.FeedbackLimitOptions(1, 60, 1, 60, 50, 160), clamped);
         Assert.Equal(new Config.FeedbackLimitOptions(60, 60, 30, 60, 3000, 1200),
             Options(100, 100, 100, 100, 5000, 5000).Clamped());
+        Assert.Equal(0, new Config { GridArrowDebounceMilliseconds = -25 }.ClampedGridArrowDebounceMilliseconds);
+        Assert.Equal(1000, new Config { GridArrowDebounceMilliseconds = 2500 }.ClampedGridArrowDebounceMilliseconds);
     }
 
     [Theory]
@@ -141,6 +144,8 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
     [InlineData(nameof(Config.TileHoverDelayMilliseconds), 3001)]
     [InlineData(nameof(Config.TileHoverMaximumEdgePixels), 159)]
     [InlineData(nameof(Config.TileHoverMaximumEdgePixels), 1201)]
+    [InlineData(nameof(Config.GridArrowDebounceMilliseconds), -1)]
+    [InlineData(nameof(Config.GridArrowDebounceMilliseconds), 1001)]
     public void ValidateRefusesEveryIndividualBoundViolation(string property, int value)
     {
         Config config = new();
@@ -162,7 +167,8 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
         Config source = new()
         {
             ToastActionSeconds = 20, ToastWarningSeconds = 12, ToastMinimumSeconds = 5,
-            ToastMaximumSeconds = 40, TileHoverDelayMilliseconds = 250, TileHoverMaximumEdgePixels = 800
+            ToastMaximumSeconds = 40, TileHoverDelayMilliseconds = 250, TileHoverMaximumEdgePixels = 800,
+            GridArrowDebounceMilliseconds = 320
         };
         source.Validate();
 
@@ -173,24 +179,29 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
         Assert.Equal(40, clone.ToastMaximumSeconds);
         Assert.Equal(250, clone.TileHoverDelayMilliseconds);
         Assert.Equal(800, clone.TileHoverMaximumEdgePixels);
+        Assert.Equal(320, clone.GridArrowDebounceMilliseconds);
 
         Config copy = new();
         copy.CopyFrom(clone);
         Assert.Equal(800, copy.TileHoverMaximumEdgePixels);
         Assert.Equal(250, copy.TileHoverDelayMilliseconds);
+        Assert.Equal(320, copy.GridArrowDebounceMilliseconds);
 
         Config settings = new();
         settings.CopySettingsFieldsFrom(clone);
         Assert.Equal(20, settings.ToastActionSeconds);
         Assert.Equal(5, settings.ToastMinimumSeconds);
+        Assert.Equal(320, settings.GridArrowDebounceMilliseconds);
 
         // The portable export carries the values and they read back as a config.
         string exported = SettingsTransfer.Export(clone, "1.2.0").ToJsonString();
         Assert.Contains("\"ToastActionSeconds\":20", exported);
         Assert.Contains("\"TileHoverMaximumEdgePixels\":800", exported);
+        Assert.Contains("\"GridArrowDebounceMilliseconds\":320", exported);
         Config imported = JsonSerializer.Deserialize(exported, ConfigJsonContext.Default.Config)!;
         Assert.Equal(12, imported.ToastWarningSeconds);
         Assert.Equal(40, imported.ToastMaximumSeconds);
+        Assert.Equal(320, imported.GridArrowDebounceMilliseconds);
     }
 
     [Fact]
@@ -203,6 +214,7 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
         Assert.Equal(8, missing.ToastMaximumSeconds);
         Assert.Equal(400, missing.TileHoverDelayMilliseconds);
         Assert.Equal(480, missing.TileHoverMaximumEdgePixels);
+        Assert.Equal(150, missing.GridArrowDebounceMilliseconds);
     }
 
     // ---- Settings editor registration ---------------------------------------------------------------------
@@ -222,6 +234,7 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
             (nameof(Config.ToastMaximumSeconds), "settings.unitSeconds"),
             (nameof(Config.TileHoverDelayMilliseconds), "settings.unitMilliseconds"),
             (nameof(Config.TileHoverMaximumEdgePixels), "settings.unitPixels"),
+            (nameof(Config.GridArrowDebounceMilliseconds), "settings.unitMilliseconds"),
         ];
         foreach ((string property, string unit) in rows)
         {
@@ -248,6 +261,7 @@ public sealed class FeedbackLimitSettingsTests : IDisposable
         "budgets.toastMaximumSeconds", "budgets.toastMaximumSecondsHint",
         "budgets.tileHoverDelayMilliseconds", "budgets.tileHoverDelayMillisecondsHint",
         "budgets.tileHoverMaximumEdgePixels", "budgets.tileHoverMaximumEdgePixelsHint",
+        "budgets.gridArrowDebounceMilliseconds", "budgets.gridArrowDebounceMillisecondsHint",
     ];
 
     [Fact]

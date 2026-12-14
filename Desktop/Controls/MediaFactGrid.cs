@@ -173,12 +173,12 @@ internal sealed class MediaFactGrid : Grid
         bool paired = !stacked && PairShortFacts && _shortFacts.Count > 1
             && (!CheckShortFactWidths || ShortFactsFitPair());
         int columns = paired ? 4 : 2;
-        if (ColumnDefinitions.Count != columns)
-            ColumnDefinitions = new ColumnDefinitions(paired ? "Auto,*,Auto,*" : "Auto,*");
+        if (ColumnDefinitions.Count != columns || (paired && !ColumnDefinitions[1].Width.IsAuto) || (!paired && !ColumnDefinitions[1].Width.IsStar))
+            ColumnDefinitions = new ColumnDefinitions(paired ? "Auto,Auto,Auto,*" : "Auto,*");
         if (paired)
         {
-            double labelWidth = Math.Min(WorkspaceMetrics.MediaFactLabelWidth, _measuredWidth * 0.2);
-            ColumnDefinitions[0].MaxWidth = ColumnDefinitions[2].MaxWidth = labelWidth;
+            double labelWidth = Math.Min(WorkspaceMetrics.MediaFactLabelWidth, _measuredWidth * 0.25);
+            ColumnDefinitions[0].MaxWidth = ColumnDefinitions[2].MaxWidth = labelWidth + WorkspaceMetrics.Space4;
             ArrangePairs();
             return;
         }
@@ -201,18 +201,28 @@ internal sealed class MediaFactGrid : Grid
 
     private bool ShortFactsFitPair()
     {
-        double pairWidth = (_measuredWidth - 3 * ColumnSpacing) / 2;
-        double labelLimit = Math.Min(WorkspaceMetrics.MediaFactLabelWidth, _measuredWidth * 0.2);
-        double widestLabel = 0, widestValue = 0;
+        double labelLimit = Math.Min(WorkspaceMetrics.MediaFactLabelWidth, _measuredWidth * 0.25);
+        int shortRows = (_shortFacts.Count + 1) / 2;
+        double leftLabel = 0, leftValue = 0, rightLabel = 0, rightValue = 0;
+        int shortIndex = 0;
         foreach (int fact in _shortFacts)
         {
             Control label = Children[2 * fact], value = Children[2 * fact + 1];
             label.Measure(Size.Infinity);
             value.Measure(Size.Infinity);
-            widestLabel = Math.Max(widestLabel, label.DesiredSize.Width);
-            widestValue = Math.Max(widestValue, value.DesiredSize.Width);
+            if (shortIndex++ < shortRows)
+            {
+                leftLabel = Math.Max(leftLabel, label.DesiredSize.Width);
+                leftValue = Math.Max(leftValue, value.DesiredSize.Width);
+            }
+            else
+            {
+                rightLabel = Math.Max(rightLabel, label.DesiredSize.Width);
+                rightValue = Math.Max(rightValue, value.DesiredSize.Width);
+            }
         }
-        return widestLabel <= labelLimit && widestLabel + widestValue <= pairWidth;
+        double totalWidth = leftLabel + leftValue + rightLabel + rightValue + 3 * ColumnSpacing + WorkspaceMetrics.Space4;
+        return leftLabel <= labelLimit && rightLabel <= labelLimit && totalWidth <= _measuredWidth;
     }
 
     private void ArrangePairs()
@@ -235,7 +245,8 @@ internal sealed class MediaFactGrid : Grid
             SetColumn(value, column + 1);
             SetColumnSpan(label, 1);
             SetColumnSpan(value, compact ? 1 : 3);
-            label.Margin = value.Margin = default;
+            label.Margin = column == 2 ? new Thickness(WorkspaceMetrics.Space4, 0, 0, 0) : default;
+            value.Margin = default;
         }
     }
 

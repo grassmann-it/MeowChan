@@ -219,6 +219,7 @@ internal static class SettingsSearchAliases
         ["ToastMaximumSeconds"] = "toast notification maximum reading time seconds benachrichtigung hinweis höchstlesezeit sekunden",
         ["TileHoverDelayMilliseconds"] = "hover mouse pointer tile preview delay milliseconds maus zeiger kachel vorschau verzögerung millisekunden",
         ["TileHoverMaximumEdgePixels"] = "hover tile preview maximum edge pixels size scale kachel vorschau kantenlänge pixel größe",
+        ["GridArrowDebounceMilliseconds"] = "keyboard arrow key grid stage debounce preview delay milliseconds tastatur pfeiltasten raster bühne verzögerung millisekunden",
     };
 
     public static IReadOnlyList<string> For(string? key, string categoryId)

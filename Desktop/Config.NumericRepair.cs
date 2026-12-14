@@ -390,6 +390,7 @@ public partial class Config
         [nameof(ThumbnailCacheTiles)] = new(ThumbnailCacheTilesMinimum, ThumbnailCacheTilesMaximum),
         [nameof(TileHoverDelayMilliseconds)] = new(TileHoverDelayMillisecondsMinimum, TileHoverDelayMillisecondsMaximum),
         [nameof(TileHoverMaximumEdgePixels)] = new(TileHoverMaximumEdgePixelsMinimum, TileHoverMaximumEdgePixelsMaximum),
+        [nameof(GridArrowDebounceMilliseconds)] = new(GridArrowDebounceMillisecondsMinimum, GridArrowDebounceMillisecondsMaximum),
         [nameof(ToastActionSeconds)] = new(ToastActionSecondsMinimum, ToastActionSecondsMaximum),
         [nameof(ToastMaximumSeconds)] = new(ToastMaximumSecondsMinimum, ToastMaximumSecondsMaximum),
         [nameof(ToastMaximumWidth)] = new(ToastMaximumWidthMinimum, ToastMaximumWidthMaximum),
