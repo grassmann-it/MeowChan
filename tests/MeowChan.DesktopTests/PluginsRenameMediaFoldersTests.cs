@@ -84,11 +84,14 @@ public sealed class PluginsRenameMediaFoldersTests : IDisposable
         XElement Named(string name) => markup.Descendants().Single(element => (string?)element.Attribute(x + "Name") == name);
         XElement page = Named("SettingsWorkerBudgetsPage");
         XElement group = Named("MediaFolders"), host = Named("MediaFoldersHost"), limits = Named("SettingsLimitsGroup");
-        Assert.Same(page, group.Parent);
-        Assert.Same(page, host.Parent);
+        XElement topic = Assert.IsType<XElement>(group.Parent);
+        Assert.Equal("settings.topic.mediaFolders", (string?)topic.Attribute("Tag"));
+        Assert.Same(topic, host.Parent);
+        Assert.Same(page, topic.Parent);
         Assert.Same(page, limits.Parent);
         XElement[] order = page.Elements().ToArray();
-        Assert.True(Array.IndexOf(order, group) < Array.IndexOf(order, host) && Array.IndexOf(order, host) < Array.IndexOf(order, limits));
+        Assert.True(Array.IndexOf(order, topic) < Array.IndexOf(order, limits));
+        Assert.Equal(new[] { group, host }, topic.Elements());
         // The heading is the search entry; the limit rows keep their own group (and the folder rows their Input names).
         Assert.Contains(group.Descendants(), element => (string?)element.Attribute(x + "Name") == "MediaFoldersHeading");
         Assert.Contains(limits.Descendants(), element => (string?)element.Attribute(x + "Name") == "FolderSourceMaxFilesInput");
