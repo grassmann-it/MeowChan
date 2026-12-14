@@ -63,9 +63,9 @@ public sealed class MediaPanelClickAndPositionTests
             Assert.Equal(3, page.Tiles.Count);
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
             TextBlock position = SidePanelDesignTests.ById<TextBlock>(panel, "MediaStagePosition");
-            // r87: the counter is the position part of the shared stage bar ("n / count", always complete, never "No. n").
+            // The shared stage bar keeps the full count as text even when the visible position has to ellipsize.
             Assert.Same(position, page.PostDock!.StageBar.Position);
-            Assert.Equal(Avalonia.Media.TextTrimming.None, position.TextTrimming);
+            Assert.Equal(Avalonia.Media.TextTrimming.CharacterEllipsis, position.TextTrimming);
 
             for (int index = 0; index < 3; index++)
             {

@@ -105,7 +105,8 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.True(page.IsPanelShown);
                 panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
-                Assert.Equal(host.Bounds.Height - WorkspacePageGrid.TopInset - WorkspacePageGrid.Gap, panel.Bounds.Height);
+                double bottomInset = MeowChan.Desktop.Theming.DesignTokenRuntime.Current(page.ActualThemeVariant).Layout.PageInset.Bottom;
+                Assert.Equal(host.Bounds.Height - WorkspacePageGrid.TopInset - bottomInset, panel.Bounds.Height);
                 Assert.Equal(pageHeader.Bounds.Top, panel.Bounds.Top);
                 Assert.Equal(host.Bounds.Height, page.PanelHandle.Bounds.Height);
                 Assert.Equal(2, Grid.GetRowSpan(panel));
@@ -118,7 +119,7 @@ public sealed class MediaPagePanelLayoutTests
                 Assert.Equal(default, panel.BorderThickness);
                 Assert.Equal(default, panel.Padding);
                 Assert.Equal(WorkspacePageGrid.TopInset, panel.Margin.Top);
-                Assert.Equal(WorkspacePageGrid.Gap, panel.Margin.Bottom);
+                Assert.Equal(bottomInset, panel.Margin.Bottom);
                 var header = Assert.IsType<MediaCompactHeader>(panel.HeaderRow);
                 Assert.Equal(DockStageMetrics.HeaderHeight, header.Bounds.Height);
                 Assert.Equal(WorkspacePageGrid.RowHeight, header.RowDefinitions[0].ActualHeight);

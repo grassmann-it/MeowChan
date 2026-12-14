@@ -4,7 +4,9 @@ using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -823,11 +825,15 @@ public sealed class MediaPageLayoutTests : IDisposable
 
             GridSplitter grip = page.TagListHandle;
             Assert.True(grip.IsEffectivelyVisible && grip.IsEffectivelyEnabled);
-            grip.RaiseEvent(new VectorEventArgs { RoutedEvent = Thumb.DragStartedEvent, Vector = default });
-            grip.RaiseEvent(new VectorEventArgs { RoutedEvent = Thumb.DragDeltaEvent, Vector = new Vector(24, 0) });
+            ContextGestures.CommitRender(window);
+            Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
+            Point end = new(start.X + 24, start.Y);
+            window.MouseDown(start, MouseButton.Left);
+            window.MouseMove(end, RawInputModifiers.LeftMouseButton);
             ContextGestures.Settle(window);
             Assert.Empty(writes);
-            grip.RaiseEvent(new VectorEventArgs { RoutedEvent = Thumb.DragCompletedEvent, Vector = new Vector(24, 0) });
+            window.MouseUp(end, MouseButton.Left);
+            ContextGestures.Settle(window);
             await Assert.Single(writes);
             Assert.True(page.PageLayout.TagListWidth > custom.TagListWidth);
             MediaPageLayout resized = page.PageLayout;

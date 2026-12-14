@@ -437,7 +437,10 @@ public sealed class MediaLiveDownloadStabilityTests
                         }
                         else
                         {
-                            Assert.True(Geometry().Picture.Height <= Math.Ceiling(stage.Bounds.Width / 2));
+                            Assert.True(sidebar.Load.ShownSource is { Width: 2, Height: 1 });
+                            double pictureHeight = Math.Max(Math.Ceiling(stage.Bounds.Width / 2), MediaTagDockPreferences.MinimumStageDefault)
+                                + (stage.PictureChromeHeight?.Invoke() ?? 0);
+                            Assert.InRange(Geometry().Picture.Height, pictureHeight - 1, pictureHeight + 1);
                             Assert.Contains(stage.Sections.Sections, section => section.Expanded);
                         }
                     }
