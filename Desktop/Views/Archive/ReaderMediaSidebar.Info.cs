@@ -928,7 +928,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void PositionBars()
     {
-        if (_stageSurfaceOnly) return;
+        if (_stageSurfaceOnly && !UsesCompactStage) return;
         if (_mediaPostDock != null) Grid.SetRow(_bottomColumns, 0);
         bool overlay = UseOverlayBars;
         // A live tag flyout follows its anchor. Leave its bar attached until the editor closes.
@@ -941,7 +941,7 @@ internal sealed partial class ReaderMediaSidebar
         Panel foot = _horizontalContentApplied ? _bottomColumns : (Panel?)sideEditor ?? (dockFoot ? _layout : _overlayLayer);
         if (_keepInlineEditor && _sectionLayout != null) _sectionLayout.SideEditor = sideEditor == null ? null : _details;
         bool moveHead = _headBar.Parent != head;
-        bool moveDetails = !_usesSectionPostDock && _details.Parent != foot;
+        bool moveDetails = !_stageSurfaceOnly && !_usesSectionPostDock && _details.Parent != foot;
         Control? focused = null;
         NavigationMethod focusMethod = NavigationMethod.Unspecified;
         Vector? metadataOffset = null;

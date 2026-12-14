@@ -93,7 +93,9 @@ public partial class MainWindow
             DockStageMetrics.SizeAction(InspectorReadPosts, DockStageMetrics.CompactControl);
         }
 
-        _inspectorHeaderInMedia.IsVisible = InspectorSelection.IsVisible && SingleSelectedThread() != null;
+        // The title menu carries the same command when the header needs the space for its origin links.
+        _inspectorHeaderInMedia.IsVisible = width >= InspectorInfoNarrowWidth
+            && InspectorSelection.IsVisible && SingleSelectedThread() != null;
         _inspectorHeaderInMedia.IsEnabled = _restoreCompleted && !WorkspaceCommandBusy;
         bool wide = width >= _config.DownloadsInfoLayout.HeaderLabelsWidth;
         MediaCompactHeader.PresentStageCommand(_inspectorHeaderInMedia, "media.stage.inMedia", "thread.show-in-media", "downloads", wide);

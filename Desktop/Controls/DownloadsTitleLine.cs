@@ -36,8 +36,9 @@ internal sealed class DownloadsTitleLine : Panel
             status.Fit(compact: metadataWidth < status.DesiredSize.Width, countOnly: metadataWidth < status.DesiredSize.Width, separated: false);
             metadata.Measure(natural);
         }
-        // Keep the origin and status reachable when the preferred title width would consume their slot.
-        double narrowTitleWidth = Math.Min(preferredTitleWidth, WorkspaceMetrics.InputHeight);
+        // Links need enough room to remain reachable. Plain origin text can trim to preserve the title.
+        double narrowTitleWidth = ((DockPanel)metadata).Children.OfType<InlineLinkRow>().Any(links => links.IsVisible)
+            ? Math.Min(preferredTitleWidth, WorkspaceMetrics.InputHeight) : preferredTitleWidth;
         _reservedTitleWidth = Math.Clamp(titleRoom - metadata.DesiredSize.Width, narrowTitleWidth, preferredTitleWidth);
         metadataWidth = titleRoom - _reservedTitleWidth;
         metadata.Measure(new Size(Math.Min(metadataWidth, metadata.DesiredSize.Width), availableSize.Height));

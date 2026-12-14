@@ -370,7 +370,7 @@ public sealed partial class MediaPage
         return panel;
     }
 
-    private ReaderInlineVideoSlot EnsurePanelVideo(ReaderMediaSidebar panel)
+    internal ReaderInlineVideoSlot EnsurePanelVideo(ReaderMediaSidebar panel)
     {
         if (_panelVideo is { } existing) return existing;
         // The play button covers a video poster while idle. Playback keys stay with the working grid.

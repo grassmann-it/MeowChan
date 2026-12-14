@@ -648,7 +648,8 @@ internal sealed partial class ReaderMediaSidebar
             };
             Border grip = _grip = new()
             {
-                Name = "ReaderMediaSidebarStageGrip", Background = Brushes.Transparent, Focusable = true, IsTabStop = true,
+                Name = "ReaderMediaSidebarStageGrip", Background = Brushes.Transparent, Focusable = true,
+                IsEnabled = !_locked, IsTabStop = !_locked,
                 Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.SizeWestEast), Child = handle
             };
             string label = Texts.T("media.panel.resize");
@@ -707,7 +708,7 @@ internal sealed partial class ReaderMediaSidebar
         {
             if (_locked == locked) return;
             _locked = locked;
-            if (_grip != null) _grip.IsEnabled = !locked;
+            if (_grip != null) _grip.IsEnabled = _grip.IsTabStop = !locked;
             if (locked)
             {
                 _dragWidth = null;
