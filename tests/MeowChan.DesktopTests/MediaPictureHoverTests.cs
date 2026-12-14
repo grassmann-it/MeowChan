@@ -171,9 +171,11 @@ public sealed class MediaPictureHoverTests
             AssertPictureSurvivesHover(window, gallery.GetVisualDescendants().OfType<Image>().Single(image => image.Name == "GalleryImage"), SKColors.Cyan);
 
             post.Configure(null, () => (320, 4), null);
+            post.SetDecodePaused(true);
+            window.Content = post;
+            ContextGestures.Settle(window);
             post.Items = entries;
             post.SetDecodePaused(false);
-            window.Content = post;
             Image? inlinePicture = null;
             await BooruTestSupport.WaitAsync(() =>
             {

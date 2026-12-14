@@ -260,7 +260,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
             viewer.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent, Source = viewer });
             Dispatcher.UIThread.RunJobs();
             ContextMenu menu = Assert.IsType<ContextMenu>(viewer.MediaMenu);
-            MenuItem similarItem = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, CommandId));
+            MenuItem similarItem = Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, CommandId));
             Assert.Equal(CommandId, AutomationProperties.GetAutomationId(similarItem));
             Assert.True(similarItem.IsEnabled);
             menu.Close();
@@ -527,7 +527,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
             tile.RaiseEvent(new ContextRequestedEventArgs { RoutedEvent = Control.ContextRequestedEvent, Source = tile });
             Settle(window);
             ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
-            MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), candidate => Equals(candidate.Tag, CommandId));
+            MenuItem item = Assert.Single(MediaMenuBuilder.MenuItems(menu), candidate => Equals(candidate.Tag, CommandId));
             Assert.True(item.IsEnabled);
             menu.Close();
 
@@ -591,13 +591,13 @@ public sealed class MediaSimilarCommandTests : IDisposable
 
             // Context menu on saved hit enables media.similar.find; unsaved hit disables with NotSaved.
             ContextMenu savedMenu = BooruResultActionsTests.OpenContext(window, savedHit);
-            MenuItem savedItem = Assert.Single(savedMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, CommandId));
+            MenuItem savedItem = Assert.Single(MediaMenuBuilder.MenuItems(savedMenu), item => Equals(item.Tag, CommandId));
             Assert.True(savedItem.IsEnabled);
             savedMenu.Close();
             Settle(window);
 
             ContextMenu unsavedMenu = BooruResultActionsTests.OpenContext(window, unsavedHit);
-            MenuItem unsavedItem = Assert.Single(unsavedMenu.Items.OfType<MenuItem>(), item => Equals(item.Tag, CommandId));
+            MenuItem unsavedItem = Assert.Single(MediaMenuBuilder.MenuItems(unsavedMenu), item => Equals(item.Tag, CommandId));
             Assert.False(unsavedItem.IsEnabled);
             unsavedMenu.Close();
             Settle(window);
@@ -611,7 +611,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
             ContextGestures.Click(stageMenuAnchor);
             ContextMenu stageMenu = Assert.IsType<ContextMenu>(stageMenuAnchor.ContextMenu);
             Assert.True(stageMenu.IsOpen);
-            MenuItem stageAction = BooruResultActionsTests.Item(stageMenu, CommandId);
+            MenuItem stageAction = OpenSimilarMenuItem(stageMenu, window);
             Assert.True(stageAction.IsEffectivelyEnabled);
             ContextGestures.ClickMenuItem(stageAction, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(stageAction)));
             Settle(window);
@@ -623,7 +623,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
             Settle(window);
             Border listHit = ById<Border>(view, "BooruResult:101");
             ContextMenu listMenu = BooruResultActionsTests.OpenContext(window, listHit);
-            MenuItem listItem = BooruResultActionsTests.Item(listMenu, CommandId);
+            MenuItem listItem = OpenSimilarMenuItem(listMenu, window);
             Assert.True(listItem.IsEffectivelyEnabled);
             Assert.Equal(CommandCatalog.Label(CommandId), listItem.Header);
             BooruResultActionsTests.Click(listItem);
@@ -682,6 +682,20 @@ public sealed class MediaSimilarCommandTests : IDisposable
             window.Close();
         }
     });
+
+    private static MenuItem OpenSimilarMenuItem(ContextMenu menu, Window window)
+    {
+        MenuItem action = Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, CommandId));
+        if (!menu.Items.Contains(action))
+        {
+            MenuItem search = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "media.menu.group.search"));
+            Assert.Contains(action, MediaMenuBuilder.MenuItems(search));
+            search.IsSubMenuOpen = true;
+            ContextGestures.CommitRender(window);
+        }
+        Assert.True(action.IsEffectivelyVisible);
+        return action;
+    }
 
     private static TagQueueItem QueueItem(int n, SavedMediaKind kind) => new(ArchiveThreadId, "/media/42", "asset-" + n,
         (n % 16).ToString("x", CultureInfo.InvariantCulture) + new string('a', 63), 100 + n, "media-" + n, "original",
