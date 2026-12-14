@@ -37,7 +37,6 @@ internal sealed partial class ReaderMediaSidebar
             automatic.Click += (_, _) =>
             {
                 SaveTagDockChoice(null);
-                _sectionLayout?.ResetTagDockFit();
             };
             reset.Items.Add(automatic);
         };
@@ -92,7 +91,7 @@ internal sealed partial class ReaderMediaSidebar
         if (!AutoTagDockAvailable()) return false;
         if (_sectionLayout?.CanOpenTagDock != true && !(_tagDock!.Expanded && _bottomTagSlot.IsKeyboardFocusWithin))
         {
-            _sectionLayout?.InvalidateMeasure();
+            _sectionLayout?.ResetTagDockFit();
             TopLevel.GetTopLevel(this)?.UpdateLayout();
             if (_sectionLayout?.CanOpenTagDock != true && !(_tagDock!.Expanded && _bottomTagSlot.IsKeyboardFocusWithin))
                 return false;
@@ -173,6 +172,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_sectionPreferences.TagDockExpanded == choice) return;
         _sectionPreferences = _sectionPreferences with { TagDockExpanded = choice };
+        _sectionLayout?.ResetTagDockFit();
         _saveSections?.Invoke(_sectionPreferences);
     }
 
