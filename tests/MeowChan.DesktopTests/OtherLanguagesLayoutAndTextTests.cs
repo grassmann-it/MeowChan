@@ -352,7 +352,7 @@ public sealed class OtherLanguagesLayoutAndTextTests : IDisposable
         foreach (ReaderGroupsDialog.MemberRow row in rows)
         {
             Border pill = ReaderGroupsDialog.MemberStatus(row);
-            Assert.True(double.IsPositiveInfinity(pill.MaxWidth), "ReaderGroups status badge must not cap MaxWidth.");
+            Assert.Equal(180, pill.MaxWidth);
             pills.Add(pill);
 
             Grid memberRow = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
@@ -379,6 +379,7 @@ public sealed class OtherLanguagesLayoutAndTextTests : IDisposable
                 {
                     TextBlock label = Assert.IsType<TextBlock>(pills[i].Child);
                     Assert.Equal(rows[i].Status, label.Text);
+                    Assert.Equal(rows[i].Status, ToolTip.GetTip(pills[i]));
                     Assert.DoesNotContain(label.TextLayout.TextLines, line => line.HasCollapsed);
                     Assert.True(label.TextLayout.WidthIncludingTrailingWhitespace <= label.Bounds.Width + 1,
                         $"ReaderGroups status badge ({language}) '{label.Text}' needed {label.TextLayout.WidthIncludingTrailingWhitespace:0.#} DIP in {label.Bounds.Width:0.#} DIP.");

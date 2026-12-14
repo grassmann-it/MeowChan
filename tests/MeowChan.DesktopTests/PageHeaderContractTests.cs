@@ -341,7 +341,11 @@ public sealed class PageHeaderContractTests
             // Search, filter and order lead. The page menu stands before View and the joined panel switches.
             Control Tool(string name) => Assert.Single(toolbar.GetVisualDescendants().OfType<Control>(), child => child.Name == name);
             Control search = Tool("MediaNameFilter"), switches = Tool("MediaSidebarToggles");
+            bool orderInMenu = width == 640;
+            Assert.Equal(!orderInMenu, Tool("MediaSort").IsEffectivelyVisible);
+            Assert.Equal(!orderInMenu, Tool("MediaSortDirection").IsEffectivelyVisible);
             Control[] tools = new[] { "MediaNameFilter", "MediaFilters", "MediaSort", "MediaSortDirection", "MediaMore", "MediaLayout", "MediaSidebarToggles" }
+                .Where(name => !orderInMenu || name is not ("MediaSort" or "MediaSortDirection"))
                 .Select(Tool).Where(tool => tool.Name != "MediaLayout" || tool.IsEffectivelyVisible).ToArray();
             Rect[] slots = tools.Select(tool => BoundsWithin(tool, toolbar)).ToArray();
             Rect first = slots[0];
@@ -368,6 +372,14 @@ public sealed class PageHeaderContractTests
             MenuFlyout menu = Assert.IsAssignableFrom<MenuFlyout>(more.Flyout);
             menu.ShowAt(more);
             Dispatcher.UIThread.RunJobs();
+            MenuItem? sortMenu = menu.Items.OfType<MenuItem>().SingleOrDefault(item => item.Name == "MediaSortSubmenu");
+            if (orderInMenu)
+            {
+                Assert.NotNull(sortMenu);
+                Assert.Contains(sortMenu.Items.OfType<MenuItem>(), item => item.GroupName == "MediaSort" && item.IsChecked);
+                Assert.Equal(2, sortMenu.Items.OfType<MenuItem>().Count(item => item.GroupName == "MediaSortDirection"));
+            }
+            else Assert.Null(sortMenu);
             MenuItem entry = Assert.Single(menu.Items.OfType<MenuItem>(), item => item.Name == "MediaManagedImages");
             Assert.Equal("Verwaltete Bilder…", entry.Header);
             Assert.True(menu.Items.OfType<MenuItem>().Count() > 1);
@@ -414,11 +426,16 @@ public sealed class PageHeaderContractTests
             TaggingHeader header = page.Header;
             BoundsWithin(header, page);
             Assert.Equal(panel, page.IsPanelShown);
-            Grid body = Assert.IsType<Grid>(header.Parent);
+            StackPanel queueControls = Assert.IsType<StackPanel>(header.Parent);
+            Assert.Equal("TaggingQueueControls", queueControls.Name);
+            Assert.Same(header, queueControls.Children[0]);
+            StackPanel sections = Assert.IsType<StackPanel>(queueControls.Parent);
+            Assert.Equal("TaggingSections", sections.Name);
+            Grid body = Assert.IsType<Grid>(sections.Parent);
             Control listColumn = Assert.Single(body.Children, child => child.Name == "TaggingListColumn");
             Assert.Contains(listColumn, page.List.GetVisualAncestors());
-            Assert.Equal(Grid.GetColumn(listColumn), Grid.GetColumn(header));
-            Assert.True(BoundsWithin(header, body).Bottom <= BoundsWithin(listColumn, body).Top + 0.5);
+            Assert.Equal(Grid.GetColumn(listColumn), Grid.GetColumn(sections));
+            Assert.True(BoundsWithin(sections, body).Bottom <= BoundsWithin(listColumn, body).Top + 0.5);
             Assert.False(header.HasPendingProjection);
             TaggingHeaderPlan plan = Assert.IsType<TaggingHeaderPlan>(header.Plan);
             TaggingHeaderPair walk = Assert.IsType<TaggingHeaderPair>(header.Children[0]);
