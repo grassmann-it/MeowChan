@@ -477,6 +477,8 @@ public partial class MainWindow
             return;
         }
         RefreshDownloadSearchPresentation();
+        if (!IsDownloadsWatcherTab && WorkspaceInspector.IsVisible != ShouldOpenDownloadsInspector)
+            QueueWorkspaceLayout();
         RefreshMediaRetryControls();
         RefreshStorageConfirmation();
         DesktopSessionProjection priorityFrame = _appliedSessionProjection ?? _session.Projection;
@@ -803,8 +805,7 @@ public partial class MainWindow
             double feedbackListMinimum = retainedErrorLayout ? Math.Max(40, DownloadsListHeader.Bounds.Height) + headerHeight + ThreadsDataGrid.RowHeight + 2 : 0;
             _workspaceNarrowLayout = narrow;
             bool watchTab = IsDownloadsWatcherTab;
-            bool anyRows = DownloadsTabs.SelectedIndex == 1 ? BoardsList.Count > 0 : UrlList.Count > 0;
-            bool open = watchTab ? _downloadsWatcherDetailsOpen : _workspaceInspectorVisible && (anyRows || !DownloadResultsCurrent);
+            bool open = watchTab ? _downloadsWatcherDetailsOpen : ShouldOpenDownloadsInspector;
             ThreadPreviewPlacement placement = _config.ThreadPreviewPlacement;
             ThreadPreviewSlot slot = ThreadPreviewRules.Resolve(placement, Bounds.Width, open, _downloadsAutoOnSide);
             bool top = slot == ThreadPreviewSlot.Top;
@@ -890,6 +891,9 @@ public partial class MainWindow
         }
         finally { _updatingWorkspaceLayout = false; }
     }
+
+    private bool ShouldOpenDownloadsInspector => _workspaceInspectorVisible
+        && ((DownloadsTabs.SelectedIndex == 1 ? BoardsList.Count : UrlList.Count) > 0 || !DownloadResultsCurrent);
 
     private void ArrangeDownloadsIntake(bool bottom, bool overlay, bool watchTab, double inset, double gap)
     {
