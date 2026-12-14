@@ -81,8 +81,10 @@ public sealed class HiddenPageVisualMemoryTests
             int pictureReleases = 0;
             int stripReleases = 0;
             sidebar.ShowPicture(picture, _ => pictureReleases++, playable: false, 400, 400, mediumKey: "archive-hidden-1");
-            Assert.True(sidebar.ShowStrip(2, 0, 4, index => "file-" + index, samePost: false));
+            // The Archive stage uses its position controls and returns unsolicited strip bitmaps immediately.
+            Assert.False(sidebar.ShowStrip(2, 0, 4, index => "file-" + index, samePost: false));
             sidebar.SetStripPicture(0, stripPicture, _ => stripReleases++);
+            Assert.Equal(1, stripReleases);
 
             ResourceId id = new("4chan", "g", "202");
             const string url = "https://archive.test/g/thread/202";
