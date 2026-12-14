@@ -321,7 +321,9 @@ public sealed class BooruMediaSidebarTests
                 double aspect = (double)imageWidth / imageHeight;
                 double available = sidebar.Bounds.Height - DockStageMetrics.HeaderHeight - MediaStageBar.Height40;
                 double details = sidebar.ContentScroll.Bounds.Height + sidebar.Info.Bounds.Height;
-                double expectedHeight = Math.Min(width / aspect, available - details);
+                double natural = Math.Clamp(Math.Ceiling(width / aspect), MediaTagDockPreferences.MinimumStageDefault,
+                    MediaTagDockPreferences.MaximumStageDefault);
+                double expectedHeight = Math.Min(natural, available - details);
                 Rect preview = In(sidebar.PreviewFrameForTests, sidebar);
                 Assert.InRange(preview.Height, expectedHeight - 1, expectedHeight + 1);
                 Assert.Equal(width, preview.Width, precision: 0);
@@ -1306,7 +1308,7 @@ public sealed class BooruMediaSidebarTests
 
         Resize(window, 1000);
         Assert.True(sidebar.IsVisible);
-        double room = layout.Bounds.Width - 480 - 8;
+        double room = layout.Bounds.Width - 480 - PanelResizeGrip.DockGap;
         Assert.True(room < 600, $"room {room}");
         Assert.InRange(sidebar.Bounds.Width, room - 0.5, room + 0.5);
         Assert.True(ById<Control>(view, "BooruResultScroll").Bounds.Width >= 480 - 0.5);
@@ -1545,7 +1547,7 @@ public sealed class BooruMediaSidebarTests
         Rect collapsed = sidebar.PreviewFrameForTests.Bounds;
         Assert.Equal(expanded.Width, collapsed.Width, 0);
         Assert.True(collapsed.Height > expanded.Height);
-        Assert.Equal(collapsed.Width, collapsed.Height, 0);
+        Assert.Equal(Math.Min(collapsed.Width, MediaTagDockPreferences.MaximumStageDefault), collapsed.Height, 0);
     });
 
     [Theory]
