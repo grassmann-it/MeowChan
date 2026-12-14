@@ -274,14 +274,25 @@ public sealed class MediaLiveDownloadStabilityTests
                 Assert.True(initialStates[MediaInfoSectionKind.File]);
 
                 Point readOriginBefore = postDock.Read.TranslatePoint(default, page)!.Value;
+                Dictionary<MediaInfoSectionKind, Rect> initialBounds = stage.Sections.Sections
+                    .Where(section => section.IsEffectivelyVisible && section.Bounds.Height > 0)
+                    .ToDictionary(section => section.Kind, section => BoundsInPage(section));
                 int sectionFlips = 0;
                 int readDisabledFrames = 0;
+                int sectionMoves = 0;
                 double maxReadShiftY = 0;
+                Rect BoundsInPage(Control control) =>
+                    new(control.TranslatePoint(default, page)!.Value, control.Bounds.Size);
                 void ObserveSidebarLayout(object? sender, EventArgs e)
                 {
                     foreach (MediaInfoSection section in stage.Sections.Sections)
+                    {
                         if (initialStates.TryGetValue(section.Kind, out bool expected) && section.Expanded != expected)
                             sectionFlips++;
+                        if (initialBounds.TryGetValue(section.Kind, out Rect bounds)
+                            && (!section.IsEffectivelyVisible || BoundsInPage(section) != bounds))
+                            sectionMoves++;
+                    }
                     if (!postDock.IsExpanded || !postDock.Read.IsEffectivelyVisible || !postDock.Read.IsEffectivelyEnabled)
                         readDisabledFrames++;
                     else if (postDock.Read.TranslatePoint(default, page) is { } origin)
@@ -291,26 +302,24 @@ public sealed class MediaLiveDownloadStabilityTests
                 page.LayoutUpdated += ObserveSidebarLayout;
                 try
                 {
-                    // Two consecutive live file arrivals in the SAME thread (incrementing ThreadRevision on the selected medium's thread).
-                    threadFiles.Add(("cat-third.bmp", 33));
-                    await CaptureThreadAsync(profile, downloads, activeThread, threadFiles, postHtml: "Opening cat general post text");
-                    index.MarkDirty([activeThread]);
-                    await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
-                    page.ArchiveIndexChanged(index.Current, visible: true);
-                    await page.BuildTask.WaitAsync(Deadline);
-                    await page.PresentTask.WaitAsync(Deadline);
-                    ContextGestures.Settle(window);
-
-                    threadFiles.Add(("cat-fourth.bmp", 44));
-                    await CaptureThreadAsync(profile, downloads, activeThread, threadFiles, postHtml: "Opening cat general post text");
-                    index.MarkDirty([activeThread]);
-                    await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
-                    page.ArchiveIndexChanged(index.Current, visible: true);
-                    await page.BuildTask.WaitAsync(Deadline);
-                    await page.PresentTask.WaitAsync(Deadline);
-                    ContextGestures.Settle(window);
+                    MediaLibraryTileKey selected = MediaLibraryTileKey.Of(page.PanelRow!.Tile);
+                    for (int arrival = 1; arrival <= 5; arrival++)
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(2));
+                        threadFiles.Add(($"cat-arrival-{arrival}.bmp", (byte)(30 + arrival)));
+                        await CaptureThreadAsync(profile, downloads, activeThread, threadFiles, postHtml: "Opening cat general post text");
+                        index.MarkDirty([activeThread]);
+                        await index.ReconcileAsync(checkExternal: false).WaitAsync(Deadline);
+                        page.ArchiveIndexChanged(index.Current, visible: true);
+                        await page.BuildTask.WaitAsync(Deadline);
+                        await page.PresentTask.WaitAsync(Deadline);
+                        ContextGestures.Settle(window);
+                        ObserveSidebarLayout(null, EventArgs.Empty);
+                        Assert.Equal(selected, MediaLibraryTileKey.Of(page.PanelRow!.Tile));
+                    }
 
                     Assert.Equal(0, sectionFlips);
+                    Assert.Equal(0, sectionMoves);
                     Assert.Equal(0, readDisabledFrames);
                     Assert.InRange(maxReadShiftY, 0, 1.0);
                 }

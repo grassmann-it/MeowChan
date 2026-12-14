@@ -137,7 +137,10 @@ internal sealed class MediaFactGrid : Grid
         if (double.IsFinite(availableSize.Width) && _measuredWidth != availableSize.Width)
         {
             _measuredWidth = availableSize.Width;
-            _layoutUpdate.Request();
+            // A replacement in a settled side stage must measure its real rows
+            // on the first pass, before the queued layout callback can run.
+            if (DockTable) ApplyLayout();
+            else _layoutUpdate.Request();
         }
         return base.MeasureOverride(availableSize);
     }
