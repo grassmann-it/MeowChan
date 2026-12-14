@@ -1,8 +1,10 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -32,11 +34,13 @@ public sealed class ArchiveBottomDockTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void InlineTagsReceiveKeysBeforeArchiveAndLargeReaderCommands(bool largeReader) => BooruComponentDispatcher.Run(async () =>
+    public void TagPopoverReceivesKeysBeforeArchiveAndLargeReaderCommands(bool largeReader) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
         using TempDirectory profile = new();
         using ProfileLease lease = ProfileLease.Acquire(profile.Path);
+        using WriteableBitmap picture = new(new PixelSize(320, 180), new Vector(96, 96));
         PrivateTagStore store = new(profile.Path, lease);
         ShortcutBindingsSection saved = ShortcutService.CurrentSection;
         ShortcutService.Publish(new());
@@ -67,18 +71,23 @@ public sealed class ArchiveBottomDockTests
                 SavedMediaKind.Image, MediaLibraryPresence.Present, false, false);
             var subject = Assert.IsType<MediaTagSubject.Bound>(MediaTagSubjects.Of(entry));
             store.DefineAndSetMediaSubjects("portrait", [subject], null, default);
-            MediaSelectionTagServices services = new(
-                () => new PrivateTagLoadSnapshot(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
-                (name, subjects, revision, token) => Task.FromResult(store.DefineAndSetMediaSubjects(name, subjects, revision, token)),
-                (tag, subjects, assigned, revision, token) => Task.FromResult(store.SetMediaSubjects(tag, subjects, assigned, revision, token)));
+            sidebar.OpenTagsAsync = (anchor, _) =>
+            {
+                var target = new MediaTagSession(subject, () => new(PrivateTagLoadState.Ready, store.ReadSnapshot(), null),
+                    (_, _, _) => throw new InvalidOperationException("Unexpected tag write."),
+                    (_, _, _, _) => throw new InvalidOperationException("Unexpected tag write."));
+                return QuickTagPopover.Open(anchor, new QuickTagSession(QuickTagTarget.For(target)), "one.png").Result;
+            };
             sidebar.SetPostWithoutMedia(false);
             sidebar.Describe("No. 100", "one.png", "", true, mediumKey: "one");
             sidebar.SetImageVerification(true);
-            sidebar.SetBottomTagTarget(subject, services);
-            await BooruTestSupport.WaitAsync(() => sidebar.GetVisualDescendants().OfType<QuickTagSurface>()
-                .Any(editor => editor.AssignedButtons.Count == 1), "the assigned chip in the inline tag editor");
-            var editor = Assert.Single(sidebar.GetVisualDescendants().OfType<QuickTagSurface>());
-            Assert.True(sidebar.UsesHorizontalContentLayout);
+            sidebar.ShowPicture(picture, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "one", picture.PixelSize);
+            ContextGestures.Settle(window);
+            Task edit = sidebar.EditTagsFromShortcutAsync();
+            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current?.Surface?.AssignedButtons.Count == 1,
+                "the assigned chip in the Reader tag editor");
+            QuickTagPopover popover = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
+            QuickTagSurface editor = Assert.IsType<QuickTagSurface>(popover.Surface);
 
             var received = new List<(Key Key, bool Handled)>();
             var editorHost = Assert.IsAssignableFrom<Control>(editor.GetVisualParent());
@@ -86,7 +95,7 @@ public sealed class ArchiveBottomDockTests
                 RoutingStrategies.Tunnel, handledEventsToo: true);
             Button chip = Assert.Single(editor.AssignedButtons).Chip;
             Assert.True(chip.Focus());
-            Assert.True(CommandRouter.IsRoutingContextActive(sidebar, chip));
+            Assert.False(CommandRouter.IsRoutingContextActive(sidebar, chip));
             Assert.False(CommandRouter.IsNativeInput(chip, Key.R));
             Key[] keys = [Key.I, Key.R, Key.D1, Key.D2, Key.D3, Key.D4, Key.D5, Key.D0, Key.F, Key.G, Key.M, Key.U, Key.H];
             foreach (Key key in keys) Press(chip, key, key == Key.I ? KeyModifiers.Shift : KeyModifiers.None);
@@ -94,12 +103,17 @@ public sealed class ArchiveBottomDockTests
 
             editor.FocusField();
             Assert.True(editor.Input.IsKeyboardFocusWithin);
-            window.KeyTextInput("ir123450fgmuh");
+            Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(editor.Input)).KeyTextInput("ir123450fgmuh");
             Assert.Equal("ir123450fgmuh", editor.Input.Text);
+            Assert.True(popover.IsOpen);
+            Assert.Equal("portrait", Assert.Single(store.ReadSnapshot().TagsOf(subject)).Name.Display);
+            popover.Close();
+            await edit;
             Assert.True(Press(sidebar, Key.I, KeyModifiers.Shift).Handled);
         }
         finally
         {
+            QuickTagPopover.Current?.Close();
             window.Close();
             page.EndLifetime();
             ShortcutService.Publish(saved);
