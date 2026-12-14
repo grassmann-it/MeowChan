@@ -376,7 +376,13 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         Assert.False(Find<Button>(fixture.View, "BooruMore").IsVisible);
         ContextMenu firstMenu = OpenContext(fixture.Window, first);
         Assert.Equal(Texts.T("booru.ui.post.title", "101"), AutomationProperties.GetName(firstMenu));
-        Click(Item(firstMenu, BooruWorkbenchView.MenuCopyLink));
+        MenuItem copy = Assert.Single(MediaMenuBuilder.MenuItems(firstMenu), item => Equals(item.Tag, BooruWorkbenchView.MenuCopyLink));
+        if (firstMenu.Items.OfType<MenuItem>().SingleOrDefault(item => item.Items.Contains(copy)) is { } copyGroup)
+        {
+            copyGroup.IsSubMenuOpen = true;
+            fixture.Settle();
+        }
+        Click(copy);
         Assert.Equal(new[] { Url("102"), Url("101") }, fixture.Harness.Links.Copied);
         Assert.Empty(fixture.Queue.Loads);
         Assert.Single(fixture.Harness.Search.Searches);
@@ -483,7 +489,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             Border hit = fixture.Hit(id);
             ContextGestures.MenuKey(hit);
             ContextMenu menu = Assert.IsType<ContextMenu>(hit.ContextMenu);
-            var actions = MenuProbe.Entries(menu).Select(entry => entry.Id).ToHashSet();
+            var actions = MediaMenuBuilder.MenuItems(menu).Select(item => item.Tag as string).ToHashSet();
             Assert.Contains(BooruWorkbenchView.MenuOpenPost, actions);
             Assert.Contains(BooruWorkbenchView.MenuCopyLink, actions);
             foreach (string action in localActions)
