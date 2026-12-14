@@ -63,7 +63,7 @@ public sealed class MediaPagePanelLayoutTests
     }
 
     [Theory]
-    [InlineData(900, 600, true)]
+    [InlineData(920, 600, true)]
     [InlineData(1100, 780, false)]
     [InlineData(1440, 1000, true)]
     public void SidebarAndDividerFillHostIndependentlyOfGridHeader(int width, int height, bool right)

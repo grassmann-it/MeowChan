@@ -29,8 +29,8 @@ public sealed class MediaPanelTests
 
     [Theory]
     [InlineData(999, false, 0)]
-    [InlineData(1000, true, 340)]
-    [InlineData(1001, true, 341)]
+    [InlineData(1000, true, 330)]
+    [InlineData(1001, true, 331)]
     public void ThePanelHidesBelowTheSettingAndLeavesRoomForTheToolbarWhenItReturns(double bodyWidth, bool shown, double panelWidth)
     {
         MediaPanelColumns columns = MediaPanelColumns.Of(MediaPageLayout.Standard, bodyWidth, MinimumPage);
@@ -65,9 +65,9 @@ public sealed class MediaPanelTests
     public void TheMinimumPageWidthIsBroughtIntoItsRange()
     {
         // A setting below the range still has to leave space for the toolbar beside the panel.
-        Assert.Equal(900, MediaPanelColumns.MinimumBodyWidth(MediaPageLayout.Standard, 100));
-        Assert.False(MediaPanelColumns.Of(MediaPageLayout.Standard, 899, 100).PanelShown);
-        Assert.True(MediaPanelColumns.Of(MediaPageLayout.Standard, 900, 100).PanelShown);
+        Assert.Equal(910, MediaPanelColumns.MinimumBodyWidth(MediaPageLayout.Standard, 100));
+        Assert.False(MediaPanelColumns.Of(MediaPageLayout.Standard, 909, 100).PanelShown);
+        Assert.True(MediaPanelColumns.Of(MediaPageLayout.Standard, 910, 100).PanelShown);
         Assert.True(MediaPanelColumns.Of(MediaPageLayout.Standard, 2999, 100_000).CollapsedByWidth);
         Assert.True(MediaPanelColumns.Of(MediaPageLayout.Standard, 3000, 100_000).PanelShown);
     }
@@ -99,20 +99,20 @@ public sealed class MediaPanelTests
     }
 
     // Narrowing with both sidebars wanted: the viewer folds first (it needs 616 + its own minimum beside the tag list), then the tag list yields
-    // below 840 DIP (616 toolbar + 180 list + 44 chrome), and both come back in the reverse order on widening.
+    // below 850 DIP (616 toolbar + 180 list + 54 chrome), and both come back in the reverse order on widening.
     [Theory]
     [InlineData(1400, true, true)]
-    [InlineData(1098, true, true)]   // 616 + 44 + 18 + 180 + 240: both sidebars at their minimum
-    [InlineData(1097, false, true)]  // the viewer folds first
-    [InlineData(841, false, true)]
-    [InlineData(840, false, true)]   // the tag list and a 616 DIP toolbar fit exactly
-    [InlineData(839, false, false)]  // the tag list yields too
+    [InlineData(1108, true, true)]   // 616 + 54 + 18 + 180 + 240: both sidebars at their minimum
+    [InlineData(1107, false, true)]  // the viewer folds first
+    [InlineData(851, false, true)]
+    [InlineData(850, false, true)]   // the tag list and a 616 DIP toolbar fit exactly
+    [InlineData(849, false, false)]  // the tag list yields too
     [InlineData(760, false, false)]  // the window minimum of Simple/Advanced
     [InlineData(640, false, false)]  // the window minimum of Barebones
     public void TheViewerCollapsesBeforeTheTagListAndBothReturnOnWidening(double bodyWidth, bool viewer, bool tagList)
     {
         MediaPageLayout layout = WithTagList();
-        Assert.Equal(840, CombinedContentMinimum + MediaPageLayoutPlan.BodyChrome + MeowChan.Config.MediaTagListWidthMinimum);
+        Assert.Equal(850, CombinedContentMinimum + MediaPageLayoutPlan.BodyChrome + MeowChan.Config.MediaTagListWidthMinimum);
         MediaPanelColumns columns = MediaPanelColumns.Of(layout, bodyWidth, 600);
         Assert.Equal(viewer, columns.PanelShown);
         Assert.Equal(!viewer, columns.CollapsedByWidth);
@@ -134,7 +134,7 @@ public sealed class MediaPanelTests
         foreach (int saved in new[] { 180, 256, 480 })
         {
             MediaPageLayout layout = WithTagList(saved) with { Panel = panel };
-            for (double width = 840; width <= 1600; width += 3)
+            for (double width = 850; width <= 1600; width += 3)
             {
                 MediaPanelColumns columns = MediaPanelColumns.Of(layout, width, minimumPageWidth);
                 Assert.True(MediaPanelColumns.TagListShown(layout, width, columns));
@@ -147,7 +147,7 @@ public sealed class MediaPanelTests
                     $"{layout.Format()} @{width}: drag limit {dragLimit}");
             }
         }
-        Assert.Equal(186, MediaPanelColumns.Of(WithTagList() with { Panel = panel }, 846, minimumPageWidth).TagListWidth);
+        Assert.Equal(186, MediaPanelColumns.Of(WithTagList() with { Panel = panel }, 856, minimumPageWidth).TagListWidth);
     }
 
     [Fact]
