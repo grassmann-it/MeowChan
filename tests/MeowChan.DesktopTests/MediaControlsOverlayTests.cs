@@ -189,7 +189,7 @@ public sealed class MediaControlsOverlayTests
         Config deliberateOff = JsonSerializer.Deserialize<Config>(
             $$"""{"PreferenceDefaultsRevision":{{Config.CurrentPreferenceDefaultsRevision}},"MediaSidebarAutoHide":false}""")!;
         Assert.False(deliberateOff.MediaSidebarAutoHide);
-        Config importedOff = SettingsTransfer.TryImport(SettingsTransfer.SerializeSnapshot(deliberateOff)).Config!;
+        Config importedOff = SettingsTransfer.TryImport(SettingsTransfer.Export(deliberateOff).ToJsonString()).Config!;
         Assert.False(importedOff.MediaSidebarAutoHide);
 
         foreach (var (stored, expected) in new[] { (-1, 0), (0, 0), (10000, 10000), (10001, 10000) })
