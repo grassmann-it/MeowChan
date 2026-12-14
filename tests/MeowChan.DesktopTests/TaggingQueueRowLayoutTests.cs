@@ -17,6 +17,25 @@ namespace MeowChan.DesktopTests;
 public sealed class TaggingQueueRowLayoutTests
 {
     [Fact]
+    public void CompactRowsKeepKnownTagCountsAndTheFilenameExtension() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TaggingQueueRowView row = new(tagCount: _ => 1073, showPreview: false, compactTable: true);
+        TagQueueItem item = TaggingLayoutRhythmTests.Item() with { Name = new string('w', 64) + ".webm" };
+        row.Show(new TaggingQueueRow(item, 0, false, "Fixture"));
+        row.Measure(new Size(450, 64));
+        row.Arrange(new Rect(0, 0, 450, 64));
+        Assert.False(row.Children.Single(child => Grid.GetColumn(child) == 5).IsVisible);
+        TextBlock count = Assert.IsType<TrimTipTextBlock>(row.Children.Single(child => Grid.GetColumn(child) == 6));
+        Assert.Equal(Texts.Number(1073), count.Text);
+        Avalonia.Media.TextFormatting.TextLine line = Assert.Single(row.FileName.TextLayout.TextLines);
+        Assert.True(line.HasCollapsed);
+        string text = string.Concat(line.TextRuns.Select(run => run.Text.ToString()));
+        Assert.EndsWith(".webm", text);
+        Assert.Equal(item.Name, ToolTip.GetTip(row.FileName));
+    });
+
+    [Fact]
     public void PreviewAndFocusFitInsideRealRowsAfterTogglingAndScrolling() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();

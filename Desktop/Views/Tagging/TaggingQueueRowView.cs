@@ -97,12 +97,13 @@ internal sealed class TaggingQueueRowView : Grid
     internal const double PreviewSize = 48, CompactPreviewSize = 24;
 
     private readonly Func<TagQueueItem, int?>? _tagCount;
+    private readonly bool _showGroup;
     private readonly Func<TagQueueItem, (bool Favorite, int? Rating, string? Description)>? _decisionOf;
     private readonly TextBlock _number = Cell(TextAlignment.Right);
     private readonly TaggingQueueNextMarker _next = new();
     private readonly TaggingThumbnail _preview;
     private readonly TextBlock _kind = Cell(TextAlignment.Left, muted: true);
-    private readonly TextBlock _name = Cell(TextAlignment.Left);
+    private readonly TextBlock _name = new TrimTipTextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = MediaFileNameTrimming.Instance };
     private readonly ContentControl _favoriteMark = new() { IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     private readonly ContentControl _ratingMark = new() { IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _ratingValue = Cell(TextAlignment.Left, muted: true);
@@ -126,8 +127,10 @@ internal sealed class TaggingQueueRowView : Grid
         AutomationProperties.SetAutomationId(_tags, "TaggingQueueRowTags");
         AutomationProperties.SetAutomationId(_state, "TaggingQueueRowState");
         _tagCount = tagCount;
+        _showGroup = showGroup;
         _decisionOf = decisionOf;
         _threadTitle = new(this, PresentSource);
+        showGroup &= !compactTable;
         ColumnDefinitions = BuildColumns(showPreview, compactTable, showKind, showGroup);
         ColumnSpacing = ColumnGap;
         _preview = new TaggingThumbnail(showText: false) { Source = thumbnails, IsVisible = showPreview, HorizontalAlignment = HorizontalAlignment.Left,
@@ -193,7 +196,12 @@ internal sealed class TaggingQueueRowView : Grid
     {
         base.OnPropertyChanged(change);
         if (change.Property == CompactColumnsProperty)
-            ColumnDefinitions = BuildColumns(_preview.IsVisible, change.GetNewValue<bool>(), _kind.IsVisible, _group.IsVisible);
+        {
+            bool compact = change.GetNewValue<bool>();
+            _group.IsVisible = _showGroup && !compact;
+            _tags.Margin = TagsMargin(_group.IsVisible);
+            ColumnDefinitions = BuildColumns(_preview.IsVisible, compact, _kind.IsVisible, _group.IsVisible);
+        }
         else if (change.Property == CompactDensityProperty)
             ApplyDensity(change.GetNewValue<bool>());
     }

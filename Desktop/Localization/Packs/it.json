@@ -2252,7 +2252,7 @@
     "gallery.export": "Esporta",
     "archive.inlineUnsupported": "Allegato salvato · fai clic per i dettagli",
     "archive.search": "Cerca",
-    "archive.searchHint": "Cerca nei post e nei titoli locali…",
+    "archive.searchHint": "Cerca nell’archivio…",
     "archive.filters": "Filtri e ordinamento",
     "archive.sourceFilter": "ID fonte (tutte se vuoto)",
     "archive.boardFilter": "ID board (tutte se vuoto)",

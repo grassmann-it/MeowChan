@@ -460,7 +460,7 @@ public sealed class OtherLanguagesLayoutAndTextTests : IDisposable
                 SwitchLanguage(language);
                 ContextGestures.Settle(window);
                 if (language == "en")
-                    Assert.Equal("Search local posts and titles…", search.PlaceholderText);
+                    Assert.Equal("Search archive…", search.PlaceholderText);
 
                 IReadOnlyList<ControlTextFitFinding> findings = ControlTextFitCheck.Inspect(searchRow, includeSearchPlaceholders: true);
                 Assert.True(findings.Count == 0, FormatFindings($"ArchiveSearchRow ({language})", findings));

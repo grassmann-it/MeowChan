@@ -51,9 +51,9 @@ public sealed class ArchivePresentationTests
     [Fact]
     public void FileLineNamesTheFileAndItsCapturedSizeOnly()
     {
-        Assert.Equal("ridge.png (2 KiB)", new ArchiveAttachmentRow(new CapturedAttachment(0, "m1",
+        Assert.Equal("ridge.png (2\u00A0KiB)", new ArchiveAttachmentRow(new CapturedAttachment(0, "m1",
             OriginalFileName: "ridge.png", ExpectedSize: 2048)).FileLine);
-        Assert.Equal("ridge.png (512 B)", new ArchiveAttachmentRow(new CapturedAttachment(0, "m1",
+        Assert.Equal("ridge.png (512\u00A0B)", new ArchiveAttachmentRow(new CapturedAttachment(0, "m1",
             OriginalFileName: "ridge.png", ExpectedSize: 512)).FileLine);
         // No size and no pixel dimensions are captured: the bare name, never an invented "(?)".
         Assert.Equal("ridge.png", new ArchiveAttachmentRow(new CapturedAttachment(0, "m1", OriginalFileName: "ridge.png")).FileLine);

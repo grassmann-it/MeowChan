@@ -2524,7 +2524,7 @@
     "gallery.export": "エクスポート",
     "archive.inlineUnsupported": "保存済みの添付 · クリックで詳細",
     "archive.search": "検索",
-    "archive.searchHint": "投稿とタイトルを検索…",
+    "archive.searchHint": "アーカイブを検索…",
     "archive.filters": "フィルターと並べ替え",
     "archive.sourceFilter": "ソースID（空ならすべて）",
     "archive.boardFilter": "板ID（空ならすべて）",

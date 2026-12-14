@@ -391,12 +391,15 @@ public sealed class SideAutomaticSectionsTests
             taggingSections[0].Clear();
             taggingSections[1].Present(() => new Border { Height = 64 });
             taggingSections[2].Present(() => new Border { Height = 64 });
-            MediaTagDock taggingDock = new();
+            MediaTagDock taggingDock = new(headerAboveEditor: true);
             taggingStage.AttachTagDock(taggingDock, () => new() { InlineHeight = 148 }, () => null, () => true, _ => { });
             // free = 540 - 40 = 500, naturalStage = ceil(440 / (16/9)) = 248 -> autoDetailLimit = 252.
             // Post + Facts headers = 64, dock header ~36 -> 152 >= 148 so Tag-Dock opens first, leaving no room for Post/Facts bodies.
             ReaderMediaSidebarLayoutTests.Layout(taggingStage, new Size(440, 540));
             Assert.True(taggingDock.Expanded);
+            StackPanel heading = Assert.Single(taggingDock.Children.OfType<StackPanel>());
+            ScrollViewer editor = Assert.Single(taggingDock.Children.OfType<ScrollViewer>());
+            Assert.True(heading.Bounds.Bottom <= editor.Bounds.Top);
             Assert.False(taggingSections[1].Expanded);
             Assert.False(taggingSections[2].Expanded);
             Assert.True(taggingPicture.Bounds.Height >= 248);

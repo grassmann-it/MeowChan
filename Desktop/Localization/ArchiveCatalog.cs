@@ -192,7 +192,7 @@ internal static class ArchiveCatalog
         ("gallery.export", "Export", "Exportieren"),
         ("archive.inlineUnsupported", "Saved attachment · click for details", "Gespeicherter Anhang · für Details anklicken"),
         ("archive.search", "Search", "Suchen"),
-        ("archive.searchHint", "Search local posts and titles…", "Posts und Titel suchen…"),
+        ("archive.searchHint", "Search archive…", "Archiv durchsuchen…"),
         ("archive.filters", "Filters and sorting", "Filter und Sortierung"),
         ("archive.sourceFilter", "Source ID (all if empty)", "Quellen-ID (leer: alle)"),
         ("archive.boardFilter", "Board ID (all if empty)", "Board-ID (leer: alle)"),

@@ -43,16 +43,14 @@ internal sealed class MediaTagDock : Panel
     private readonly Border _rule = new() { Classes = { "thread-dock-rule" }, Height = 1, IsVisible = false, IsHitTestVisible = false };
     private readonly ScrollViewer _editor, _summaryViewport;
     private readonly Border _top = new() { Height = 1, IsHitTestVisible = false };
+    private readonly bool _headerAboveEditor;
     private int _previewRows;
     private readonly TextBlock _notice = new() { IsVisible = false, Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap };
     internal WrapPanel Decisions { get; } = new()
     {
         ItemSpacing = WorkspaceMetrics.Space4, LineSpacing = WorkspaceMetrics.Space4, IsVisible = false
     };
-    internal DisclosureButton Header { get; } = new(opensUp: true)
-    {
-        Name = "MediaTagDockToggle", Classes = { "disclosure" }, MinHeight = WorkspaceMetrics.InputHeight
-    };
+    internal DisclosureButton Header { get; }
     internal Panel EditorHost { get; } = new Grid();
     internal bool Expanded => _editor.IsVisible;
     internal bool SeparateAssignments { get; set; }
@@ -62,8 +60,13 @@ internal sealed class MediaTagDock : Panel
     private IReadOnlyList<string>? _tags;
     private string? _blocked;
 
-    internal MediaTagDock()
+    internal MediaTagDock(bool headerAboveEditor = false)
     {
+        _headerAboveEditor = headerAboveEditor;
+        Header = new DisclosureButton(opensUp: true)
+        {
+            Name = "MediaTagDockToggle", Classes = { "disclosure" }, MinHeight = WorkspaceMetrics.InputHeight
+        };
         Name = "MediaTagDock";
         ClipToBounds = true;
         IsVisible = false;
@@ -100,7 +103,7 @@ internal sealed class MediaTagDock : Panel
         ScrollViewer.SetIsScrollChainingEnabled(_editor, false);
         this[!BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E1");
         _top[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Line.Strong");
-        Children.AddRange([_editor, _rule, _head, _top]);
+        Children.AddRange(headerAboveEditor ? [_head, _rule, _editor, _top] : [_editor, _rule, _head, _top]);
     }
 
     private void Request(bool expanded)
@@ -189,11 +192,11 @@ internal sealed class MediaTagDock : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        double head = Math.Max(0, finalSize.Height - HeaderHeight);
-        double editor = Math.Max(0, head - _rule.DesiredSize.Height);
-        _editor.Arrange(new Rect(0, 0, finalSize.Width, editor));
-        _rule.Arrange(new Rect(0, editor, finalSize.Width, _rule.DesiredSize.Height));
-        _head.Arrange(new Rect(0, head, finalSize.Width, HeaderHeight));
+        double rule = _rule.DesiredSize.Height;
+        double editor = Math.Max(0, finalSize.Height - HeaderHeight - rule);
+        _head.Arrange(new Rect(0, _headerAboveEditor ? 0 : editor + rule, finalSize.Width, HeaderHeight));
+        _rule.Arrange(new Rect(0, _headerAboveEditor ? HeaderHeight : editor, finalSize.Width, rule));
+        _editor.Arrange(new Rect(0, _headerAboveEditor ? HeaderHeight + rule : 0, finalSize.Width, editor));
         _top.Arrange(new Rect(0, 0, finalSize.Width, 1));
         return finalSize;
     }

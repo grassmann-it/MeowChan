@@ -481,12 +481,7 @@ public partial class ArchivePage
         ArchiveSearchScope.Classes.Set("strip-scope-narrow", narrowTools);
         ArchiveFilters.Height = controlHeight;
 
-        // Under W < 1120 (W_tools = 208): show compact icon + active count when remaining width < 68 DIP.
-        double scopeWidth = ArchiveSearchScope.IsVisible
-            ? (ArchiveSearchScope.DesiredSize.Width > 0 ? ArchiveSearchScope.DesiredSize.Width : narrowTools ? 58 : 66)
-            : 0;
-        double filterRoom = toolsWidth - scopeWidth - 2 * controlHeight - 3 * _stripToolRow.ColumnSpacing;
-        ArchiveFilters.LabelVisible = !narrowTools || filterRoom >= 68;
+        ArchiveFilters.LabelVisible = false;
 
         ArchiveResultsSurface.Margin = new Thickness(0, topInset, 0, bottomInset);
         if (ArchiveResultsSurface.Child is Grid results)
@@ -573,6 +568,7 @@ public partial class ArchivePage
         if (_appliedSearch == null) return null;
         ArchiveSearchSpec spec = _appliedSearch.Spec;
         List<string> parts = new();
+        if (!string.IsNullOrWhiteSpace(spec.Text)) parts.Add(spec.Text);
         foreach (string source in spec.Sources) parts.Add(source);
         foreach (ArchiveBoardConstraint board in spec.Boards) parts.Add(BoardLabel(board));
         foreach (ThreadSourceState state in spec.SourceStates) parts.Add(StateLabel(state));
@@ -1035,7 +1031,7 @@ public partial class ArchivePage
             Classes = { "thread-strip-meta" },
             [!TextBlock.TextProperty] = new Binding(nameof(ArchiveThreadRow.Identity)),
             [!ToolTip.TipProperty] = new Binding(nameof(ArchiveThreadRow.Identity)),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextTrimming = TextTrimming.LeadingCharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap
         };
         TrimTipTextBlock status = new()

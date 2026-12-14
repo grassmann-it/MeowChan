@@ -2629,7 +2629,7 @@
     "gallery.export": "Экспортировать",
     "archive.inlineUnsupported": "Сохранённое вложение · нажмите для подробностей",
     "archive.search": "Поиск",
-    "archive.searchHint": "Посты и заголовки…",
+    "archive.searchHint": "Поиск в архиве…",
     "archive.filters": "Фильтры и сортировка",
     "archive.sourceFilter": "ID источника (все, если пусто)",
     "archive.boardFilter": "ID доски (все, если пусто)",

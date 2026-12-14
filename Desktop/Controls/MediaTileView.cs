@@ -93,7 +93,7 @@ internal sealed class MediaTileView : Grid
         }
     }
 
-    internal TextBlock Title { get; } = new() { MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
+    internal TextBlock Title { get; } = new TrimTipTextBlock { MaxLines = 1, TextTrimming = MediaFileNameTrimming.Instance };
     internal MediaBadgeView Badges { get; }
     internal Rect PictureBounds => _slotImage?.PictureBounds ?? _preview.PictureBounds;
     internal Control PictureSlot => _preview;

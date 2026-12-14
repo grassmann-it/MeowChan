@@ -298,11 +298,11 @@
                                         </Panel>
                                         <desktop:ArchiveThreadFavoriteButton Grid.Column="2" />
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="{StaticResource Workspace.Space.2}">
-                                            <TextBlock Text="{Binding TitleOrId}" ToolTip.Tip="{Binding TitleOrId}" TextTrimming="CharacterEllipsis" MaxLines="1"
-                                                       Height="{DynamicResource Workspace.LineHeight.Body}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding TitleOrId}" ToolTip.Tip="{Binding TitleOrId}" TextTrimming="CharacterEllipsis" MaxLines="2"
+                                                       TextWrapping="Wrap" FontWeight="SemiBold" />
                                             <TextBlock Text="{Binding PreviewText}" IsVisible="{Binding HasPreviewText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
                                                        Height="{DynamicResource Workspace.LineHeight.Small}" />
-                                            <TextBlock Text="{Binding Identity}" ToolTip.Tip="{Binding Identity}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
+                                            <TextBlock Text="{Binding Identity}" ToolTip.Tip="{Binding Identity}" TextTrimming="LeadingCharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"
                                                        Height="{DynamicResource Workspace.LineHeight.Small}" />
                                             <controls:TrimTipTextBlock Text="{Binding Status}" Classes="workspace-meta tnum" Height="{DynamicResource Workspace.LineHeight.Small}" />
                                             <TextBlock Text="{Binding TagsText}" IsVisible="{Binding HasTags}" ToolTip.Tip="{Binding TagsText}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Classes="workspace-meta"

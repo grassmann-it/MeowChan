@@ -208,7 +208,7 @@ internal sealed record ArchiveAttachmentRow(CapturedAttachment Attachment)
     // The capture records the provider's byte size but no pixel dimensions, so the line shows
     // "name.ext (size)" when the size is known and the bare name otherwise.
     public string FileLine => (Shown.OriginalFileName ?? Shown.MediaId ?? string.Empty)
-        + (Shown.ExpectedSize is > 0 and long size ? " (" + FileSize(size) + ")" : string.Empty);
+        + (Shown.ExpectedSize is > 0 and long size ? " (" + FileSize(size).Replace(' ', '\u00A0') + ")" : string.Empty);
 
     internal static string FileSize(long bytes) => SizeText.Format(bytes);
 }

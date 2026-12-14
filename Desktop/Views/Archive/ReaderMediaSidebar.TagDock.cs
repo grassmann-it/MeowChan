@@ -23,7 +23,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void EnableSideTagDock()
     {
-        _tagDock = new MediaTagDock
+        _tagDock = new MediaTagDock(headerAboveEditor: _keepInlineEditor)
         {
             Requested = OnTagDockRequested, SeparateAssignments = true,
             ShortcutsHint = () => (_bottomTagSlot.Content as QuickTagSurface)?.MediaDockShortcuts

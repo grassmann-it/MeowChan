@@ -2605,7 +2605,7 @@
     "gallery.export": "Exportar",
     "archive.inlineUnsupported": "Adjunto guardado · pulse para ver detalles",
     "archive.search": "Buscar",
-    "archive.searchHint": "Publicaciones y títulos…",
+    "archive.searchHint": "Buscar en el archivo…",
     "archive.filters": "Filtros y orden",
     "archive.sourceFilter": "ID de la fuente (vacío: todas)",
     "archive.boardFilter": "ID del tablón (vacío: todos)",

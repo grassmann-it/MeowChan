@@ -2277,7 +2277,7 @@
     "gallery.export": "Eksportuj",
     "archive.inlineUnsupported": "Zapisany załącznik · kliknij, aby zobaczyć szczegóły",
     "archive.search": "Szukaj",
-    "archive.searchHint": "Szukaj postów i tytułów…",
+    "archive.searchHint": "Szukaj w archiwum…",
     "archive.filters": "Filtry i sortowanie",
     "archive.sourceFilter": "ID źródła (puste = wszystkie)",
     "archive.boardFilter": "ID tablicy (puste = wszystkie)",

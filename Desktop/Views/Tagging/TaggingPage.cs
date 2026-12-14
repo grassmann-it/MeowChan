@@ -350,8 +350,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     internal MediaLibraryEntry EntryOf(TagQueueItem item) => Effective(item).ToLibraryEntry();
 
     /// <summary>
-    /// Keeps the table's information columns in the viewport at small widths. The compact geometry trims text with a tooltip and the
-    /// row help text carries every value for keyboard and assistive-technology users; no column is removed.
+    /// Gives filenames and tag counts room at small widths. The row help text retains the group.
     /// </summary>
     private void UpdateTableLayout(double listWidth)
     {
@@ -624,7 +623,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
         TaggingQueueCounts counts = TaggingQueueView.Counts(queue, _selectedGroupId, _ungroupedSelected, Scope);
         string count = TaggingQueueView.ProgressCount(counts);
         string progressName = Texts.T("tagging.page.progressName");
-        _progressText.Text = Texts.T("tagging.page.progress.compact", counts.Reviewed, counts.Count);
+        _progressText.Text = Texts.T("tagging.page.progress.compact", Texts.Number(counts.Reviewed), Texts.Number(counts.Count));
         _progressText.Reserve(Texts.T("tagging.page.progress.compact", counts.Count, counts.Count));
         AutomationProperties.SetName(_progressText, progressName + " · " + count);
         string breakdown = TaggingQueueView.ProgressText(counts);
@@ -773,7 +772,8 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     private void LocalizeColumns()
     {
         // The same helper as the rows, so header and rows stand on the same columns and the same gap (preview shown or not).
-        _columnHeader.ColumnDefinitions = TaggingQueueRowView.BuildColumns(ShowPreviewColumn, _compactTable, _showKindColumn, _showGroupColumn);
+        bool showGroup = _showGroupColumn && !_compactTable;
+        _columnHeader.ColumnDefinitions = TaggingQueueRowView.BuildColumns(ShowPreviewColumn, _compactTable, _showKindColumn, showGroup);
         _columnHeader.ColumnSpacing = TaggingQueueRowView.ColumnGap;
         _columnHeader.Children.Clear();
         string[] keys = { "", "tagging.page.col.preview", "tagging.page.col.kind", "tagging.page.col.name", "tagging.page.col.source", "tagging.page.col.group", "tagging.page.col.tags", "tagging.page.col.state" };
@@ -788,9 +788,9 @@ public sealed partial class TaggingPage : UserControl, IDisposable
                 TextAlignment = column is 0 or 6 ? TextAlignment.Right : TextAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = column == 0 ? TaggingQueueRowView.NumberMargin(ShowPreviewColumn, _showKindColumn)
-                    : column == 6 ? TaggingQueueRowView.TagsMargin(_showGroupColumn) : default
+                    : column == 6 ? TaggingQueueRowView.TagsMargin(showGroup) : default
             };
-            header.IsVisible = (column != 1 || ShowPreviewColumn) && (column != 2 || _showKindColumn) && (column != 5 || _showGroupColumn);
+            header.IsVisible = (column != 1 || ShowPreviewColumn) && (column != 2 || _showKindColumn) && (column != 5 || showGroup);
             Grid.SetColumn(header, column);
             _columnHeader.Children.Add(header);
         }

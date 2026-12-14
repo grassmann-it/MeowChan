@@ -2524,7 +2524,7 @@
     "gallery.export": "导出",
     "archive.inlineUnsupported": "已保存的附件 · 点击查看详情",
     "archive.search": "搜索",
-    "archive.searchHint": "搜索本地帖子和标题…",
+    "archive.searchHint": "搜索存档…",
     "archive.filters": "过滤和排序",
     "archive.sourceFilter": "来源 ID（留空则为全部）",
     "archive.boardFilter": "版块 ID（留空则为全部）",
