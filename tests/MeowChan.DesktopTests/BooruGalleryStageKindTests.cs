@@ -76,6 +76,41 @@ public sealed class BooruGalleryStageKindTests
         finally { window.Close(); }
     });
 
+    [Fact]
+    public void SavingPromotesTheActuallyDecodedOriginalAndUpdatesShown() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruUiHarness harness = new();
+        harness.Search.OnSearch = (query, number, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, number, true, Post("101", ".jpg"))));
+        using BooruPage page = new(harness.Services);
+        Window window = new() { Content = page, Width = 1280, Height = 880 };
+        try
+        {
+            window.Show();
+            page.ShowQuery("cat");
+            BooruComponentDispatcher.Wait(page.Model.Search.SubmitAsync());
+            Assert.True(page.View.OpenGallery("101"));
+            ContextGestures.Settle(window);
+            var gallery = page.View.Gallery;
+            TaskCompletionSource<Avalonia.Media.Imaging.Bitmap?> original = new();
+            bool decoding = false;
+            gallery.DecodeSavedOriginal = (_, _, _) => { decoding = true; return original.Task; };
+            harness.Queue.States["101"] = BooruLocalState.Loaded;
+            harness.Queue.RaiseLocalStatesChanged();
+            BooruComponentDispatcher.WaitUntil(() => decoding, "the saved-state update triggering the local original decode");
+            var row = Assert.Single(page.Model.Search.View.Rows);
+            Assert.Equal(BooruRowLoad.AlreadyLoaded, row.Load);
+            Assert.NotEqual(BooruGalleryPicture.Original, gallery.Picture);
+            original.SetResult(new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(12, 12)));
+            BooruComponentDispatcher.Wait(gallery.SavedOriginalReady);
+            Assert.Equal(BooruGalleryPicture.Original, gallery.Picture);
+            Assert.Equal(Texts.T("booru.mediaRole.Original"),
+                BooruGalleryStatus.Shown(row, gallery.Picture, BooruGallerySampleState.Shown, default).Text);
+        }
+        finally { window.Close(); }
+    });
+
     private static BooruPostView Post(string id, string extension)
     {
         BooruPost post = BooruUiFixtures.Post(id).Post;

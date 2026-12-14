@@ -36,6 +36,22 @@ public partial class MainWindow
         view.PlaybackGate = _playbackGate;
         view.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
         view.ShowInMedia = (identity, isCurrent) => ShowBooruPostInMediaAsync(view, identity, isCurrent);
+        view.Gallery.DecodeSavedOriginal = async (identity, limits, token) =>
+        {
+            try
+            {
+                if (await ResolveBooruMenuOriginalAsync(identity, token).ConfigureAwait(false) is not { Kind: SavedMediaKind.Image } entry)
+                    return null;
+                var fit = new GalleryDecodeRequest.Fit(limits.MaximumWidth, limits.MaximumWidth);
+                var (bitmap, _) = await GalleryImageDecoder.DecodeBackgroundPreviewAsync(entry, fit, limits.MaximumPixels, token)
+                    .ConfigureAwait(false);
+                return bitmap;
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        };
         view.IsPostSavedInMedia = IsSavedBooruPost;
         view.CanFindSimilar = CanFindSimilarBooruPost;
         view.FindSimilar = (identity, isCurrent) => FindSimilarBooruPostAsync(view, identity, isCurrent);

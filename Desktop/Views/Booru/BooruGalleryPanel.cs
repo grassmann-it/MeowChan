@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -20,6 +21,7 @@ using MeowChan.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Gallery;
 using SkiaSharp;
 
 namespace MeowChan.Desktop.Booru;
@@ -27,7 +29,7 @@ namespace MeowChan.Desktop.Booru;
 internal sealed record BooruGalleryPageBoundary(string Title, string? Action);
 
 /// <summary>Which picture of the open post is on the stage.</summary>
-internal enum BooruGalleryPicture { None, Preview, Sample, Playback }
+internal enum BooruGalleryPicture { None, Preview, Sample, Original, Playback }
 
 /// <summary>Where the larger (sample) version of the open post stands.</summary>
 internal enum BooruGallerySampleState { NotOffered, Deferred, Loading, Shown, Failed, PixelLimit, TimedOut }
@@ -45,6 +47,8 @@ internal static class BooruGalleryStatus
     internal static BooruGalleryShown Shown(BooruResultRowView row, BooruGalleryPicture picture, BooruGallerySampleState sample,
         BooruGallerySampleLimits limits, BooruPreviewState? preview = null)
     {
+        if (picture == BooruGalleryPicture.Original)
+            return new(Texts.T("booru.mediaRole.Original"), Failed: false, CanRetry: false);
         if (picture == BooruGalleryPicture.Playback && row.Post.Playback is { } media)
             return new(Texts.T("booru.mediaRole." + media.Role), Failed: false, CanRetry: false);
         List<string> parts = new();
@@ -79,10 +83,11 @@ internal static class BooruGalleryStatus
         };
         if (picture == BooruGalleryPicture.Preview) parts.Add(Texts.T("booru.gallery.shown.preview"));
         else if (picture == BooruGalleryPicture.Sample) parts.Add(Texts.T("booru.gallery.shown.sample"));
+        else if (picture == BooruGalleryPicture.Original) parts.Add(Texts.T("booru.mediaRole.Original"));
         else if (picture == BooruGalleryPicture.Playback && row.Post.Playback is { } media)
             parts.Add(Texts.T("booru.mediaRole." + media.Role));
         else parts.Add(BooruText.PreviewPlaceholder(preview ?? row.Preview));
-        switch (picture == BooruGalleryPicture.Playback ? BooruGallerySampleState.Shown : sample)
+        switch (picture is BooruGalleryPicture.Playback or BooruGalleryPicture.Original ? BooruGallerySampleState.Shown : sample)
         {
             case BooruGallerySampleState.Loading: parts.Add(Texts.T("booru.gallery.sample.loading")); break;
             case BooruGallerySampleState.NotOffered: parts.Add(Texts.T("booru.gallery.sample.none")); break;
@@ -191,6 +196,10 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     private IImage? _previewBitmap;
     private IImage? _sampleBitmap;
     private BooruGalleryPicture _picture;
+    private CancellationTokenSource? _originalDecode;
+    private (BooruResultTarget Target, BooruGallerySampleLimits Limits)? _originalRequest;
+    internal Func<BooruPostKey, BooruGallerySampleLimits, CancellationToken, Task<Bitmap?>>? DecodeSavedOriginal { get; set; }
+    internal Task SavedOriginalReady { get; private set; } = Task.CompletedTask;
     private BooruGallerySampleLimits _appliedLimits;
     private bool _requestSample;
     private bool _samplesSuspended;
@@ -546,6 +555,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _sample.Reset(Samples?.Invoke() != null && row.Post.SampleUrl is not null);
         _requestSample = true;
         StartSampleIfVisible(row);
+        StartOriginalIfVisible(row);
         Render(row);
     }
 
@@ -656,6 +666,15 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         else if (revisionChanged) _playback?.Slot.Present(null, false);
         _appliedLimits = limits;
         ApplyPreviewTreatment(row, resetReveal: postChanged || limitsChanged || revisionChanged);
+        if (postChanged || limitsChanged || revisionChanged || row.Load != BooruRowLoad.AlreadyLoaded)
+        {
+            ResetOriginalRequest();
+            if (_picture == BooruGalleryPicture.Original && !limitsChanged && !revisionChanged)
+            {
+                ReleaseHiddenPictures();
+                ShowPreview(row);
+            }
+        }
         if (postChanged || limitsChanged) _sample.Reset(Samples?.Invoke() != null && row.Post.SampleUrl is not null);
         if (_presentation.Treatment == BooruPreviewTreatment.Hide)
             ReleaseHiddenPictures();
@@ -664,13 +683,15 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             _image.Source = null;
             ReleaseShown(_sampleBitmap);
             _sampleBitmap = null;
+            _picture = BooruGalleryPicture.None;
             ShowPreview(row);
         }
-        else if (_picture != BooruGalleryPicture.Sample
+        else if (_picture is not (BooruGalleryPicture.Sample or BooruGalleryPicture.Original)
             && (!ReferenceEquals(_previewBytes, row.PreviewBytes) || wasHidden && _picture == BooruGalleryPicture.None))
             ShowPreview(row);
         _requestSample |= requestSample || !view.Restored;
         StartSampleIfVisible(row);
+        StartOriginalIfVisible(row);
         Render(row);
     }
 
@@ -690,10 +711,11 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     internal void ReleaseHiddenPictures()
     {
         if (_disposed) return;
+        ResetOriginalRequest();
         _presentation.SetTreatment(_presentation.Treatment, resetReveal: true);
         _playback?.Slot.Present(null, false);
         BooruPreviewWork.Cancel(ref _previewDecode);
-        if (_sample.State == BooruGallerySampleState.Shown)
+        if (_sample.State == BooruGallerySampleState.Shown || _picture == BooruGalleryPicture.Original)
             _sample.Reset(Samples?.Invoke() != null && CurrentRow?.Post.SampleUrl is not null);
         else _sample.Pause();
         _previewBytes = null;
@@ -714,11 +736,13 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         if (_presentation.Treatment == BooruPreviewTreatment.Hide) return;
         if (_picture == BooruGalleryPicture.None && _previewBytes == null) ShowPreview(row);
         StartSampleIfVisible(row);
+        StartOriginalIfVisible(row);
         Render(row);
     }
 
     private void ResetPost(BooruPostKey? post)
     {
+        ResetOriginalRequest();
         _playback?.Slot.Present(null, false);
         DismissPageBoundary(returnFocus: false);
         BooruPreviewWork.Cancel(ref _previewDecode);
@@ -788,7 +812,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             () => DecodeBitmap(bytes, width, limits.MaximumPixels), decoded =>
             {
                 if (_disposed || _currentPost != row.Post.Identity || !ReferenceEquals(_previewBytes, bytes)
-                    || _picture == BooruGalleryPicture.Sample) return false;
+                    || _picture is BooruGalleryPicture.Sample or BooruGalleryPicture.Original) return false;
                 ApplyPreviewTreatment(row);
                 if (_presentation.Treatment == BooruPreviewTreatment.Hide) return false;
                 SetPreview(decoded.Bitmap);
@@ -832,6 +856,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         {
             if (wasHidden && _picture == BooruGalleryPicture.None) ShowPreview(row);
             StartSampleIfVisible(row);
+            StartOriginalIfVisible(row);
         }
         Render(row);
     }
@@ -849,7 +874,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
 
     private void StartSampleIfVisible(BooruResultRowView row)
     {
-        if (!_requestSample || !CanShowSample || AllowsMedia?.Invoke(row.Post) == false
+        if (!_requestSample || !CanShowSample || _picture == BooruGalleryPicture.Original || AllowsMedia?.Invoke(row.Post) == false
             || Treatment?.Invoke(row.Post) == BooruPreviewTreatment.Hide || _playback?.IsPresenting == true) return;
         BooruPostKey identity = row.Post.Identity;
         _sample.Start(Samples?.Invoke(), row.Post, SampleSettings, SampleDelay, Decode, bitmap => ApplySample(identity, bitmap),
@@ -860,6 +885,44 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
             });
     }
 
+    private void ResetOriginalRequest()
+    {
+        _originalRequest = null;
+        BooruPreviewWork.Cancel(ref _originalDecode);
+    }
+
+    private void StartOriginalIfVisible(BooruResultRowView row)
+    {
+        if (DecodeSavedOriginal is not { } decode || !CanShowSample || _resultView is not { } view
+            || row.Load != BooruRowLoad.AlreadyLoaded || _picture == BooruGalleryPicture.Original
+            || row.Post.Original is not { } original
+            || SavedMediaTypes.Classify("original." + (original.Extension ?? Path.GetExtension(original.Url?.AbsolutePath))?.TrimStart('.')) != SavedMediaKind.Image
+            || _presentation.Treatment == BooruPreviewTreatment.Hide) return;
+        var target = BooruResultTarget.From(view, row);
+        var request = (Target: target, Limits: _appliedLimits);
+        if (_originalRequest == request) return;
+        ResetOriginalRequest();
+        _originalRequest = request;
+        _originalDecode = new CancellationTokenSource();
+        CancellationToken token = _originalDecode.Token;
+        SavedOriginalReady = OpenActions.StartObserved(async () =>
+        {
+            Bitmap? bitmap = null;
+            try
+            {
+                bitmap = await decode(row.Post.Identity, request.Limits, token);
+                if (bitmap == null || token.IsCancellationRequested || _originalRequest != request
+                    || CurrentRow is not { Load: BooruRowLoad.AlreadyLoaded } current) return;
+                if (!ApplySample(row.Post.Identity, bitmap, BooruGalleryPicture.Original)) return;
+                bitmap = null;
+                _sample.Reset(offered: false);
+                Render(current);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            finally { bitmap?.Dispose(); }
+        }, "booru.gallery.saved-original");
+    }
+
     private (IImage? Bitmap, BooruGallerySampleState State) Decode(byte[] bytes, int width, int maximumPixels)
     {
         if (Decoder is not { } decoder) return DecodeBitmap(bytes, width, maximumPixels);
@@ -867,9 +930,10 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         return (bitmap, bitmap is null ? BooruGallerySampleState.Failed : BooruGallerySampleState.Shown);
     }
 
-    private bool ApplySample(BooruPostKey identity, IImage bitmap)
+    private bool ApplySample(BooruPostKey identity, IImage bitmap, BooruGalleryPicture picture = BooruGalleryPicture.Sample)
     {
-        if (_disposed || !CanShowSample || _currentPost != identity || CurrentRow is not { } row) return false;
+        if (_disposed || !CanShowSample || _currentPost != identity || _picture == BooruGalleryPicture.Original
+            || CurrentRow is not { } row) return false;
         ApplyPreviewTreatment(row);
         if (_presentation.Treatment == BooruPreviewTreatment.Hide) return false;
         BooruPreviewWork.Cancel(ref _previewDecode);
@@ -877,7 +941,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
         _image.Source = bitmap;
         ReleaseShown(_sampleBitmap);
         _sampleBitmap = bitmap;
-        _picture = BooruGalleryPicture.Sample;
+        _picture = picture;
         ReleaseShown(_previewBitmap);
         _previewBitmap = null;
         return true;
@@ -1003,6 +1067,7 @@ internal sealed partial class BooruGalleryPanel : Border, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        ResetOriginalRequest();
         _presentation.PictureExposureChanged -= RefreshPlayback;
         _playback?.Dispose();
         BooruPreviewWork.Cancel(ref _previewDecode);
