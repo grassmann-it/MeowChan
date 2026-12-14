@@ -68,7 +68,8 @@ public sealed class ReaderDockInteractionRegressionTests
             CancellationToken oldToken = CurrentToken();
             await WaitForManifest(oldToken, previous);
             Assert.True(lastCheck.IsEffectivelyVisible);
-            Assert.Equal(Texts.Count("media.count.media", 35), mediaCount.Text);
+            Assert.True(mediaCount.IsEffectivelyVisible);
+            Assert.Equal(Texts.Count("media.count.media", 35), AutomationProperties.GetName(mediaCount));
 
             fixture.Select(2);
             Task currentRead = fixture.Window.InspectorThreadInfoReadTask;
@@ -85,7 +86,7 @@ public sealed class ReaderDockInteractionRegressionTests
                 Assert.False(newToken.IsCancellationRequested);
                 Assert.False(lastCheck.IsEffectivelyVisible);
                 Assert.False(storage.IsEffectivelyVisible);
-                Assert.Null(mediaCount.Text);
+                Assert.Null(AutomationProperties.GetName(mediaCount));
                 Assert.False(mediaCount.IsEffectivelyVisible);
             }
             releaseCurrent.SetResult();
@@ -97,7 +98,7 @@ public sealed class ReaderDockInteractionRegressionTests
             fixture.Layout();
             AssertCurrentStorage();
             Assert.False(lastCheck.IsEffectivelyVisible);
-            Assert.Null(mediaCount.Text);
+            Assert.Null(AutomationProperties.GetName(mediaCount));
 
             if (placement == ThreadPreviewPlacement.Right)
             {

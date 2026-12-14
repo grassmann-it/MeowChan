@@ -299,6 +299,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
                 Config config = new()
                 {
                     ReaderThumbnailWidth = thumbnailWidth,
+                    ReaderOpeningMediaWidth = lowReader ? 270 : thumbnailWidth,
                     ReaderTextlessLargeImages = lowReader,
                     ReaderTextlessMediaWidth = 360,
                     ReaderExpandReplies = false,
@@ -466,7 +467,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
         const int postCount = 9;
         const int tallPostIndex = 3;
         string longBody = string.Join("<br>", Enumerable.Repeat("A line in a tall post.", 48));
-        string mediaBody = string.Join("<br>", Enumerable.Repeat("A line in the media post.", 12));
+        string mediaBody = string.Join("<br>", Enumerable.Repeat("A line in the media post.", 18));
         CapturedAttachment attachment = new(0, "picture", Url: FixtureUrl + FileName, OriginalFileName: FileName);
         CapturedPost[] captured = Enumerable.Range(0, postCount).Select(index => new CapturedPost(
             (openingPost + index).ToString(), index, PostFieldPresence.All,
@@ -482,7 +483,7 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
             TaskCompletionSource<MediaAssetSnapshot> inventory = new(TaskCreationOptions.RunContinuationsAsynchronously);
             ArchivePage page = new(token => ArchiveReader.OpenAsync(profile.Path, token),
                 (_, _) => Task.CompletedTask, _ => { }, (_, token) => inventory.Task.WaitAsync(token)) { IsReadable = true };
-            Window window = new() { Width = 680, Height = 620 };
+            Window window = new() { Width = 500, Height = 620 };
             try
             {
                 ReaderSettingsPreferences.Apply(page, new Config
@@ -542,6 +543,9 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
                 Image preview = Assert.Single(SelectedCard().GetVisualDescendants().OfType<Image>(),
                     image => AutomationProperties.GetAutomationId(image) == "ReaderAttachmentPreview");
                 ArchiveAttachmentView medium = Assert.IsType<ArchiveAttachmentView>(preview.FindAncestorOfType<ArchiveAttachmentView>());
+                ReaderPostLayout postLayout = Assert.IsType<ReaderPostLayout>(medium.FindAncestorOfType<ReaderPostLayout>());
+                Assert.True(postLayout.Children[1].Bounds.Top >= postLayout.Children[0].Bounds.Bottom,
+                    "The last post needs its text below the portrait so decoding changes the card's height.");
                 Rect frameBeforeLoad = Assert.IsType<Rect>(medium.FrameBoundsIn(viewport));
                 Assert.True(frameBeforeLoad.Intersects(new Rect(scroll.Viewport)),
                     $"The reserved frame {frameBeforeLoad} must intersect the viewport {scroll.Viewport} to load.");

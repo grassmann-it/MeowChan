@@ -24,8 +24,8 @@ public sealed class ReaderMediaPanelTests
         ReaderMediaPanel panel = Panel(grid: false, tiles: 3, tileWidth: 140);
         Assert.False(panel.IsGrid);
         Assert.Equal([0d, 0d, 0d], panel.Children.Select(child => child.Bounds.X));
-        Assert.Equal([0d, 100d, 200d], panel.Children.Select(child => child.Bounds.Y));
-        Assert.Equal(new Size(140, 300), panel.DesiredSize);
+        Assert.Equal([0d, 108d, 216d], panel.Children.Select(child => child.Bounds.Y));
+        Assert.Equal(new Size(140, 316), panel.DesiredSize);
     });
 
     [Fact]
@@ -34,10 +34,10 @@ public sealed class ReaderMediaPanelTests
         ReaderMediaPanel panel = Panel(grid: true, tiles: 3, tileWidth: 176);
         Assert.True(panel.IsGrid);
         Assert.Equal([0d, 184d, 0d], panel.Children.Select(child => child.Bounds.X));
-        Assert.Equal([0d, 0d, 100d], panel.Children.Select(child => child.Bounds.Y));
+        Assert.Equal([0d, 0d, 108d], panel.Children.Select(child => child.Bounds.Y));
         panel.DataContext = new ArchivePostRow("2", "", "", []) { MediaGrid = false };
         Assert.False(panel.IsGrid);
         panel.Measure(new Size(376, double.PositiveInfinity));
-        Assert.Equal(new Size(176, 300), panel.DesiredSize);
+        Assert.Equal(new Size(176, 316), panel.DesiredSize);
     });
 }
