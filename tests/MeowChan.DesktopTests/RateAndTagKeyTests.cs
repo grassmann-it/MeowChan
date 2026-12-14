@@ -121,18 +121,26 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
         await BooruTestSupport.WaitAsync(() =>
         {
             window.UpdateLayout();
-            return page.IsPanelShown && page.PanelRow?.Entry.PostId == "43" && page.Panel?.Open.IsEffectivelyEnabled == true;
+            return page.IsPanelShown && page.PanelRow?.Entry.PostId == "43"
+                && page.Panel is { IsLocalPictureExposed: true, CanExposeStageSections: true };
         }, "the picture in the Media panel");
         ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
         // Kürzelschema §Vorrang: Panelknöpfe nehmen keinen Fokus; der Videorahmen ist das Tastaturziel.
         Assert.True(panel.Frame.Focus());
 
-        QuickTagPopover popover = await RateAndTagWindowFixture.OpenEditorAsync(window);
-        Assert.Same(popover, window.MediaPageTagPopover);
-        Assert.True(panel.StageBar!.IsVisualAncestorOf(popover.Anchor));
+        RateAndTagWindowFixture.PressR(window);
+        QuickTagSurface? editor = null;
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            window.UpdateLayout();
+            editor = panel.GetVisualDescendants().OfType<QuickTagSurface>().SingleOrDefault(surface => surface.IsEffectivelyVisible);
+            return editor?.Input.IsKeyboardFocusWithin == true;
+        }, "the focused tag input in the stage dock");
+        QuickTagSurface shown = Assert.IsType<QuickTagSurface>(editor);
+        Assert.True(panel.IsInlineTagSource(shown.Input));
         window.KeyTextInput("sample");
-        Assert.Equal("sample", popover.Surface!.Input.Text);
-        Assert.True(popover.IsOpen);
+        Assert.Equal("sample", shown.Input.Text);
+        Assert.True(shown.IsEffectivelyVisible);
     });
 
     [Theory]
@@ -511,6 +519,9 @@ public sealed class RateAndTagPopoverCloseTests : IDisposable
     public void TheMediaHostReleasesItsOpenFlagWhenEscapeClosesThePopover() =>
         RateAndTagWindowFixture.RunMediaPage(async (window, page) =>
         {
+            page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
+            ContextGestures.Settle(window);
+            Assert.False(page.IsPanelShown);
             Control tile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(0));
             Assert.True(tile.Focus());
             QuickTagPopover first = await RateAndTagWindowFixture.OpenEditorAsync(window);
@@ -993,7 +1004,9 @@ public sealed class RateAndTagSurfaceTests : IDisposable
             Assert.True(window.ShowTaggingPage());
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
             await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.Rows.Count == 2, "tagging queue visible");
+            if (page.IsPanelShown) page.TogglePanel();
             ContextGestures.Settle(window);
+            Assert.False(page.IsPanelShown);
             page.ShownList.SelectedItem = page.Rows.Single(row => row.Key == other.Key);
             TaggingQueueRow focused = Assert.Single(page.Rows, row => row.Key == target.Key);
             page.ShownList.ScrollIntoView(focused);
