@@ -54,6 +54,7 @@ public sealed class ReaderReplyRestoreTests
                 foreach (bool expanded in new[] { true, false })
                 {
                     BooruComponentDispatcher.Wait(page.SetRepliesExpandedAsync(Row("140"), expanded));
+                    BooruComponentDispatcher.WaitUntil(AtPlace, "the reading anchor after expanding or collapsing its replies");
                     BooruComponentDispatcher.Wait(page.NavigateQuoteAsync(jump));
                     Assert.Equal(OtherThread, page.CurrentThread?.Summary.Id);
                     page.GoHistoryBackByShortcut();

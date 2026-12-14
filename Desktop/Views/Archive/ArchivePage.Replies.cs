@@ -131,8 +131,8 @@ public partial class ArchivePage
     {
         if (_ended || ArchivePosts.ItemsSource is not ReaderPostRows rows || rows.IndexOf(row) < 0) return;
         // A neighboring card's expansion must preserve the reading anchor, which can differ from selection.
-        Func<Task>? restore = !ReaderJumpOwnsScroll && ReferenceEquals(ArchivePosts.SelectedItem, row)
-            ? CaptureReaderCountLayoutCorrection() : null;
+        Func<Task>? restore = !ReaderJumpOwnsScroll
+            ? CaptureReaderCountLayoutCorrection(firstVisible: !ReferenceEquals(ArchivePosts.SelectedItem, row)) : null;
         _replyAutoExpand.RememberChoice(row, open);
         if (restore != null) await restore();
         if (open && !row.RepliesLoaded) await LoadInlineRepliesAsync(row);
@@ -169,7 +169,7 @@ public partial class ArchivePage
             if (!Current() || row.Replies.Count != loadedBefore) return;
             bool selected = ReferenceEquals(ArchivePosts.SelectedItem, row);
             if (!ReaderJumpOwnsScroll && (row.RepliesExpanded || selected && _replyAutoExpand.Enabled))
-                restore = CaptureReaderCountLayoutCorrection(firstVisible: _readerReplyExpansion == Config.ReaderRepliesAlways);
+                restore = CaptureReaderCountLayoutCorrection(firstVisible: !selected || _readerReplyExpansion == Config.ReaderRepliesAlways);
             row.SetReplies(Array.AsReadOnly(row.Replies.Concat(page.Items.Select(quote => ReplyCard(quote, thread))).ToArray()),
                 page.TotalCount, page.Offset);
             if (selected) UpdateFocusedReplies();
@@ -180,7 +180,8 @@ public partial class ArchivePage
             if (Current())
             {
                 if (!ReaderJumpOwnsScroll && row.RepliesExpanded)
-                    restore = CaptureReaderCountLayoutCorrection(firstVisible: _readerReplyExpansion == Config.ReaderRepliesAlways);
+                    restore = CaptureReaderCountLayoutCorrection(firstVisible: !ReferenceEquals(ArchivePosts.SelectedItem, row)
+                        || _readerReplyExpansion == Config.ReaderRepliesAlways);
                 row.SetRepliesError(exception.Message);
             }
         }
