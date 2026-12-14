@@ -39,7 +39,33 @@ public sealed class PhotoHashDecoderTests
         // The animation probe parses chunk framing, not frame pixels.
         byte[] control = [0, 0, 0, 8, (byte)'a', (byte)'c', (byte)'T', (byte)'L', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
         byte[] apng = [.. png.AsSpan(0, 33), .. control, .. png.AsSpan(33)];
-        Assert.Null(await DecodeAsync(apng));
+        PhotoHashDecodeResult result = await DecodeWithReasonAsync(apng);
+        Assert.Null(result.Hash);
+        Assert.Equal("apng", result.SkipReason);
+    }
+
+    [Fact]
+    public async Task DecodeWithReasonReportsSkipCausesWithoutThrowing()
+    {
+        byte[] gif = Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+        PhotoHashDecodeResult gifResult = await DecodeWithReasonAsync(gif);
+        Assert.Null(gifResult.Hash);
+        Assert.Equal("gif", gifResult.SkipReason);
+
+        byte[] upright = ExifOrientationTests.Jpeg(1);
+        PhotoHashDecodeResult pixelsResult = await DecodeWithReasonAsync(upright, maxPixels: 2000);
+        Assert.Null(pixelsResult.Hash);
+        Assert.NotNull(pixelsResult.SkipReason);
+        Assert.StartsWith("megapixels-limit(", pixelsResult.SkipReason, StringComparison.Ordinal);
+
+        PhotoHashDecodeResult bytesResult = await DecodeWithReasonAsync(upright, maxBytes: 4096);
+        Assert.Null(bytesResult.Hash);
+        Assert.NotNull(bytesResult.SkipReason);
+        Assert.StartsWith("decode-buffer-limit(", bytesResult.SkipReason, StringComparison.Ordinal);
+
+        PhotoHashDecodeResult garbageResult = await DecodeWithReasonAsync("not an image"u8.ToArray());
+        Assert.Null(garbageResult.Hash);
+        Assert.Equal("unsupported-codec", garbageResult.SkipReason);
     }
 
     private static SKColor Gray(int value) => new((byte)value, (byte)value, (byte)value);
@@ -53,12 +79,15 @@ public sealed class PhotoHashDecoderTests
         return encoded.ToArray();
     }
 
-    private static async Task<ulong?> DecodeAsync(byte[] bytes, long maxPixels = 24_000_000, long maxBytes = 32 * 1048576)
+    private static async Task<ulong?> DecodeAsync(byte[] bytes, long maxPixels = 24_000_000, long maxBytes = 32 * 1048576) =>
+        (await DecodeWithReasonAsync(bytes, maxPixels, maxBytes)).Hash;
+
+    private static async Task<PhotoHashDecodeResult> DecodeWithReasonAsync(byte[] bytes, long maxPixels = 24_000_000, long maxBytes = 32 * 1048576)
     {
         using MemoryStream stream = new(bytes);
         using BudgetedMediaReadStream budgeted = new(stream, (_, _) => Task.CompletedTask, CancellationToken.None, nativeCallbacks: true);
         var local = new PixelDecodeAdmission(maxBytes);
-        return await PhotoHashDecoder.DecodeAsync(budgeted, maxPixels, maxBytes,
+        return await PhotoHashDecoder.DecodeWithReasonAsync(budgeted, maxPixels, maxBytes,
             (reservedBytes, token) => local.AcquireAsync(reservedBytes, token), CancellationToken.None);
     }
 }

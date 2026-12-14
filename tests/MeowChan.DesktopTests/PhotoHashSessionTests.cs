@@ -906,6 +906,163 @@ public sealed class PhotoHashSessionTests
         Assert.Empty(result.Matches);
     }
 
+    [Fact]
+    public async Task LivePhotosInAThreadWithTrashedSiblingsStayIndexedAndSearchable()
+    {
+        using TempDirectory temp = new();
+        string root = ProfileDirectoryIdentity.ResolvePhysicalDirectory(temp.Path).Path;
+        string profile = Path.Combine(root, "profile");
+        string downloads = Path.Combine(root, "downloads");
+        Directory.CreateDirectory(profile);
+        new Config
+        {
+            DownloadPath = downloads, SaveUrlsOnExit = false, PhotoHashEnabled = true,
+            BackgroundProfileEnabled = true, PhotoHashDistance = 12, PhotoHashStartupSeconds = 0
+        }.SaveConfig(profile);
+        ResourceId thread = new("4chan", "an", "5176115");
+        string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, thread);
+
+        byte[] henry = GradientJpeg(128, 128);
+        byte[] henrySmall = GradientJpeg(64, 64);
+        byte[] siblingToTrash = GradientJpeg(96, 96);
+        await ArchiveCleanupFixtures.AssetsAsync(directory,
+            new ArchiveCleanupFixtures.Asset("1796943740279614", "original", "Henry.jpg", "1796943740279614.jpg", henry),
+            new ArchiveCleanupFixtures.Asset("1796943740279615", "original", "henry-small.jpg", "1796943740279615.jpg", henrySmall),
+            new ArchiveCleanupFixtures.Asset("1796943740279616", "original", "trashed.jpg", "1796943740279616.jpg", siblingToTrash));
+        using (ProfileLease lease = ProfileLease.Acquire(profile))
+        await using (ArchiveCatalog catalog = await ArchiveCatalog.OpenAsync(profile, lease))
+        {
+            CapturedPost[] posts =
+            [
+                new("5180506", 1, PostFieldPresence.All, Html: "Henry turned 13 today!",
+                    Attachments: [new(0, "1796943740279614", Url: "https://offline.invalid/Henry.jpg", OriginalFileName: "Henry.jpg")]),
+                new("5180507", 2, PostFieldPresence.All, Html: "Smaller copy",
+                    Attachments: [new(0, "1796943740279615", Url: "https://offline.invalid/henry-small.jpg", OriginalFileName: "henry-small.jpg")]),
+                new("5180508", 3, PostFieldPresence.All, Html: "Removed copy",
+                    Attachments: [new(0, "1796943740279616", Url: "https://offline.invalid/trashed.jpg", OriginalFileName: "trashed.jpg")])
+            ];
+            await catalog.CapturePreservingRevisionsAsync(new(thread, "https://offline.invalid/5176115",
+                "/kot/ - Cat General", MeowChan.Interfaces.ThreadSourceState.Archived, DateTimeOffset.UtcNow, directory, posts));
+            await catalog.RegisterThreadAsync(new(thread, "https://offline.invalid/5176115",
+                "/kot/ - Cat General", directory, true, MeowChan.Interfaces.ThreadSourceState.Archived));
+        }
+
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        await using DesktopSessionHost host = Open(profile);
+        host.SetWindowHiddenInTray(true);
+        await host.StartAsync().WaitAsync(deadline.Token);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+
+        MediaLibrarySnapshot beforeTrash = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync,
+            MediaAssetReader.OpenAsync, cancellationToken: deadline.Token);
+        MediaLibraryEntry trashedEntry = Assert.Single(beforeTrash.Entries, entry => entry.Name == "trashed.jpg");
+        MediaLibraryEntry henryEntry = Assert.Single(beforeTrash.Entries, entry => entry.Name == "Henry.jpg");
+        var preview = await host.PrepareLegacyTrashAsync(trashedEntry, deadline.Token);
+        await host.ParkLegacyTrashAsync(preview, deadline.Token);
+
+        TaskCompletionSource pass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoBackgroundPassFinishedForTests = () => pass.TrySetResult();
+        host.SetPhotoIndexRequested(true);
+        host.SetWindowHiddenInTray(false);
+        await pass.Task.WaitAsync(deadline.Token);
+
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(henryEntry, deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, result.Status);
+        Assert.Equal(1, result.EligibleCount);
+        Assert.Equal(1, result.IndexedCount);
+        PhotoHashMatch match = Assert.Single(result.Matches);
+        Assert.Equal("henry-small.jpg", match.Entry.Name);
+
+        PhotoHashSearchResult trashedSearch = await host.FindSimilarPhotosAsync(trashedEntry, deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, trashedSearch.Status);
+    }
+
+    [Fact]
+    public async Task UnprocessableAndCorruptPhotosAreSkippedWithoutStallingIndexProgress()
+    {
+        using TempDirectory profile = new();
+        using TempDirectory source = new();
+        new Config
+        {
+            DownloadPath = Path.Combine(profile.Path, "downloads"), SaveUrlsOnExit = false, PhotoHashEnabled = true,
+            BackgroundProfileEnabled = true, PhotoHashDistance = 16, PhotoHashStartupSeconds = 0, PhotoHashMegapixels = 1
+        }.SaveConfig(profile.Path);
+
+        using CancellationTokenSource deadline = new(TimeSpan.FromSeconds(30));
+        await using DesktopSessionHost host = Open(profile.Path);
+        host.SetWindowHiddenInTray(true);
+        await host.StartAsync().WaitAsync(deadline.Token);
+        Assert.Equal(DesktopSessionState.Ready, host.State);
+        host.ManualImportFreeSpaceForTests = _ => null;
+
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "01-valid-a.jpg"), GradientJpeg(128, 128), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "02-valid-b.jpg"), GradientJpeg(64, 64), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "03-animated.gif"),
+            Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "04-oversized.png"), SolidPng(1100, 1100), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "05-corrupt.jpg"), GradientJpeg(96, 96), deadline.Token);
+        await File.WriteAllBytesAsync(Path.Combine(source.Path, "06-missing.jpg"), GradientJpeg(80, 80), deadline.Token);
+
+        ManualImportPlan plan = await host.PlanManualImportAsync(new ManualImportRequest([source.Path]),
+            _ => Task.FromResult(ManualImportKnownMedia.Empty), null, deadline.Token);
+        Assert.Equal(6, plan.Count(ManualImportDisposition.New));
+        await host.RunManualImportAsync(plan, new("Mixed", []), null, deadline.Token);
+
+        MediaLibrarySnapshot library = await MediaLibraryIndexBuilder.BuildAsync(host.OpenArchiveReaderAsync, host.OpenMediaManifestAsync,
+            cancellationToken: deadline.Token, readImportCatalog: host.ReadManualImportCatalog);
+        MediaLibraryEntry validA = Assert.Single(library.Entries, e => e.Name == "01-valid-a.jpg");
+        MediaLibraryEntry validB = Assert.Single(library.Entries, e => e.Name == "02-valid-b.jpg");
+        MediaLibraryEntry gif = Assert.Single(library.Entries, e => e.Name == "03-animated.gif");
+        MediaLibraryEntry corrupt = Assert.Single(library.Entries, e => e.Name == "05-corrupt.jpg");
+        MediaLibraryEntry missing = Assert.Single(library.Entries, e => e.Name == "06-missing.jpg");
+
+        MediaAssetSnapshot manifest = await host.OpenMediaManifestAsync(corrupt.Directory!, deadline.Token);
+        MediaAssetReference corruptAsset = Assert.IsType<MediaAssetReference>(manifest.FindById(corrupt.AssetId!));
+        await File.WriteAllBytesAsync(corruptAsset.Path, new byte[checked((int)corruptAsset.Length)], deadline.Token);
+        MediaAssetReference missingAsset = Assert.IsType<MediaAssetReference>(manifest.FindById(missing.AssetId!));
+        File.Delete(missingAsset.Path);
+
+        long revisionBefore = host.PhotoIndexRevision;
+        TaskCompletionSource pass = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.PhotoBackgroundPassFinishedForTests = () => pass.TrySetResult();
+        host.SetPhotoIndexRequested(true);
+        host.SetWindowHiddenInTray(false);
+        await pass.Task.WaitAsync(deadline.Token);
+
+        Assert.True(host.PhotoIndexRevision > revisionBefore, "Indexing skipped/failed and valid photos must advance PhotoIndexRevision.");
+        PhotoHashSearchResult result = await host.FindSimilarPhotosAsync(validA, deadline.Token);
+        Assert.Equal(PhotoHashSearchStatus.Ready, result.Status);
+        Assert.Equal(1, result.EligibleCount);
+        Assert.Equal(1, result.IndexedCount);
+        Assert.Equal(validB.AssetId, Assert.Single(result.Matches).Entry.AssetId);
+
+        Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(gif, deadline.Token)).Status);
+        Assert.Equal(PhotoHashSearchStatus.SourceUnavailable, (await host.FindSimilarPhotosAsync(corrupt, deadline.Token)).Status);
+    }
+
+    private static byte[] GradientJpeg(int width, int height)
+    {
+        using SKBitmap bitmap = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                byte r = (byte)(x * 255 / Math.Max(1, width - 1));
+                byte g = (byte)(y * 255 / Math.Max(1, height - 1));
+                byte b = (byte)(((x + y) * 127) / Math.Max(1, width + height - 2));
+                bitmap.SetPixel(x, y, new SKColor(r, g, b));
+            }
+        using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 92);
+        return encoded.ToArray();
+    }
+
+    private static byte[] SolidPng(int width, int height)
+    {
+        using SKBitmap bitmap = new(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+        bitmap.Erase(SKColors.SteelBlue);
+        using SKData encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded.ToArray();
+    }
+
     private static void ConfigureImportProfile(string profile, int maxResults, int startupSeconds = Config.PhotoHashStartupDefault,
         int passIntervalSeconds = Config.PhotoHashPassIntervalSecondsDefault) => new Config
     {

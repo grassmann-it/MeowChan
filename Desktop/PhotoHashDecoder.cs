@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,39 +10,95 @@ using SkiaSharp;
 
 namespace MeowChan.Desktop;
 
+internal readonly record struct PhotoHashDecodeResult(ulong? Hash, string? SkipReason);
+
 internal static class PhotoHashDecoder
 {
     private static readonly PixelSize Target = new(PerceptualHash.Side, PerceptualHash.Side);
 
     internal static async Task<ulong?> DecodeAsync(BudgetedMediaReadStream source, long maxPixels, long maxBytes,
         Func<long, CancellationToken, Task<IDisposable>> acquire, CancellationToken token,
+        Func<CancellationToken, Task>? afterPixelAdmission = null, bool foreground = false) =>
+        (await DecodeWithReasonAsync(source, maxPixels, maxBytes, acquire, token, afterPixelAdmission, foreground)
+            .ConfigureAwait(false)).Hash;
+
+    internal static async Task<PhotoHashDecodeResult> DecodeWithReasonAsync(BudgetedMediaReadStream source, long maxPixels, long maxBytes,
+        Func<long, CancellationToken, Task<IDisposable>> acquire, CancellationToken token,
         Func<CancellationToken, Task>? afterPixelAdmission = null, bool foreground = false)
     {
-        if (ApngAnimation.HasAnimationControl(source, token, includeSingleFrame: true)) return null;
+        if (ApngAnimation.HasAnimationControl(source, token, includeSingleFrame: true))
+            return new(null, "apng");
         source.CheckRead();
-        using SKCodec? codec = ImageOrientation.CreateCodec(source, token);
-        source.CheckRead();
-        if (codec == null || codec.Info.Width <= 0 || codec.Info.Height <= 0
-            || (long)codec.Info.Width * codec.Info.Height > maxPixels || codec.EncodedFormat == SKEncodedImageFormat.Gif)
-            return null;
+        SKCodec? codec;
+        try
+        {
+            codec = ImageOrientation.CreateCodec(source, token);
+            source.CheckRead();
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or FormatException or OverflowException or OutOfMemoryException or InvalidDataException or InvalidOperationException)
+        {
+            token.ThrowIfCancellationRequested();
+            source.CheckRead();
+            return new(null, $"codec-error({error.GetType().Name})");
+        }
+        using (codec)
+        {
+            if (codec == null) return new(null, "unsupported-codec");
+            if (codec.Info.Width <= 0 || codec.Info.Height <= 0)
+                return new(null, "invalid-dimensions");
+            if (codec.EncodedFormat == SKEncodedImageFormat.Gif)
+                return new(null, "gif");
+            long pixels = (long)codec.Info.Width * codec.Info.Height;
+            if (pixels > maxPixels)
+                return new(null, string.Create(CultureInfo.InvariantCulture,
+                    $"megapixels-limit({codec.Info.Width}x{codec.Info.Height}>{maxPixels / 1_000_000.0:0.##}MP)"));
 
-        SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)Target.Width / codec.Info.Width, (float)Target.Height / codec.Info.Height));
-        if (supported.Width <= 0 || supported.Height <= 0) return null;
-        // Count the sampled source and both small output/orientation buffers before
-        // allocating pixels. Decode uses the exact same native sampling dimensions.
-        long bytes = ((long)supported.Width * supported.Height + 2L * Target.Width * Target.Height) * 4;
-        if (bytes > maxBytes) return null;
-        using IDisposable admission = await acquire(bytes, token).ConfigureAwait(false);
-        using IDisposable shared = await PixelDecodeAdmission.Shared.AcquireAsync(bytes, token, foreground).ConfigureAwait(false);
-        if (afterPixelAdmission != null) await afterPixelAdmission(token).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        int frames = codec.FrameCount;
-        source.CheckRead();
-        if (frames > 1) return null;
-        ulong? hash = Decode(codec, supported, token);
-        source.CheckRead();
-        token.ThrowIfCancellationRequested();
-        return hash;
+            SKSizeI supported = codec.GetScaledDimensions(Math.Min((float)Target.Width / codec.Info.Width, (float)Target.Height / codec.Info.Height));
+            if (supported.Width <= 0 || supported.Height <= 0)
+                return new(null, "invalid-scaled-dimensions");
+            // Count the sampled source and both small output/orientation buffers before
+            // allocating pixels. Decode uses the exact same native sampling dimensions.
+            long bytes = ((long)supported.Width * supported.Height + 2L * Target.Width * Target.Height) * 4;
+            if (bytes > maxBytes)
+                return new(null, string.Create(CultureInfo.InvariantCulture,
+                    $"decode-buffer-limit({bytes}>{maxBytes})"));
+            using IDisposable admission = await acquire(bytes, token).ConfigureAwait(false);
+            using IDisposable shared = await PixelDecodeAdmission.Shared.AcquireAsync(bytes, token, foreground).ConfigureAwait(false);
+            if (afterPixelAdmission != null) await afterPixelAdmission(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            int frames;
+            try
+            {
+                frames = codec.FrameCount;
+                source.CheckRead();
+            }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or FormatException or OverflowException or OutOfMemoryException or InvalidDataException or InvalidOperationException)
+            {
+                token.ThrowIfCancellationRequested();
+                source.CheckRead();
+                return new(null, $"frame-count-error({error.GetType().Name})");
+            }
+            if (frames > 1)
+                return new(null, string.Create(CultureInfo.InvariantCulture,
+                    $"animated({codec.EncodedFormat},{frames}f)"));
+            ulong? hash;
+            try
+            {
+                hash = Decode(codec, supported, token);
+                source.CheckRead();
+            }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or FormatException or OverflowException or OutOfMemoryException or InvalidDataException or InvalidOperationException)
+            {
+                token.ThrowIfCancellationRequested();
+                source.CheckRead();
+                return new(null, $"decode-error({error.GetType().Name})");
+            }
+            token.ThrowIfCancellationRequested();
+            return hash is { } value
+                ? new(value, null)
+                : new(null, string.Create(CultureInfo.InvariantCulture,
+                    $"decode-failed({codec.EncodedFormat},{codec.Info.Width}x{codec.Info.Height})"));
+        }
     }
 
     private static ulong? Decode(SKCodec codec, SKSizeI supported, CancellationToken token)
