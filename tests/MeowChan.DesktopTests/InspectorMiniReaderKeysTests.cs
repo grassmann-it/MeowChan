@@ -1244,8 +1244,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Button more = Assert.IsType<Button>(bar.More);
         ToggleButton favorite = StageFavorite(bar);
         Assert.True(bar.Previous.Focus(NavigationMethod.Tab));
-        Control[] tabStops = bar.VisibleControls().Skip(2)
-            .OfType<Button>().Where(control => control.IsEffectivelyEnabled && control.IsTabStop).Cast<Control>().ToArray();
+        Control[] tabStops = bar.VisibleControls().Skip(1)
+            .Where(control => control.IsEffectivelyEnabled && control.Focusable && control.IsTabStop).ToArray();
+        Assert.Same(bar.Position, tabStops[0]);
         Assert.Equal(5, tabStops.Count(control => control.Name?.StartsWith("InspectorStageBarRating", StringComparison.Ordinal) == true));
         foreach (Control target in tabStops)
         {
