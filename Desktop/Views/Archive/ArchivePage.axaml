@@ -649,6 +649,7 @@
                                                     <Style Selector="ListBoxItem.reader-highlight:not(:selected):not(:focus-visible) /template/ ContentPresenter">
                                                         <Setter Property="BorderBrush" Value="{DynamicResource Reader.Warning}" />
                                                         <Setter Property="BorderThickness" Value="{DynamicResource Workspace.Accent.SelectionBar.CardThickness}" />
+                                                        <Setter Property="Padding" Value="{DynamicResource Workspace.Reader.SelectedCardPadding}" />
                                                     </Style>
                                                 </ListBox.Styles>
                                                 <ListBox.ItemTemplate>
