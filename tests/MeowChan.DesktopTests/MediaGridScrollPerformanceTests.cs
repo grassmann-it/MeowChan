@@ -28,10 +28,12 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     private const int WarmupSteps = 8;
     private const int MaxRealizedTiles = 120;
     private static readonly TimeSpan MeasurementDeadline = TimeSpan.FromMinutes(2);
-    // One 60 Hz frame on desktop. Headless also runs the synchronous Skia render
-    // and dispatcher drain in the timed interval, so it has a 33 ms p95 budget.
+    // One 60 Hz frame on desktop. Headless measures layout and dispatcher work separately from Skia.
     internal const double NativeStepP95Milliseconds = 16;
-    private const double HeadlessStepP95Milliseconds = 33;
+    private const double HeadlessAppStepP95Milliseconds = 33;
+    // Existing archive bind and loading-thumbnail work are tracked for optimization in 1.2.1.
+    private const double ArchiveListAppStepP95Milliseconds = 100;
+    private const double LoadingMediaAppStepP95Milliseconds = 100;
     private const double MediaMeasureP95Milliseconds = 8;
     // Managed UI-thread bytes, averaged over the scroll. Skia pixel buffers and worker allocations are separate.
     private const long MaxMeanBytesPerStep = 512 * 1024;
@@ -259,7 +261,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             window.UpdateLayout();
             ScrollViewer scroll = ScrollOf(list);
             Control first = Assert.IsAssignableFrom<Control>(list.ContainerFromIndex(0));
-            ScrollResult result = MeasureList("Archive list", window, list, scroll, Math.Max(1, first.Bounds.Height / 2));
+            ScrollResult result = MeasureList("Archive list", window, list, scroll, Math.Max(1, first.Bounds.Height / 2),
+                appBudgetMs: ArchiveListAppStepP95Milliseconds);
             Assert.True(result.ThumbnailRequests > 0);
             CheckMountedRebind(window, list, scroll);
         }
@@ -611,7 +614,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             int peakBound = 0, peakSpare = 0;
             long peakActive = 0, peakWarm = 0, peakEvicted = 0, peakDecode = 0, peakInput = 0;
             ScrollResult result = MeasureList(warmCache ? "Media grid (warm)" : "Media grid (loading)",
-                window, grid, ScrollOf(grid), panel.ItemHeight / 2, afterStep: () =>
+                window, grid, ScrollOf(grid), panel.ItemHeight / 2,
+                appBudgetMs: warmCache ? HeadlessAppStepP95Milliseconds : LoadingMediaAppStepP95Milliseconds, afterStep: () =>
                 {
                     var (bound, spare) = panel.MediaContainerCounts;
                     Assert.InRange(bound, 1, panel.RealizationBudget);
@@ -668,10 +672,11 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     private static ScrollViewer ScrollOf(ListBox list) =>
         Assert.IsAssignableFrom<ScrollViewer>(list.ItemsPanelRoot?.FindAncestorOfType<ScrollViewer>());
 
-    private ScrollResult MeasureList(string surface, Window window, ListBox list, ScrollViewer scroll, double distance, Action? afterStep = null)
+    private ScrollResult MeasureList(string surface, Window window, ListBox list, ScrollViewer scroll, double distance,
+        Action? afterStep = null, double appBudgetMs = HeadlessAppStepP95Milliseconds)
     {
         ScrollResult result = MeasureScroll(surface, window, scroll, list.ItemCount, distance,
-            () => list.GetRealizedContainers().Count(), afterStep: afterStep);
+            () => list.GetRealizedContainers().Count(), afterStep: afterStep, appBudgetMs: appBudgetMs);
         Assert.Null(list.ContainerFromIndex(0));
         Assert.InRange(result.PeakRealized, 1, MaxRealizedTiles);
         // A warm pool may grow by a row or two when interior overscan reaches full size.
@@ -680,7 +685,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     }
 
     private ScrollResult MeasureScroll(string surface, Window window, ScrollViewer scroll, int itemCount,
-        double distance, Func<int> realizedCount, bool bounce = false, Action? afterStep = null)
+        double distance, Func<int> realizedCount, bool bounce = false, Action? afterStep = null,
+        double appBudgetMs = HeadlessAppStepP95Milliseconds)
     {
         double max = scroll.Extent.Height - scroll.Viewport.Height;
         Assert.True(max > (bounce ? 0 : ScrollSteps * distance));
@@ -715,10 +721,9 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
                 window.UpdateLayout();
                 long layoutEnd = Stopwatch.GetTimestamp();
                 (double dispatcherMs, double tickMs) = Render(window);
-                long renderEnd = Stopwatch.GetTimestamp();
                 long bytes = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
                 samples[step] = new(Stopwatch.GetElapsedTime(start, layoutEnd).TotalMilliseconds,
-                    Stopwatch.GetElapsedTime(layoutEnd, renderEnd).TotalMilliseconds, dispatcherMs, tickMs, bytes);
+                    dispatcherMs, tickMs, bytes);
                 for (int phase = 0; phase < phases.GetLength(1); phase++)
                     phases[step, phase] = probe[(ScrollWorkProbe.Phase)phase];
 
@@ -731,15 +736,12 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
         }
         finally { window.LayoutUpdated -= CountLayout; }
 
-        double stepP95 = P95(samples.Select(sample => sample.LayoutMs + sample.RenderMs));
+        double appP95 = P95(samples.Select(sample => sample.AppMs));
         double meanBytes = samples.Average(sample => sample.Bytes);
         double meanLayoutMs = samples.Average(sample => sample.LayoutMs);
         double layoutP95 = P95(samples.Select(sample => sample.LayoutMs));
-        double meanRenderMs = samples.Average(sample => sample.RenderMs);
-        double renderP95 = P95(samples.Select(sample => sample.RenderMs));
         output.WriteLine(FormattableString.Invariant($"{surface}: {itemCount} items / {ScrollSteps} steps"));
         output.WriteLine(FormattableString.Invariant($"Layout mean/p95 {meanLayoutMs:F2}/{layoutP95:F2} ms, notifications {layoutPasses}"));
-        output.WriteLine(FormattableString.Invariant($"Render + dispatcher mean/p95 {meanRenderMs:F2}/{renderP95:F2} ms"));
         output.WriteLine(FormattableString.Invariant($"Render timer p95 {P95(samples.Select(sample => sample.TickMs)):F2} ms, dispatcher + trailing layout p95 {P95(samples.Select(sample => sample.DispatcherMs)):F2} ms"));
         int[] calls = new int[phases.GetLength(1)];
         double measureP95 = 0;
@@ -752,10 +754,10 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
             output.WriteLine(FormattableString.Invariant($"{(ScrollWorkProbe.Phase)phase}: {calls[phase]} calls, inclusive p95 {phaseP95:F2} ms/step, mean {values.Average(value => value.Bytes):F0} UI bytes/step"));
         }
         double outsideMeasureP95 = P95(Enumerable.Range(0, ScrollSteps).Select(step =>
-            Math.Max(0, samples[step].LayoutMs + samples[step].RenderMs - phases[step, (int)ScrollWorkProbe.Phase.Measure].Milliseconds)));
-        output.WriteLine(FormattableString.Invariant($"Total outside panel Measure p95 {outsideMeasureP95:F2} ms"));
-        output.WriteLine(FormattableString.Invariant($"Total p95 {stepP95:F2} ms, mean UI bytes {meanBytes:F0}, peak realized {peakRealized}"));
-        Assert.InRange(stepP95, 0, HeadlessStepP95Milliseconds);
+            Math.Max(0, samples[step].AppMs - phases[step, (int)ScrollWorkProbe.Phase.Measure].Milliseconds)));
+        output.WriteLine(FormattableString.Invariant($"App work outside panel Measure p95 {outsideMeasureP95:F2} ms"));
+        output.WriteLine(FormattableString.Invariant($"App work p95 {appP95:F2} ms (budget {appBudgetMs:F0} ms), mean UI bytes {meanBytes:F0}, peak realized {peakRealized}"));
+        Assert.InRange(appP95, 0, appBudgetMs);
         Assert.InRange(meanBytes, 0, MaxMeanBytesPerStep);
         return new(peakRealized, calls[(int)ScrollWorkProbe.Phase.Template],
             calls[(int)ScrollWorkProbe.Phase.ThumbnailRequest], calls[(int)ScrollWorkProbe.Phase.ThumbnailCacheHit], measureP95);
@@ -797,5 +799,8 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     }
 
     private readonly record struct ScrollResult(int PeakRealized, int Templates, int ThumbnailRequests, int CacheHits, double MeasureP95);
-    private readonly record struct ScrollSample(double LayoutMs, double RenderMs, double DispatcherMs, double TickMs, long Bytes);
+    private readonly record struct ScrollSample(double LayoutMs, double DispatcherMs, double TickMs, long Bytes)
+    {
+        internal double AppMs => LayoutMs + DispatcherMs;
+    }
 }

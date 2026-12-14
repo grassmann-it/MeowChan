@@ -841,7 +841,8 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     Assert.True(bar.StepNeeds[bar.SpaceStep] <= bar.LabelBudget + 0.5);
                     Assert.InRange(bar.UnusedWidth, -ActionToolBarPanel.SlotTolerance, double.PositiveInfinity);
                     Assert.Same(switches, inline.Children[^1]);
-                    Assert.Same(fullscreen, inline.Children[^2]);
+                    Assert.Same(Find<Button>(archive, "ReaderSettingsOpen"), inline.Children[^2]);
+                    Assert.Same(fullscreen, inline.Children[^3]);
                     Assert.True(threadsToggle.IsEffectivelyVisible && mediaToggle.IsEffectivelyVisible);
                     Assert.All(bar.GeneratedItems.Where(item => item.IsVisible && !ActionToolBar.IsOmitted(item)),
                         item => Assert.NotEqual(inline.Children.Contains(item), bar.IsInOverflow(item)));

@@ -145,9 +145,6 @@ public sealed class HeaderIoMenuTests : IDisposable
         {
             if (popup == "history")
             {
-                await session.RememberReadingPositionAsync(new LocalReadingPosition("offline", "a", "1", "10", 0, "10", "A remembered thread"),
-                    session.ReadingPositionGeneration);
-                await window.RefreshReadingHistorySnapshotAsync();
                 Control historyTrigger = window.FindControl<Control>("ContinueReadingHistoryButton")!;
                 await BooruTestSupport.WaitAsync(() => historyTrigger.IsEffectivelyVisible && historyTrigger.IsEffectivelyEnabled,
                     "the reading history trigger for the saved place");
@@ -202,7 +199,7 @@ public sealed class HeaderIoMenuTests : IDisposable
             Assert.True(content.Focus(NavigationMethod.Tab));
             window.MouseMove(new Point(140, 420));
             await BooruTestSupport.WaitAsync(() => !frame.IsVisible && strip.IsVisible, "the floating header to hide again");
-        });
+        }, seedReadingHistory: popup == "history");
 
     [Fact]
     public void LinuxTrayOffersOneStatisticsTargetWithEitherSettingAndRestoresAHiddenWindow()
@@ -233,7 +230,7 @@ public sealed class HeaderIoMenuTests : IDisposable
         });
     }
 
-    private static void WithWindow(Func<MainWindow, DesktopSessionHost, Task> exercise) => BooruComponentDispatcher.Run(async () =>
+    private static void WithWindow(Func<MainWindow, DesktopSessionHost, Task> exercise, bool seedReadingHistory = false) => BooruComponentDispatcher.Run(async () =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profile = new();
@@ -245,6 +242,12 @@ public sealed class HeaderIoMenuTests : IDisposable
         }.SaveConfig(profile.Path);
         await using DesktopSessionHost session = new(profile.Path, [],
             updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
+        if (seedReadingHistory)
+        {
+            await session.StartAsync();
+            await session.RememberReadingPositionAsync(new LocalReadingPosition("offline", "a", "1", "10", 0, "10", "A remembered thread"),
+                session.ReadingPositionGeneration);
+        }
         await using MainWindow window = new(session) { Classes = { MotionPolicy.OffClass } };
         window.Show();
         window.PlatformImpl!.Activated?.Invoke();
