@@ -118,7 +118,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         Assert.Equal(rated || scored, summary.IsVisible);
         Assert.Equal(rated, ById<Border>(sidebar, "BooruMediaSummaryRating").IsVisible);
         Assert.False(HasFact("BooruMediaRating"));
-        Assert.Equal(rated, sidebar.Tags.GetVisualDescendants().OfType<SelectableTextBlock>()
+        Assert.Equal(rated && !tagged, sidebar.Tags.GetVisualDescendants().OfType<SelectableTextBlock>()
             .Any(control => control.Name == "BooruMediaRating" && control.IsEffectivelyVisible));
         Assert.Equal(scored, HasFact("BooruMediaScore"));
         Assert.Equal(tagged, sidebar.SourceTagsAvailable);
@@ -141,7 +141,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
     public void DetailRatingAndFactsSupportCopyEvenWhenTheProviderOmitsTags(BooruRating rating, string? raw = null) =>
         InWindow((harness, model, view, window) =>
         {
-            Config config = new() { BooruMediaInfoExpanded = false };
+            var closedInfo = new BooruDetailSectionChoices(Info: false);
+            Config config = new()
+            {
+                BooruDetailSections = new() { List = closedInfo, Grid = closedInfo, Gallery = closedInfo }
+            };
             List<bool> savedFacts = [];
             view.MediaSidebarSettings = new QuickSettingsHost
             {
@@ -259,14 +263,14 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                     IsBanned = false
                 });
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
-                BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101"),
+                BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101", rating: BooruRating.Questionable),
                     EmptyOrMissing(empty, BooruFieldPresence.Tags),
                     EmptyOrMissing(BooruUiFixtures.Post("103").Post, BooruFieldPresence.None))));
             view.SetResultView(BooruResultView.Grid, save: false);
             Search(model, view);
             BooruMediaSidebar sidebar = Sidebar(view);
             Assert.True(SourceTag(sidebar, "blue_eyes").IsEffectivelyVisible);
-            Assert.Equal(BooruText.Rating(BooruRating.General), ById<SelectableTextBlock>(sidebar.Tags, "BooruMediaRating").Text);
+            Assert.Equal(BooruText.Rating(BooruRating.Questionable), ById<SelectableTextBlock>(sidebar.Tags, "BooruMediaRating").Text);
             ToggleSourceTags(sidebar);
             ExpandInfo(sidebar, window);
             Assert.Equal("12", Fact<SelectableTextBlock>(sidebar, "BooruMediaScore").Text);
@@ -313,7 +317,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 .Append(new BooruTag(longTag, BooruTagCategory.General))
                 .Concat(Enumerable.Range(1, 16).Select(i => new BooruTag($"general_{i}", BooruTagCategory.General)))
                 .Append(new BooruTag("meta", BooruTagCategory.Meta)).ToArray();
-            var post = BooruPostView.From(BooruUiFixtures.Post("101").Post with { Tags = tags });
+            var post = BooruPostView.From(BooruUiFixtures.Post("101", rating: BooruRating.Questionable).Post with { Tags = tags });
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, post)));
             view.ConfigureMediaSidebarDetails(Config.GetBooruDetailOptions(new Config
@@ -375,6 +379,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             BooruPostView Post(string id, int count) => BooruPostView.From(BooruUiFixtures.Post(id).Post with { Tags = tags[..count] });
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, Post("101", 121), Post("102", 59))));
+            view.ConfigureMediaSidebarDetails(Config.GetBooruDetailOptions(new Config
+            {
+                BooruDetailFilterInlineWidth = 320,
+                BooruDetailFilterMinimumWidth = 140
+            }));
             window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
             Search(model, view);
             var sidebar = Sidebar(view);
@@ -399,11 +408,13 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             header.Width = 319;
             Settle(window);
             Assert.True(sidebar.TagFilter.Bounds.Top >= sidebar.TagsHeader.Bounds.Bottom);
-            double twoLines = header.Bounds.Height;
+            Assert.Equal(sidebar.TagsHeader.DesiredSize.Height + sidebar.TagFilter.DesiredSize.Height,
+                header.Bounds.Height, precision: 1);
             header.Width = 320;
             Settle(window);
             CheckInline();
-            Assert.Equal(40, twoLines - header.Bounds.Height);
+            Assert.Equal(Math.Max(sidebar.TagsHeader.DesiredSize.Height, sidebar.TagFilter.DesiredSize.Height),
+                header.Bounds.Height, precision: 1);
             foreach (string language in new[] { "en", "de" }.Concat(Texts.BundledPackCodes()).Distinct())
             {
                 Texts.SetLanguage(language);
@@ -454,6 +465,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             const int wideTagCount = MeowChan.Archive.BooruCatalogStore.MaximumTags;
             harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
                 BooruUiFixtures.Page(query, page, true, Post("101", 59), Post("102", 121), Post("103", wideTagCount))));
+            view.ConfigureMediaSidebarDetails(Config.GetBooruDetailOptions(new Config
+            {
+                BooruDetailFilterInlineWidth = 320,
+                BooruDetailFilterMinimumWidth = 140
+            }));
             window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
             window.Activate();
             Texts.SetLanguage("en");
@@ -743,7 +759,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
         if (sidebar.IsVisualAncestorOf(sidebar.Facts))
             Assert.True(In(sidebar.Facts, sidebar).Bottom <= sidebar.Bounds.Height);
         else
-            Assert.IsType<PopupRoot>(TopLevel.GetTopLevel(sidebar.Facts));
+            Assert.IsType<OverlayPopupHost>(sidebar.Facts.FindAncestorOfType<OverlayPopupHost>());
     });
 
     [Theory]
@@ -850,9 +866,9 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             BooruTagCategory.Artist, BooruTagCategory.Copyright, BooruTagCategory.Character,
             BooruTagCategory.General, BooruTagCategory.Meta, BooruTagCategory.Unknown
         ];
-        string[] labels = ["Artist", "Copyright", "Character", "General", "Meta", "Other"];
+        string[] labels = ["Artist", "Copyright", "Character", "General", "Meta", "Sonstige"];
         BooruTag[] tags = categories.Select((category, index) => new BooruTag("chip_" + index, category)).ToArray();
-        BooruPostView post = BooruPostView.From(BooruUiFixtures.Post("101").Post with { Tags = tags });
+        BooruPostView post = BooruPostView.From(BooruUiFixtures.Post("101", rating: BooruRating.Questionable).Post with { Tags = tags });
         harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
             BooruUiFixtures.Page(query, page, true, post)));
         view.ApplyMediaSidebarPlacement(MediaSidebarPlacement.Right);

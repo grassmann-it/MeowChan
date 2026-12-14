@@ -344,7 +344,9 @@ public sealed class BooruMediaSidebarTests
                 return Task.CompletedTask;
             });
             RestoreStageWidth();
-            harness.Serve(pages: 1, perPage: 2);
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true, BooruUiFixtures.Post("101", rating: BooruRating.Questionable),
+                    BooruUiFixtures.Post("102"))));
             Search(model, view);
             view.RestoreMediaSidebarDock(placement, 430);
             Settle(window);
@@ -391,7 +393,7 @@ public sealed class BooruMediaSidebarTests
         });
 
     [Fact]
-    public void HorizontalDockUsesThePreviewAspectAndItsDetailsThreshold() =>
+    public void HorizontalDockKeepsTheStageWidthAcrossPreviewAspectsAndSplitsAtItsDetailsThreshold() =>
         InWindow((harness, model, view, window) =>
         {
             double? storedWidth = null;
@@ -414,11 +416,11 @@ public sealed class BooruMediaSidebarTests
                 window.PlatformImpl!.Resize(new Size(width, 860), WindowResizeReason.User);
                 view.RestoreMediaSidebarDock(placement, 280);
                 SettlePreview(sidebar, window);
-                CheckWidth(0.75);
+                CheckWidth();
                 ContextGestures.Click(sidebar.Navigation.Next);
                 SettlePreview(sidebar, window);
                 Assert.Equal("102", view.CursorPostId);
-                CheckWidth(4d / 3);
+                CheckWidth();
                 ContextGestures.Click(sidebar.Navigation.Previous);
                 SettlePreview(sidebar, window);
                 Assert.Equal("101", view.CursorPostId);
@@ -437,10 +439,10 @@ public sealed class BooruMediaSidebarTests
                 Assert.Equal(detailsWidth == 624, tags.Top == info.Top);
             }
 
-            void CheckWidth(double factor)
+            void CheckWidth()
             {
                 Rect stage = In(sidebar.PreviewFrameForTests, sidebar);
-                Assert.Equal(Math.Min(sidebar.Bounds.Width * .4, stage.Height * factor), stage.Width, 0);
+                Assert.Equal(Math.Min(sidebar.Bounds.Width * .4, stage.Height * (4d / 3)), stage.Width, 0);
                 Assert.True(stage.Right < In(sidebar.TagsHeader, sidebar).Left);
             }
         });
@@ -484,7 +486,13 @@ public sealed class BooruMediaSidebarTests
     [Fact]
     public void DisclosuresSaveToTheExistingPreferencesAndRestoreWithThePanel() => InWindow((harness, model, view, window) =>
     {
-        Config config = new() { BooruMediaInfoExpanded = false, BooruSourceTagsExpanded = false };
+        var closed = new BooruDetailSectionChoices(Info: false, Tags: false);
+        Config config = new()
+        {
+            BooruMediaInfoExpanded = false,
+            BooruSourceTagsExpanded = false,
+            BooruDetailSections = new() { List = closed, Grid = closed, Gallery = closed }
+        };
         int saves = 0;
         view.MediaSidebarSettings = new QuickSettingsHost
         {
@@ -592,7 +600,8 @@ public sealed class BooruMediaSidebarTests
         sidebar.TagsHeader.BringIntoView();
         ContextGestures.Settle(TopLevel.GetTopLevel(sidebar)!);
         ContextGestures.Click(sidebar.TagsHeader);
-        BooruComponentDispatcher.WaitUntil(() => sidebar.TagsOpen == open && (sidebar.Tags.Content != null) == open,
+        BooruComponentDispatcher.WaitUntil(() => sidebar.TagsOpen == open
+            && sidebar.Tags.IsEffectivelyVisible == open && (!open || sidebar.Tags.Content != null),
             "the inline source tags disclosure");
     }
 
@@ -618,7 +627,7 @@ public sealed class BooruMediaSidebarTests
     }
 
     private static MenuItem MenuItemById(ItemsControl menu, string id) =>
-        Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == id);
+        Assert.Single(MediaMenuBuilder.MenuItems(menu), item => AutomationProperties.GetAutomationId(item) == id);
 
     [Fact]
     public void SidebarFollowsTheCursorAndKeepsItsPictureAcrossAListRebuild() => InWindow((harness, model, view, window) =>
@@ -1290,7 +1299,7 @@ public sealed class BooruMediaSidebarTests
         harness.Serve(pages: 1, perPage: 2);
         Search(model, view);
         BooruMediaSidebar sidebar = Sidebar(view);
-        Grid column = Assert.IsType<Grid>(sidebar.Parent);
+        Panel column = Assert.IsAssignableFrom<Panel>(sidebar.Parent);
         Grid layout = Assert.IsType<Grid>(column.Parent);
         Resize(window, 1840);
         Assert.Equal(600, sidebar.Bounds.Width);
