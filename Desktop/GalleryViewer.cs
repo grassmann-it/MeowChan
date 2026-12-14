@@ -2026,7 +2026,7 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
             fileAndPost.Children.Add(_galleryPostSection);
             fileAndPost.Children.Add(GalleryPostFooter(MediaInfoSectionKind.File, "media.fact.file", () => file));
             _context.Info = fileAndPost;
-            _context.Tags = GalleryPostFooter(MediaInfoSectionKind.Tags, "media.sections.tags", BuildPostTagsSection);
+            _context.Tags = _galleryTagsSection = GalleryPostFooter(MediaInfoSectionKind.Tags, "media.sections.tags", BuildPostTagsSection);
             if (_tagNames != null)
             {
                 Button edit = ContextCommand(actions, "GalleryPostTagsEdit", Texts.T("gallery.post.tags.tagMedia"),

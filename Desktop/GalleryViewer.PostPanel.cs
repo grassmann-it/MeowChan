@@ -37,6 +37,7 @@ internal sealed partial class GalleryViewer
     }
 
     private MediaInfoSection? _galleryPostSection;
+    private MediaInfoSection? _galleryTagsSection;
     internal MediaSectionPreferences PostSectionPreferences { get; set; } = MediaSectionPreferences.GalleryDefaults;
     internal Action<MediaSectionPreferences>? SavePostSectionPreferences { get; init; }
     internal Func<ReaderSpoilerMode>? ReadPostSectionSpoilers { get; init; }
@@ -73,6 +74,8 @@ internal sealed partial class GalleryViewer
     {
         if (_postTagsSlot != null) _postTagsSlot.Content = null;
         _galleryPostSection?.Clear();
+        _galleryTagsSection?.Clear();
+        _galleryTagsSection = null;
         _postLabel?.InvalidateTarget();
     }
 
