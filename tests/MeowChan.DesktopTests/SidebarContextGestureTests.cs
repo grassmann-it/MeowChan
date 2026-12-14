@@ -359,11 +359,18 @@ public sealed class SidebarContextGestureTests
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.SidebarInlineVideo);
         await page.InlineVideo.ConfigureAsync(page.InlineVideo.Options with { Enabled = true, SidebarAutoplay = false });
         slot.Offer(page.InlineVideo, "idle-video", _ => Task.FromResult<GalleryEntry?>(null), "Video with narrow poster");
+        // Give the idle slot a wider frame than its poster and test the arranged hit area.
+        sidebar.SetVideoFrameAspect(null);
+        sidebar.FrameArea.MinWidth = 160;
+        Image poster = Picture(sidebar);
+        poster.HorizontalAlignment = HorizontalAlignment.Center;
+        poster.MaxWidth = 64;
         ContextGestures.Settle(window);
         Button activator = slot.Activator;
         Assert.True(activator.IsEffectivelyVisible);
-        Image poster = Picture(sidebar);
         Point posterCenter = Assert.IsType<Point>(poster.TranslatePoint(new Rect(poster.Bounds.Size).Center, activator));
+        Point hitPoint = Assert.IsType<Point>(activator.TranslatePoint(posterCenter, window));
+        Assert.Contains(activator, Assert.IsAssignableFrom<Visual>(window.InputHitTest(hitPoint)).GetSelfAndVisualAncestors());
         Point margin = PointOutsidePicture(activator, poster);
 
         ContextGestures.MiddleClick(activator, margin);

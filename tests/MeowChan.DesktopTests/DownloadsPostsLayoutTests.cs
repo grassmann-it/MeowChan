@@ -282,6 +282,7 @@ public sealed class DownloadsPostsLayoutTests
         {
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
+            list.SetDecodePaused(false);
             ContextGestures.Settle(window);
 
             await BooruTestSupport.WaitAsync(() => posts.All(post => list.CanShowReplies(post.Id)),
