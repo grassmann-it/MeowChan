@@ -216,7 +216,8 @@ public sealed class QuickWinMenusDeleteTests : IDisposable
             {
                 MenuProbe.Entry favorite = Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "favorites.toggle");
                 Assert.True(favorite.Enabled);
-                Assert.True(favorite.Item.IsChecked);
+                Assert.Equal(Texts.T("viewer.favorite.remove"), Avalonia.Automation.AutomationProperties.GetName(favorite.Item));
+                Assert.True(favorite.HasIcon(WorkspaceIcons.HeartFilled));
                 favorite.Activate();
             }
         });

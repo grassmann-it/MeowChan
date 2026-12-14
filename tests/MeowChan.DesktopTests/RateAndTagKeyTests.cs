@@ -623,7 +623,7 @@ public sealed class RateAndTagMediaPageKeyTests
         TaskCompletionSource closed = new();
         List<Opened> opened = RecordPopovers(fixture, closed.Task);
         fixture.Grid.Selection.SelectRange(0, 1);
-        Control origin = fixture.ShowPanelOn(2);
+        Control origin = fixture.ShowPanelOn(2, withPicture: true);
         ReaderMediaSidebar panel = fixture.PanelView!;
         BooruComponentDispatcher.Wait(panel.MetadataTask, "the displayed panel revision");
         panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Off" });

@@ -56,6 +56,8 @@ public partial class ReaderAndRasterDeltaTests
         old.Add(await PublishLastTagChangeAsync(page, library));
 
         Assert.Equal(11, old.Count);
+        // Let the completed count's dispatcher continuation unwind before testing reachability.
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
