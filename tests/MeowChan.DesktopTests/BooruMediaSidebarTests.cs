@@ -1846,6 +1846,7 @@ public sealed class BooruMediaSidebarTests
             void AssertInfoLabelVisible()
             {
                 Assert.True(sidebar.Info.IsEffectivelyVisible);
+                Assert.False(sidebar.ContentScroll.IsVisualAncestorOf(sidebar.Info));
                 Assert.True(infoHeading.IsEffectivelyVisible);
                 Assert.Equal(Texts.T("gallery.toolbar.label.info"), infoHeading.Text);
                 Assert.True(infoHeading.Bounds.Width > 16);

@@ -38,6 +38,7 @@ internal sealed partial class BooruMediaSidebar
     };
     private readonly Grid _detailsColumn = new() { RowDefinitions = new("Auto,*,Auto") };
     private readonly Grid _sections = new();
+    private readonly Panel _scrollingTags = new();
     private readonly StackPanel _collapsedSections = new() { Name = "BooruMediaCollapsedSections" };
     private readonly StackPanel _infoSection = new() { Margin = new Thickness(0, WorkspaceMetrics.Space8, 0, 0) };
     private readonly StackPanel _infoBody = new();
@@ -279,8 +280,9 @@ internal sealed partial class BooruMediaSidebar
         _infoSection.Children.AddRange([Info, _bottomInfoHeading, _infoBody, _infoPopup]);
         _tagHeadingLayout = new TagHeadingLayout(TagsHeader, _tagsHeading, TagFilter);
         _tagsSection.Children.AddRange([_tagHeadingLayout, Tags]);
-        _contentScroll.Content = _sections;
-        _sections.Children.AddRange([_tagsSection, _infoSection]);
+        _scrollingTags.Children.Add(_tagsSection);
+        _contentScroll.Content = _scrollingTags;
+        _sections.Children.AddRange([_contentScroll, _infoSection]);
         _actionLine.Children.AddRange([Navigation, Actions]);
         SetColumn(Actions, 1);
         _body.Children.AddRange([_previewFrame, _detailsColumn]);
@@ -633,9 +635,8 @@ internal sealed partial class BooruMediaSidebar
             SetRow(_sections, 1);
         }
         int scrollRow = GetRow(_sections);
-        SetRow(_contentScroll, scrollRow);
         SetRow(_collapsedSections, scrollRow + 1);
-        _detailsColumn.Children.AddRange([_contentScroll, _collapsedSections]);
+        _detailsColumn.Children.AddRange([_sections, _collapsedSections]);
         _body.RowDefinitions = new RowDefinitions(_isBottomDock ? "*" : "Auto,*");
         SetColumnSpan(_previewFrame, _isBottomDock ? 1 : 3);
         SetColumn(_stageGrip, 1);
@@ -679,9 +680,8 @@ internal sealed partial class BooruMediaSidebar
         _sections.ColumnSpacing = split ? SectionGap : 0;
         _sections.ColumnDefinitions = new ColumnDefinitions("*");
         if (split) _sections.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(DetailOptions.InfoColumnWidth)));
-        _sections.RowDefinitions = new RowDefinitions(split ? "Auto" : "Auto,Auto");
+        _sections.RowDefinitions = new RowDefinitions(split ? "*" : "*,Auto");
         SetColumn(_infoSection, split ? 1 : 0);
-        SetRow(_tagsSection, 0);
         SetRow(_infoSection, split ? 0 : 1);
         _splitSections = split;
     }
@@ -747,7 +747,7 @@ internal sealed partial class BooruMediaSidebar
             else MeasureInfo(split ? DetailOptions.InfoColumnWidth : detailsWidth, detailsHeight - MinimumTagsHeight());
             PlaceSectionDisclosures(split);
             _collapsedSections.Measure(new Size(detailsWidth, double.PositiveInfinity));
-            _contentScroll.MaxHeight = Math.Max(0, detailsHeight - _collapsedSections.DesiredSize.Height);
+            _sections.MaxHeight = Math.Max(0, detailsHeight - _collapsedSections.DesiredSize.Height);
         }
         else
         {
@@ -765,17 +765,21 @@ internal sealed partial class BooruMediaSidebar
             if (_sectionChoices != null) FitSections(width, autoRoom, split: false);
             else MeasureInfo(width, remaining - MinimumTagsHeight());
             PlaceSectionDisclosures(split: false);
-            _sections.Measure(new Size(width, double.PositiveInfinity));
+            Size unconstrained = new(width, double.PositiveInfinity);
+            _tagsSection.Measure(unconstrained);
+            _infoSection.Measure(unconstrained);
             _collapsedSections.Measure(new Size(width, double.PositiveInfinity));
             double collapsedHeight = _collapsedSections.DesiredSize.Height;
             bool hasManualOpen = _sectionChoices == null
                 ? Info.IsChecked == true || TagsOpen
                 : _sectionChoices.Tags == true || _sectionChoices.Info == true;
             double detailsCap = _showPreview ? (hasManualOpen ? manualRoom : Math.Max(collapsedHeight, autoRoom)) : remaining;
-            double openScrollHeight = Math.Max(0, Math.Min(detailsCap - collapsedHeight, _sections.DesiredSize.Height));
-            double detailsHeight = Math.Min(manualRoom, collapsedHeight + openScrollHeight);
+            double openTagsHeight = _contentScroll.IsVisible ? _tagsSection.DesiredSize.Height : 0;
+            double openInfoHeight = ReferenceEquals(_infoSection.Parent, _sections) ? _infoSection.DesiredSize.Height : 0;
+            double openHeight = Math.Clamp(detailsCap - collapsedHeight, 0, openTagsHeight + openInfoHeight);
+            double detailsHeight = Math.Min(manualRoom, collapsedHeight + openHeight);
             _previewFrame.Height = _showPreview ? Math.Max(0, remaining - detailsHeight) : 0;
-            _contentScroll.MaxHeight = openScrollHeight;
+            _sections.MaxHeight = openHeight;
         }
         return base.MeasureOverride(availableSize);
     }
@@ -785,20 +789,11 @@ internal sealed partial class BooruMediaSidebar
         bool infoOpen = (_sectionChoices == null && _isBottomDock || Info.IsChecked == true) && !_compactInfo;
         bool collapseTags = !split && !TagsOpen;
         bool collapseInfo = !split && !infoOpen;
-        MoveSection(_tagsSection, collapseTags ? _collapsedSections : _sections, collapseTags ? 0 : -1);
+        MoveSection(_tagsSection, collapseTags ? _collapsedSections : _scrollingTags, collapseTags ? 0 : -1);
         MoveSection(_infoSection, collapseInfo ? _collapsedSections : _sections, -1);
-        if (!split)
-        {
-            SetColumn(_infoSection, 0);
-            SetRow(_tagsSection, 0);
-            SetRow(_infoSection, ReferenceEquals(_tagsSection.Parent, _sections) ? 1 : 0);
-        }
-        else
-        {
-            SetColumn(_infoSection, 1);
-            SetRow(_tagsSection, 0);
-            SetRow(_infoSection, 0);
-        }
+        SetColumn(_infoSection, split ? 1 : 0);
+        SetRow(_infoSection, split ? 0 : 1);
+        _contentScroll.IsVisible = !collapseTags && _tagsSection.IsVisible;
         _collapsedSections.IsVisible = _collapsedSections.Children.Count > 0;
     }
 
