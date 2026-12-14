@@ -89,6 +89,19 @@ internal sealed partial class BooruWorkbenchView
         BooruDisabledSourceInfo? disabled = _model.FindDisabledSource(view.ProviderId, view.InstanceId);
         if (disabled is null)
         {
+            if (_model.FindStartingSource(view.ProviderId, view.InstanceId) is { } starting)
+            {
+                string startingText = Texts.T("booru.startingSource.banner", starting.Source.Name);
+                _disabledSourceHost.Classes.Set("workspace-warning-surface", false);
+                _disabledSourceText.Classes.Set("workspace-status-warning", false);
+                _disabledSourceText.Text = startingText;
+                AutomationProperties.SetName(_disabledSourceText, startingText);
+                _disabledSourceAccountNote.IsVisible = false;
+                _disabledSourceEnable.IsVisible = false;
+                _disabledSourceError.IsVisible = false;
+                _disabledSourceHost.IsVisible = true;
+                return;
+            }
             _disabledSourceHost.IsVisible = false;
             _disabledSourceError.IsVisible = false;
             return;
@@ -98,6 +111,8 @@ internal sealed partial class BooruWorkbenchView
             _disabledSourceErrorTarget = disabled.Source.SourceId;
             _disabledSourceErrorMessage = null;
         }
+        _disabledSourceHost.Classes.Set("workspace-warning-surface", true);
+        _disabledSourceText.Classes.Set("workspace-status-warning", true);
         string bannerText = Texts.T("booru.disabledSource.banner", disabled.Source.Name);
         string buttonLabel = Texts.T(_enablingDisabledSource
             ? "booru.disabledSource.enabling"
@@ -107,6 +122,7 @@ internal sealed partial class BooruWorkbenchView
             ? Texts.T("booru.disabledSource.accountSeparate")
             : string.Empty;
         _disabledSourceAccountNote.IsVisible = disabled.RequiresAccount;
+        _disabledSourceEnable.IsVisible = true;
         _disabledSourceEnable.Content = buttonLabel;
         _disabledSourceEnable.IsEnabled = !_enablingDisabledSource && EnableDisabledSource != null;
         AutomationProperties.SetName(_disabledSourceText, bannerText);

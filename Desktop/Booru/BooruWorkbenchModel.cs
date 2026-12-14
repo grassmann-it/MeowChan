@@ -52,11 +52,20 @@ internal sealed class BooruWorkbenchModel : IDisposable
             active.Search.ProviderId == installed.Source.SourceId
             && active.Search.InstanceId == MeowChan.Booru.BooruPostKey.DefaultInstance));
 
-    internal IReadOnlyList<BooruDisabledSourceInfo> DisabledSources => InstalledOnly(Sources, InstalledSources).ToArray();
+    internal IReadOnlyList<BooruDisabledSourceInfo> DisabledSources =>
+        InstalledOnly(Sources, InstalledSources).Where(item => item.IsDisabled).ToArray();
+    internal IReadOnlyList<BooruDisabledSourceInfo> StartingSources =>
+        InstalledOnly(Sources, InstalledSources).Where(item => item.State == BooruInactiveSourceState.Starting).ToArray();
     internal BooruDisabledSourceInfo? FindDisabledSource(string sourceId, string instanceId) =>
-        FindDisabledSource(sourceId, instanceId, Sources, InstalledSources);
+        instanceId == MeowChan.Booru.BooruPostKey.DefaultInstance
+            ? DisabledSources.FirstOrDefault(item => item.Source.SourceId == sourceId)
+            : null;
+    internal BooruDisabledSourceInfo? FindStartingSource(string sourceId, string instanceId) =>
+        instanceId == MeowChan.Booru.BooruPostKey.DefaultInstance
+            ? StartingSources.FirstOrDefault(item => item.Source.SourceId == sourceId)
+            : null;
 
-    internal static BooruDisabledSourceInfo? FindDisabledSource(string sourceId, string instanceId,
+    internal static BooruDisabledSourceInfo? FindInstalledInactiveSource(string sourceId, string instanceId,
         IReadOnlyList<BooruWorkbenchServices> sources, IReadOnlyList<BooruDisabledSourceInfo> installedSources) =>
         instanceId == MeowChan.Booru.BooruPostKey.DefaultInstance
             ? InstalledOnly(sources, installedSources).FirstOrDefault(item => item.Source.SourceId == sourceId)

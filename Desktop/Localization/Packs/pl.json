@@ -8069,6 +8069,8 @@
     "booru.disabledSource.enableTip": "Włącza {0} bezpośrednio tutaj, bez przechodzenia na stronę Wtyczek.",
     "booru.disabledSource.pickerTip": "Źródło {0} jest wyłączone. Wybierz je, aby włączyć je bezpośrednio na tej karcie.",
     "booru.disabledSource.accountSeparate": "Dane logowania konta pozostają oddzielne w Ustawienia → Źródła / Konta.",
+    "booru.startingSource.state": "Uruchamianie…",
+    "booru.startingSource.banner": "Uruchamianie {0}…",
     "reader.link.openInBooru": "Otwórz w Booru ({0})",
     "reader.link.openInBooruDisabled": "Otwórz w Booru ({0} — wyłączone)",
     "sources.inline.unavailable": "Ta wtyczka źródła jest obecnie niedostępna.",

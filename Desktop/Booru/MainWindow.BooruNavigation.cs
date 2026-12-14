@@ -132,7 +132,8 @@ public partial class MainWindow
             return true;
         }
         IReadOnlyList<BooruWorkbenchServices> sources = _session.ActiveBooruServices;
-        if (_booruPage is { } current && current.HasSources(sources))
+        IReadOnlyList<BooruDisabledSourceInfo> installedSources = _session.GetInstalledBooruWorkbenchSources();
+        if (_booruPage is { } current && current.HasSources(sources) && current.HasInstalledSources(installedSources))
         {
             if (!ReferenceEquals(BooruPageHost.Content, current)) BooruPageHost.Content = current;
             return true;
@@ -149,7 +150,6 @@ public partial class MainWindow
         // same provider id. Never let callbacks from the previous page reach the new one.
         DisposeBooruPage();
         DisposeStartupPlaceholder(WorkspacePage.Booru);
-        IReadOnlyList<BooruDisabledSourceInfo> installedSources = _session.GetInstalledBooruWorkbenchSources();
         BooruPage page = new(services, sources, installedSources: installedSources, watcherList: _session.GetBooruWatcherList);
         page.View.EditContent = () => RequestBooruContentChoice();
         page.View.EnableDisabledSource = EnableDisabledBooruSourceFromWorkbenchAsync;
@@ -282,7 +282,10 @@ public partial class MainWindow
         if (_isClosing) return;
 
         _settingsEditor?.SetBooruTabSources(_session.ActiveBooruServices.Select(source => source.Search));
-        if (_booruPage is { } page && !page.HasSources(_session.ActiveBooruServices)) DisposeBooruPage();
+        if (_booruPage is { } page
+            && (!page.HasSources(_session.ActiveBooruServices)
+                || !page.HasInstalledSources(_session.GetInstalledBooruWorkbenchSources())))
+            DisposeBooruPage();
         if (_selectedPage == WorkspacePage.Booru && HasLiveBooruWorkbench)
         {
             _booruUnavailableNavigation.Clear();

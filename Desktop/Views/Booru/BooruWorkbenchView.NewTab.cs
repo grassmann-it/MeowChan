@@ -208,6 +208,7 @@ internal sealed partial class BooruWorkbenchView
     internal const string NewTabSourcesSectionName = "BooruNewTabSourcesSection";
     internal const string NewTabSourcesGridName = "BooruNewTabSourcesGrid";
     internal const string NewTabSourcePrefix = "BooruNewTabSource:";
+    internal const string NewTabStartingSourcePrefix = "BooruNewTabStartingSource:";
     internal const string NewTabMemorySectionName = "BooruNewTabMemorySection";
     internal const string NewTabDisabledSectionName = "BooruNewTabDisabledSection";
     internal const string NewTabDisabledGridName = "BooruNewTabDisabledGrid";
@@ -276,6 +277,7 @@ internal sealed partial class BooruWorkbenchView
     };
 
     private readonly List<(Button Button, BooruWorkbenchServices Source)> _newTabSourceButtons = new();
+    private readonly List<(Border Card, BooruDisabledSourceInfo Info)> _newTabStartingCards = new();
     private readonly List<(Border Card, Button Enable, BooruDisabledSourceInfo Info)> _newTabDisabledCards = new();
     private readonly HashSet<BooruSearchMemoryScope> _newTabPinnedScopes = new();
     private BooruSearchMemoryStore? _newTabPinnedStore;
@@ -299,6 +301,9 @@ internal sealed partial class BooruWorkbenchView
 
     internal IReadOnlyList<string> NewTabEnabledSourceIdsForTests =>
         _newTabSourceButtons.Select(item => item.Source.Search.ProviderId).ToArray();
+
+    internal IReadOnlyList<string> NewTabStartingSourceIdsForTests =>
+        _newTabStartingCards.Select(item => item.Info.Source.SourceId).ToArray();
 
     internal IReadOnlyList<string> NewTabDisabledSourceIdsForTests =>
         _newTabDisabledCards.Select(item => item.Info.Source.SourceId).ToArray();
@@ -455,12 +460,13 @@ internal sealed partial class BooruWorkbenchView
         RefreshNewTabPinnedSources();
 
         IReadOnlyList<BooruWorkbenchServices> enabled = BooruNewTabPresentation.OrderEnabledSources(_model.Sources, _newTabPinnedScopes);
+        IReadOnlyList<BooruDisabledSourceInfo> starting = _model.StartingSources;
         IReadOnlyList<BooruDisabledSourceInfo> disabled = _model.DisabledSources;
 
         string sourcesHeading = Texts.T("booru.empty.newTab.sources");
         _newTabSourcesHeading.Text = sourcesHeading;
         AutomationProperties.SetName(_newTabSourcesGrid, sourcesHeading);
-        _newTabSourcesSection.IsVisible = enabled.Count > 0;
+        _newTabSourcesSection.IsVisible = enabled.Count > 0 || starting.Count > 0;
 
         string memoryHeading = Texts.T(SearchMemoryIsPrivate ? "booru.searchMemory.pins" : "booru.empty.newTab.recentAndSaved");
         _newTabMemoryHeading.Text = memoryHeading;
@@ -475,30 +481,44 @@ internal sealed partial class BooruWorkbenchView
             Texts.Language,
             string.Join('|', enabled.Select(item => item.Search.ProviderId + "\0" + item.Search.InstanceId + "\0" + item.Search.ProviderName
                 + "\0" + ResolveEffectiveMaturity(item.PluginId, item.Source))),
+            string.Join('|', starting.Select(item => item.Source.SourceId + "\0" + item.Source.Name + "\0" + item.RequiresAccount
+                + "\0" + ResolveEffectiveMaturity(item.PluginId, item.Source))),
             string.Join('|', disabled.Select(item => item.Source.SourceId + "\0" + item.Source.Name + "\0" + item.RequiresAccount
                 + "\0" + ResolveEffectiveMaturity(item.PluginId, item.Source))));
 
         if (!string.Equals(_newTabSourcesBuildKey, buildKey, StringComparison.Ordinal))
         {
             _newTabSourcesBuildKey = buildKey;
-            RebuildNewTabSourceGrids(enabled, disabled);
+            RebuildNewTabSourceGrids(enabled, starting, disabled);
         }
 
         UpdateNewTabSourceStates(view);
     }
 
-    private void RebuildNewTabSourceGrids(IReadOnlyList<BooruWorkbenchServices> enabled, IReadOnlyList<BooruDisabledSourceInfo> disabled)
+    private void RebuildNewTabSourceGrids(IReadOnlyList<BooruWorkbenchServices> enabled,
+        IReadOnlyList<BooruDisabledSourceInfo> starting, IReadOnlyList<BooruDisabledSourceInfo> disabled)
     {
         _newTabSourcesGrid.Children.Clear();
         _newTabSourceButtons.Clear();
+        _newTabStartingCards.Clear();
+        int totalSources = enabled.Count + starting.Count;
         for (int index = 0; index < enabled.Count; index++)
         {
             BooruWorkbenchServices source = enabled[index];
             Button tile = BuildEnabledSourceTile(source);
             AutomationProperties.SetPositionInSet(tile, index + 1);
-            AutomationProperties.SetSizeOfSet(tile, enabled.Count);
+            AutomationProperties.SetSizeOfSet(tile, totalSources);
             _newTabSourcesGrid.Children.Add(tile);
             _newTabSourceButtons.Add((tile, source));
+        }
+        for (int index = 0; index < starting.Count; index++)
+        {
+            BooruDisabledSourceInfo info = starting[index];
+            Border card = BuildStartingSourceTile(info);
+            AutomationProperties.SetPositionInSet(card, enabled.Count + index + 1);
+            AutomationProperties.SetSizeOfSet(card, totalSources);
+            _newTabSourcesGrid.Children.Add(card);
+            _newTabStartingCards.Add((card, info));
         }
 
         _newTabDisabledGrid.Children.Clear();
@@ -590,12 +610,9 @@ internal sealed partial class BooruWorkbenchView
         return tile;
     }
 
-    private (Border Card, Button Enable) BuildDisabledSourceTile(BooruDisabledSourceInfo info)
+    private Grid BuildInactiveSourceHeader(BooruDisabledSourceInfo info, string stateText)
     {
-        string cardName = NewTabDisabledSourcePrefix + info.Source.SourceId;
-        string enableName = NewTabEnableSourcePrefix + info.Source.SourceId;
         WrapPanel badges = BuildSourceBadges(info.PluginId, info.Source, info.RequiresAccount);
-
         Border monogram = BuildSourceMonogram(info.Source.SourceId, info.Source.Name);
         StackPanel copy = new()
         {
@@ -613,7 +630,7 @@ internal sealed partial class BooruWorkbenchView
                 },
                 new TextBlock
                 {
-                    Text = Texts.T("plugins.state.disabled"),
+                    Text = stateText,
                     Classes = { "workspace-meta" },
                     TextWrapping = TextWrapping.Wrap
                 }
@@ -628,6 +645,38 @@ internal sealed partial class BooruWorkbenchView
             Children = { monogram, copy }
         };
         Grid.SetColumn(copy, 1);
+        return header;
+    }
+
+    private Border BuildStartingSourceTile(BooruDisabledSourceInfo info)
+    {
+        string cardName = NewTabStartingSourcePrefix + info.Source.SourceId;
+        string state = Texts.T("booru.startingSource.state");
+        string tip = Texts.T("booru.startingSource.banner", info.Source.Name);
+        Border card = new()
+        {
+            Name = cardName, Opacity = 0.75, Focusable = true, IsTabStop = true,
+            Classes = { "workspace-card", "workspace-card-focusable", "booru-source-tile-starting" },
+            Child = BuildInactiveSourceHeader(info, state)
+        };
+        AutomationProperties.SetAutomationId(card, cardName);
+        AutomationProperties.SetControlTypeOverride(card, AutomationControlType.ListItem);
+        AutomationProperties.SetName(card, BuildInactiveSourceAccessibleName(info, state));
+        AutomationProperties.SetHelpText(card, tip);
+        ToolTip.SetTip(card, tip);
+        card.KeyDown += (_, e) =>
+        {
+            if (!_closed && !e.Handled && !ShortcutServiceCapturing() && e.KeyModifiers == KeyModifiers.None && ReferenceEquals(e.Source, card))
+                OnSourceGridKeyDown(_newTabSourcesGrid, card, e);
+        };
+        return card;
+    }
+
+    private (Border Card, Button Enable) BuildDisabledSourceTile(BooruDisabledSourceInfo info)
+    {
+        string cardName = NewTabDisabledSourcePrefix + info.Source.SourceId;
+        string enableName = NewTabEnableSourcePrefix + info.Source.SourceId;
+        Grid header = BuildInactiveSourceHeader(info, Texts.T("plugins.state.disabled"));
 
         Button enable = new()
         {
@@ -783,9 +832,12 @@ internal sealed partial class BooruWorkbenchView
         return string.Join(Environment.NewLine, lines);
     }
 
-    private string BuildDisabledSourceAccessibleName(BooruDisabledSourceInfo info)
+    private string BuildDisabledSourceAccessibleName(BooruDisabledSourceInfo info) =>
+        BuildInactiveSourceAccessibleName(info, Texts.T("plugins.state.disabled"));
+
+    private string BuildInactiveSourceAccessibleName(BooruDisabledSourceInfo info, string stateText)
     {
-        List<string> parts = [info.Source.Name, Texts.T("plugins.state.disabled")];
+        List<string> parts = [info.Source.Name, stateText];
         SourceWordingMaturity maturity = ResolveEffectiveMaturity(info.PluginId, info.Source);
         if (maturity is SourceWordingMaturity.Beta or SourceWordingMaturity.Experimental)
             parts.Add(SourceWording.MaturityText(maturity));

@@ -7846,6 +7846,8 @@
     "booru.disabledSource.enableTip": "直接在此启用 {0}，无需切换到插件页面。",
     "booru.disabledSource.pickerTip": "{0} 已停用。选择它即可直接在此标签页中启用。",
     "booru.disabledSource.accountSeparate": "账号凭据仍在“设置 → 来源 / 账号”中单独管理。",
+    "booru.startingSource.state": "正在启动…",
+    "booru.startingSource.banner": "正在启动来源 {0}…",
     "reader.link.openInBooru": "在 Booru 中打开（{0}）",
     "reader.link.openInBooruDisabled": "在 Booru 中打开（{0} — 已停用）",
     "sources.inline.unavailable": "此来源插件当前不可用。",

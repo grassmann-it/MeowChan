@@ -37,19 +37,18 @@ internal sealed partial class BooruWorkbenchView
     private ComboBox BuildSourcePicker()
     {
         AutomationProperties.SetAutomationId(_sourcePicker, _sourcePicker.Name);
-        IReadOnlyList<BooruDisabledSourceInfo> inactive = _model.DisabledSources;
         ComboBoxItem[] items = _model.Sources.Select(source => new ComboBoxItem
         {
-            Content = source.Search.ProviderName,
-            Tag = source.Search
-        }).Concat(inactive.Select(disabled =>
+            Content = source.Search.ProviderName, Tag = source.Search
+        }).Concat(_model.StartingSources.Select(starting =>
         {
-            ComboBoxItem item = new()
-            {
-                IsEnabled = true,
-                Opacity = 0.75,
-                Tag = disabled
-            };
+            ComboBoxItem item = new() { IsEnabled = false, Opacity = 0.75, Tag = starting };
+            item.Classes.Add("booru-source-starting");
+            ToolTip.SetShowOnDisabled(item, true);
+            return item;
+        })).Concat(_model.DisabledSources.Select(disabled =>
+        {
+            ComboBoxItem item = new() { IsEnabled = true, Opacity = 0.75, Tag = disabled };
             item.Classes.Add("booru-source-disabled");
             return item;
         })).ToArray();
@@ -65,7 +64,7 @@ internal sealed partial class BooruWorkbenchView
             _autoSubmitOnEnableTabId = null;
             if (selected.Tag is IBooruSearchPort source)
                 SearchTabs.SelectSource(source.ProviderId, source.InstanceId);
-            else if (selected.Tag is BooruDisabledSourceInfo disabled)
+            else if (selected.Tag is BooruDisabledSourceInfo { IsDisabled: true } disabled)
                 SearchTabs.SelectDisabledSource(disabled.Source);
         };
         return _sourcePicker;
@@ -78,12 +77,13 @@ internal sealed partial class BooruWorkbenchView
         _sourcePicker.PlaceholderText = label;
         AutomationProperties.SetName(_sourcePicker, label);
         foreach (ComboBoxItem item in items)
-            if (item.Tag is BooruDisabledSourceInfo disabled)
+            if (item.Tag is BooruDisabledSourceInfo inactive)
             {
-                string text = disabled.Source.Name + " · " + Texts.T("plugins.state.disabled");
+                string state = Texts.T(inactive.IsDisabled ? "plugins.state.disabled" : "booru.startingSource.state");
+                string text = inactive.Source.Name + " · " + state;
                 item.Content = text;
                 AutomationProperties.SetName(item, text);
-                string tip = Texts.T("booru.disabledSource.pickerTip", disabled.Source.Name);
+                string tip = Texts.T(inactive.IsDisabled ? "booru.disabledSource.pickerTip" : "booru.startingSource.banner", inactive.Source.Name);
                 AutomationProperties.SetHelpText(item, tip);
                 ToolTip.SetTip(item, tip);
             }

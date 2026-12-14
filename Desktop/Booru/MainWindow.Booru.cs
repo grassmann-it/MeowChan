@@ -137,7 +137,7 @@ public partial class MainWindow
         if (parsed is null) return null;
         if (_session.ActiveBooruServices.Any(source => source.Search.ProviderId == parsed.SourceId))
             return (parsed.SourceName, false);
-        return _session.GetInstalledBooruWorkbenchSources().Any(source => source.Source.SourceId == parsed.SourceId)
+        return _session.GetInstalledBooruWorkbenchSources().Any(source => source.Source.SourceId == parsed.SourceId && source.IsDisabled)
             ? (parsed.SourceName, true) : null;
     }
 
@@ -173,7 +173,7 @@ public partial class MainWindow
         }
 
         BooruDisabledSourceInfo? disabled = _session.GetInstalledBooruWorkbenchSources()
-            .FirstOrDefault(source => source.Source.SourceId == parsed.SourceId);
+            .FirstOrDefault(source => source.Source.SourceId == parsed.SourceId && source.IsDisabled);
         if (disabled is null) return false;
 
         if (!NavigateWorkspaceCore(WorkspacePage.Booru, activateArchive: true, openDisabledBooru: true)

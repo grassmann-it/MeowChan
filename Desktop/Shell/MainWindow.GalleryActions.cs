@@ -592,7 +592,7 @@ public partial class MainWindow
 
     private BooruDisabledSourceInfo? FindDisabledBooruSource(BooruPostKey identity) =>
         !_isClosing && CanOpenBooru
-            ? BooruWorkbenchModel.FindDisabledSource(identity.SourceId, identity.InstanceId,
+            ? BooruWorkbenchModel.FindInstalledInactiveSource(identity.SourceId, identity.InstanceId,
                 _session.ActiveBooruServices, _session.GetInstalledBooruWorkbenchSources())
             : null;
 }

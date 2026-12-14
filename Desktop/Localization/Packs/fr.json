@@ -7992,6 +7992,8 @@
     "booru.disabledSource.enableTip": "Active {0} directement ici sans aller sur la page des Extensions.",
     "booru.disabledSource.pickerTip": "{0} est désactivée. Sélectionnez-la pour l’activer directement dans cet onglet.",
     "booru.disabledSource.accountSeparate": "Les identifiants de compte restent séparés dans Paramètres → Sources / Comptes.",
+    "booru.startingSource.state": "Démarrage…",
+    "booru.startingSource.banner": "{0} est en cours de démarrage…",
     "reader.link.openInBooru": "Ouvrir dans Booru ({0})",
     "reader.link.openInBooruDisabled": "Ouvrir dans Booru ({0} — désactivée)",
     "sources.inline.unavailable": "Cette extension de source est actuellement indisponible.",

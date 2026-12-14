@@ -7846,6 +7846,8 @@
     "booru.disabledSource.enableTip": "プラグインページへ移動せずにここで {0} を有効にします。",
     "booru.disabledSource.pickerTip": "{0} は無効です。選択するとこのタブ内で直接有効にできます。",
     "booru.disabledSource.accountSeparate": "アカウント認証情報は「設定 → ソース / アカウント」で個別に管理されます。",
+    "booru.startingSource.state": "起動中…",
+    "booru.startingSource.banner": "{0} を起動しています…",
     "reader.link.openInBooru": "Booru で開く（{0}）",
     "reader.link.openInBooruDisabled": "Booru で開く（{0}・無効）",
     "sources.inline.unavailable": "このソースプラグインは現在利用できません。",

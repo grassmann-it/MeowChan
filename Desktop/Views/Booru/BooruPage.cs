@@ -56,6 +56,8 @@ internal sealed class BooruPage : UserControl, IDisposable
     internal BooruWorkbenchView View => _view;
     internal BooruWorkbenchModel Model => _view.Model;
     internal bool HasSources(IReadOnlyList<BooruWorkbenchServices> sources) => Model.Sources.SequenceEqual(sources);
+    internal bool HasInstalledSources(IReadOnlyList<BooruDisabledSourceInfo> installedSources) =>
+        Model.InstalledSources.SequenceEqual(installedSources);
 
     internal Task SearchTabsReady { get; private set; } = Task.CompletedTask;
 

@@ -44,12 +44,17 @@ internal sealed record SourceToggleResult(
     bool NeedsRepairReview = false,
     long? ProfileRevision = null);
 
+internal enum BooruInactiveSourceState { Disabled, Starting, Unavailable }
+
 /// <summary>An installed Booru workbench source that can be shown and enabled inline in the Booru workbench.</summary>
 internal sealed record BooruDisabledSourceInfo(
     SourceDescription Source,
     string? PluginId,
-    bool RequiresAccount = false)
+    bool RequiresAccount = false,
+    BooruInactiveSourceState State = BooruInactiveSourceState.Disabled)
 {
+    internal bool IsDisabled => State == BooruInactiveSourceState.Disabled;
+
     // The host rebuilds this wrapper for each lookup, but the binding owns its source description.
     internal bool Matches(BooruDisabledSourceInfo? current) =>
         current is not null && PluginId == current.PluginId && ReferenceEquals(Source, current.Source);

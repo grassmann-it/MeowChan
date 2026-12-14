@@ -7998,6 +7998,8 @@
     "booru.disabledSource.enableTip": "Ativa {0} diretamente aqui sem ir para a página de Plugins.",
     "booru.disabledSource.pickerTip": "{0} está desativada. Selecione para ativá-la diretamente nesta aba.",
     "booru.disabledSource.accountSeparate": "As credenciais da conta continuam separadas em Configurações → Fontes / Contas.",
+    "booru.startingSource.state": "Iniciando…",
+    "booru.startingSource.banner": "{0} está iniciando…",
     "reader.link.openInBooru": "Abrir no Booru ({0})",
     "reader.link.openInBooruDisabled": "Abrir no Booru ({0} — desativada)",
     "sources.inline.unavailable": "Este plugin de fonte não está disponível no momento.",
