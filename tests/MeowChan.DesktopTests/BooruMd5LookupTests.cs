@@ -166,6 +166,9 @@ public sealed class BooruMd5LookupTests
         await BooruTestSupport.WaitAsync(() => controller.Decisions?.UndoSteps.Count == 1 && controller.Decisions.CanUndo,
             "the rating of the allowed image to be saved");
         Assert.Equal(3, session.GetMediaRating(allowedRating));
+        GalleryDecisionStep firstRating = Assert.Single(controller.Decisions!.UndoSteps);
+        Assert.Equal(GalleryDecisionKind.Rating, firstRating.Kind);
+        Assert.Equal(allowed.EntryKey, Assert.Single(firstRating.Changes).Entry.EntryKey);
         Assert.True(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.Previous)));
         await BooruTestSupport.WaitAsync(() => controller.Entry.EntryKey == blocked.EntryKey, "the panel to return to the image to mark");
         Assert.True(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.MarkNext)));
@@ -177,10 +180,20 @@ public sealed class BooruMd5LookupTests
         await surface.Session.AddAsync("blocked_before_filter");
         await surface.Session.RemoveAsync(surface.Session.UndoSteps[^1].Tag);
         Assert.Equal(3, surface.Session.UndoSteps.Count);
+        Assert.Same(controller, viewer.TagPanelController);
+        Assert.Equal(blocked.EntryKey, Assert.Single(controller.DecisionTargets()).EntryKey);
         Assert.True(Assert.IsType<GalleryDecisionRow>(viewer.DecisionRow).RequestRating(2));
         await BooruTestSupport.WaitAsync(() => controller.Decisions?.UndoSteps.Count == 2 && controller.Decisions.CanUndo,
             "the rating of the marked image to be saved");
         Assert.Equal(2, session.GetMediaRating(blockedRating));
+        Assert.Equal(3, session.GetMediaRating(allowedRating));
+        Assert.Collection(controller.Decisions!.UndoSteps,
+            step => Assert.Same(firstRating, step),
+            step =>
+            {
+                Assert.Equal(GalleryDecisionKind.Rating, step.Kind);
+                Assert.Equal(blocked.EntryKey, Assert.Single(step.Changes).Entry.EntryKey);
+            });
         await viewer.MediaDetailsTask;
         main.UpdateLayout();
         Assert.True(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.ThreadSection)));

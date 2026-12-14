@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Input.Raw;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using MeowChan.Archive;
 using MeowChan.Desktop;
@@ -359,21 +360,29 @@ public sealed class SidebarContextGestureTests
         ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.SidebarInlineVideo);
         await page.InlineVideo.ConfigureAsync(page.InlineVideo.Options with { Enabled = true, SidebarAutoplay = false });
         slot.Offer(page.InlineVideo, "idle-video", _ => Task.FromResult<GalleryEntry?>(null), "Video with narrow poster");
+        // Give the idle slot a wider frame than its poster and test the arranged hit area.
+        sidebar.SetVideoFrameAspect(null);
+        sidebar.FrameArea.MinWidth = 160;
+        Image poster = Picture(sidebar);
+        poster.HorizontalAlignment = HorizontalAlignment.Center;
+        poster.MaxWidth = 64;
         ContextGestures.Settle(window);
         Button activator = slot.Activator;
         Assert.True(activator.IsEffectivelyVisible);
-        Image poster = Picture(sidebar);
-        Point posterCenter = Assert.IsType<Point>(poster.TranslatePoint(new Rect(poster.Bounds.Size).Center, activator));
-        Point margin = PointOutsidePicture(activator, poster);
+        Panel frame = sidebar.FrameArea;
+        Point posterCenter = Assert.IsType<Point>(poster.TranslatePoint(new Rect(poster.Bounds.Size).Center, frame));
+        Point hitPoint = Assert.IsType<Point>(frame.TranslatePoint(posterCenter, window));
+        Assert.Contains(frame, Assert.IsAssignableFrom<Visual>(window.InputHitTest(hitPoint)).GetSelfAndVisualAncestors());
+        Point margin = PointOutsidePicture(frame, poster);
 
-        ContextGestures.MiddleClick(activator, margin);
-        ContextGestures.Press(activator, MouseButton.Middle, posterCenter);
-        ContextGestures.Release(activator, MouseButton.Middle, margin);
-        ContextGestures.Press(activator, MouseButton.Middle, margin);
-        ContextGestures.Release(activator, MouseButton.Middle, posterCenter);
+        ContextGestures.MiddleClick(frame, margin);
+        ContextGestures.Press(frame, MouseButton.Middle, posterCenter);
+        ContextGestures.Release(frame, MouseButton.Middle, margin);
+        ContextGestures.Press(frame, MouseButton.Middle, margin);
+        ContextGestures.Release(frame, MouseButton.Middle, posterCenter);
         Assert.Empty(opened);
 
-        ContextGestures.MiddleClick(activator, posterCenter);
+        ContextGestures.MiddleClick(frame, posterCenter);
         await BooruTestSupport.WaitAsync(() => opened.Count != 0, "the file behind the displayed poster to open");
         Assert.Equal(media[0].Path, Assert.Single(opened));
     });

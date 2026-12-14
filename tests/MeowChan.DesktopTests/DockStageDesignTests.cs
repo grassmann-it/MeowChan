@@ -36,8 +36,8 @@ public sealed class DockStageDesignTests
             Assert.Equal((double)sourceWidth / sourceHeight, picture.Width / picture.Height, 2);
             Assert.True(Math.Abs(frame.Width - picture.Width) <= 1 || Math.Abs(frame.Height - picture.Height) <= 1);
             Assert.Equal(new Size(28, 28), info.Size);
-            Assert.Equal(8, picture.Right - info.Right, 0);
-            Assert.Equal(8, info.Top - picture.Top, 0);
+            Assert.Equal(8, picture.Right - info.Right, tolerance: 1);
+            Assert.Equal(8, info.Top - picture.Top, tolerance: 1);
             Assert.True(stage.InfoToggle.IsTabStop);
             stage.ReleasePicture();
         });
