@@ -101,6 +101,10 @@ public sealed class LargeReaderHostingSafetyTests
         LocalPreviewPolicy archivePolicy = Assert.IsType<LocalPreviewPolicy>(LocalPreviewPolicy.Get(page));
         Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
 
+        page.ReaderLargeThreadListShownPreference = true;
+        Size viewport = new(1700, 900);
+        page.Measure(viewport);
+        page.Arrange(new Rect(viewport));
         page.HostLargeReader(host, () => { }, () => { });
         Assert.Same(host.Content, list.Parent);
         Assert.Same(archivePolicy, LocalPreviewPolicy.Get(list));
