@@ -591,8 +591,10 @@ public sealed class GalleryFilmstripTests : IDisposable
 
             Assert.True(strip.Focus(NavigationMethod.Tab));
             Dispatcher.UIThread.RunJobs();
+            Assert.True(strip.IsFocused);
             Assert.Equal(new Thickness(2), frame0.BorderThickness);
-            Assert.Same(darkAccent, frame0.BorderBrush);
+            // The focused strip marks its current tile even before focus moves into a tile.
+            Assert.Same(darkFocus, frame0.BorderBrush);
             Assert.Same(darkCanvas, inner0.BorderBrush);
 
             // Recycling a focused tile via scroll/pool leaves no focus frame on the recycled or newly bound tiles.
