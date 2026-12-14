@@ -73,7 +73,7 @@ public sealed class GalleryPanelPresentationTests
                 Control[] content = viewer.SidePanel.GetVisualDescendants().OfType<Control>()
                     .Where(control => control.IsEffectivelyVisible && control.Name is
                         ("GalleryPostDecisionSection" or "GalleryPostFileFacts" or "MediaSectionPost" or "GalleryPostTags")).ToArray();
-                Assert.Equal(new[] { "GalleryPostDecisionSection", "GalleryPostFileFacts", "MediaSectionPost", "GalleryPostTags" },
+                Assert.Equal(new[] { "GalleryPostDecisionSection", "MediaSectionPost", "GalleryPostFileFacts", "GalleryPostTags" },
                     content.Select(control => control.Name));
                 Assert.DoesNotContain(viewer.SidePanel.GetVisualDescendants().OfType<QuickTagSurface>(), editor => editor.IsEffectivelyVisible);
                 Assert.Equal(Texts.T("gallery.post.tags.tagMedia"), pair[1].Content);
