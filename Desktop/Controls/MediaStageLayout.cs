@@ -320,6 +320,7 @@ internal sealed class MediaStageLayout : Panel
             if (deferHiddenChrome) sections.IsVisible = false;
             AttachChrome(sections);
             sections.PresentationChanged += ReplanSideGeometry;
+            sections.BodyMeasureChanged += ReplanSideGeometry;
             if (sections.CompactTabs)
             {
                 _bar.CompactDock = true;

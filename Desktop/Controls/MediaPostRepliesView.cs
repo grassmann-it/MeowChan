@@ -87,6 +87,12 @@ internal sealed class MediaPostRepliesView : Grid
             OpenActions.Start(() => OpenQuoteAsync(id, content), "media.post.quote");
         };
         _posts.LinkInvoked += (e, _) => e.Handled = true;
+        _posts.ExtentChanged += () =>
+        {
+            _posts.InvalidateMeasure();
+            InvalidateMeasure();
+            ExtentChanged?.Invoke();
+        };
         for (int row = 0; row < 2; row++)
         {
             Grid placeholder = new() { ColumnDefinitions = new("64,*"), ColumnSpacing = WorkspaceMetrics.Space8 };
@@ -122,6 +128,7 @@ internal sealed class MediaPostRepliesView : Grid
     private int? _automaticLimit;
     internal void SetPostNumbersExposed(bool exposed) => _posts.SetPostNumbersExposed(exposed);
     internal Action? Loaded { get; init; }
+    internal event Action? ExtentChanged;
     internal Task? LoadTask { get; private set; }
     internal bool FoldReply()
     {
@@ -229,6 +236,8 @@ internal sealed class MediaPostRepliesView : Grid
         _skeleton.IsVisible = false;
         _notice.Text = Texts.T(key);
         _notice.IsVisible = true;
+        InvalidateMeasure();
+        ExtentChanged?.Invoke();
     }
 
     private async Task OpenQuoteAsync(ArchivePostId target, MediaPostReplies content)

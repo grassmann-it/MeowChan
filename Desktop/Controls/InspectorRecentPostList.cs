@@ -171,6 +171,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
     internal event Action<InspectorRecentPost, ListBoxItem>? OpenRequested;
     /// <summary>The list scrolled or a reply opened or closed (the details header shrinks accordingly).</summary>
     internal event Action? StateChanged;
+    /// <summary>The scroll extent height changed after rows were realized, measured or expanded.</summary>
+    internal event Action? ExtentChanged;
     /// <summary>A quote in the body of an expanded or compact post was clicked.</summary>
     internal event Action<ReaderQuoteInvokedEventArgs, ListBoxItem>? QuoteInvoked;
     internal event Action<ReaderLinkInvokedEventArgs, ListBoxItem>? LinkInvoked;
@@ -300,6 +302,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
         // A taller or shorter visible list moves the share an opened image may take.
         if (e.ViewportDelta.Y != 0 && OpenPostId != null)
             foreach (Row row in _realized) row.RelayoutMedia();
+        if (e.ExtentDelta.Y != 0)
+            ExtentChanged?.Invoke();
         if (e.OffsetDelta.Y != 0)
         {
             if (e.ExtentDelta.Y == 0 && e.ViewportDelta.Y == 0 && !_settingPosts && !_revealingPost)

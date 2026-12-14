@@ -128,6 +128,7 @@ internal sealed class MediaInfoSection : StackPanel
         }
         _body.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
         UseBodyViewport(true);
+        _bodyViewport.ClipToBounds = true;
         ScrollViewer.SetIsScrollChainingEnabled(_bodyViewport, false);
         Localize();
     }
@@ -203,6 +204,9 @@ internal sealed class MediaInfoSection : StackPanel
 
     internal void InvalidateBodyMeasure()
     {
+        _content?.InvalidateMeasure();
+        _drawerContent?.InvalidateMeasure();
+        _body.InvalidateMeasure();
         BodyChanged?.Invoke();
         InvalidateMeasure();
     }
@@ -399,7 +403,7 @@ internal sealed class MediaInfoSections : Panel
             Children.AddRange(sections);
         }
         foreach (var section in sections)
-            section.BodyChanged += InvalidateMeasure;
+            section.BodyChanged += OnSectionBodyChanged;
         if (compactTabs) return;
         _stacks = Enumerable.Range(0, Math.Max(1, sections.Length)).Select(_ => new StackPanel()).ToArray();
         _columns = _stacks.Select(stack => new ScrollViewer
@@ -425,6 +429,13 @@ internal sealed class MediaInfoSections : Panel
     internal bool UsingAutomatic => !_useHorizontalPreference && !Horizontal && _automatic && SideInfoVisible && !_compactOverlay;
     internal Action? PreferencesChanged { get; set; }
     internal event Action? PresentationChanged;
+    internal event Action? BodyMeasureChanged;
+
+    private void OnSectionBodyChanged()
+    {
+        InvalidateMeasure();
+        BodyMeasureChanged?.Invoke();
+    }
 
     internal void Restore(bool visible, MediaInfoSectionKind open, bool horizontalHidden = false, bool automatic = false)
     {

@@ -58,6 +58,10 @@ internal sealed class MediaStagePostSection : Decorator
         _post = sidebar.CreatePostSection();
         _post.Header.Name = "MediaPostDisclosure";
         _post.AttachHeaderAction(Read);
+        Replies.ExtentChanged += () =>
+        {
+            if (_post.Expanded && Replies.IsVisible) _post.InvalidateBodyMeasure();
+        };
         _post.AutomaticRoomChanged = room =>
         {
             if (_automaticRoom == room) return;
@@ -99,8 +103,8 @@ internal sealed class MediaStagePostSection : Decorator
         if (showReader) Replies.Select(id, preview ? preferences!.ReplyLimit : null);
         else Replies.Clear();
         Read.IsVisible = Read.IsEnabled = AutomaticCapture != null || Replies.Opening != null;
-        RefreshPostBody();
-        if (modeChanged) _post.InvalidateBodyMeasure();
+        bool bodyChanged = RefreshPostBody();
+        if (modeChanged || bodyChanged) _post.InvalidateBodyMeasure();
         Present();
     }
 
@@ -152,7 +156,7 @@ internal sealed class MediaStagePostSection : Decorator
         _automatic = automatic && _sections?.IsForcedOpen(_post) != true;
         AutomaticCapture = capture;
         _automaticText.Text = text;
-        RefreshPostBody();
+        if (RefreshPostBody()) bodyChanged = true;
         if (_number != null) Present();
         if (bodyChanged) _post.InvalidateBodyMeasure();
     }
@@ -188,12 +192,15 @@ internal sealed class MediaStagePostSection : Decorator
         return true;
     }
 
-    internal void RefreshPostBody()
+    internal bool RefreshPostBody()
     {
         bool summary = HasAutomaticBodyText(_automaticText.Text, AutomaticCapture)
             && (Replies.Opening == null || _automatic && !_useReplyPreview);
+        bool replies = _useReplyPreview && Replies.Opening != null || !_automatic && !summary;
+        bool changed = _automaticText.IsVisible != summary || Replies.IsVisible != replies;
         _automaticText.IsVisible = summary;
-        Replies.IsVisible = _useReplyPreview && Replies.Opening != null || !_automatic && !summary;
+        Replies.IsVisible = replies;
+        return changed;
     }
 
     private void Present()

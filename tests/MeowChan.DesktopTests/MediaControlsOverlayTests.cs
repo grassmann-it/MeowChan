@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -8,9 +10,16 @@ using Avalonia.Input.Raw;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
+using MeowChan.Gallery;
+using MeowChan.Interfaces;
+using MeowChan.Persistence;
+using MeowChan.Tags;
+using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
 
@@ -185,6 +194,171 @@ public sealed class MediaControlsOverlayTests
                 Assert.Equal(expected, preferences.MediaControlsHideMs);
             }
         }
+    }
+
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(true, 14)]
+    [InlineData(false, 2)]
+    public void PostDrawerFitsLoadedTextAndRepliesAboveTheTabStripUpToItsLimit(bool overlay, int replyCount) =>
+        BooruComponentDispatcher.Run(async () =>
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            using TempDirectory profile = new();
+            ResourceId threadId = new("4chan", "an", "5176115");
+            string downloads = Path.Combine(profile.Path, "downloads");
+            string directory = ArchiveCleanupFixtures.DirectoryFor(downloads, threadId);
+            await ArchiveCleanupFixtures.AssetsAsync(directory,
+                new ArchiveCleanupFixtures.Asset("1796943740279614", "original", "Henry.jpg", "1796943740279614.jpg", PngBytes(216, 288)));
+            List<CapturedPost> posts =
+            [
+                new("5180506", 0, PostFieldPresence.All, Html: "Henry turned 13 today!",
+                    Attachments: [new(0, "1796943740279614", Url: "https://offline.invalid/Henry.jpg", OriginalFileName: "Henry.jpg") { Width = 2160, Height = 2880 }])
+            ];
+            for (int i = 0; i < replyCount; i++)
+            {
+                string id = (5180514 + i).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string text = i switch
+                {
+                    0 => "&gt;&gt;5180506<br>This is how I look on birthdays too",
+                    1 => "&gt;&gt;5180506<br>Happy birthday! Hope Henry gets extra treats today.",
+                    _ => $"&gt;&gt;5180506<br>Reply number {i + 1} with enough detail to fill the post drawer viewport."
+                };
+                posts.Add(new(id, i + 1, PostFieldPresence.All, Html: text));
+            }
+            using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+            {
+                await using var archive = await MeowChan.Archive.ArchiveCatalog.OpenAsync(profile.Path, lease);
+                await archive.CapturePreservingRevisionsAsync(new(threadId, "https://offline.invalid/5176115",
+                    "/kot/ - Cat General", ThreadSourceState.Archived, DateTimeOffset.UnixEpoch, directory, posts));
+                await archive.RegisterThreadAsync(new(threadId, "https://offline.invalid/5176115",
+                    "/kot/ - Cat General", directory, true, ThreadSourceState.Archived));
+            }
+            PrivateTagStoreSnapshot tags;
+            using (ProfileLease lease = ProfileLease.Acquire(profile.Path))
+                tags = new PrivateTagStore(profile.Path, lease).ReadSnapshot();
+
+            MediaPage page = new(token => ArchiveReader.OpenAsync(profile.Path, token))
+            {
+                IsAvailable = true,
+                ReadUserData = () => new MediaLibraryUserData(tags, [], []),
+                OpenGallery = (_, _) => Task.CompletedTask
+            };
+            page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
+            page.ConfigurePanelInfo(ReaderMediaPreferences.Default with { UseMediaControlsOverlay = overlay, MediaControlsHideMs = 0 });
+            page.RestorePanelSections(new() { InfoVisible = true, AutoExpand = false, OpenSection = MediaInfoSectionKind.None });
+            page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 900, TagList = false }, save: false);
+            Window window = new() { Content = page, Width = 1920, Height = 1080, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                await page.ActivateAsync();
+                ContextGestures.Settle(window);
+                ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+                page.Grid.SelectedIndex = 0;
+                ContextGestures.Settle(window);
+                await BooruTestSupport.WaitAsync(() =>
+                {
+                    window.UpdateLayout();
+                    return page.PanelTask.IsCompleted && panel is { CanExposeStageSections: true, IsShowingStalePicture: false }
+                        && panel.Picture.Source != null && page.PostDock is { HasPost: true, AutomaticCapture: not null };
+                }, "Henry picture and preloaded post summary");
+                ContextGestures.Settle(window);
+
+                MediaStagePostSection dock = Assert.IsType<MediaStagePostSection>(page.PostDock);
+                MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
+                Assert.Equal(overlay, stage.IsOverlay);
+                Assert.False(dock.IsExpanded);
+
+                // Click the Post tab while the preloaded summary is present, then let the async reply view finish.
+                ContextGestures.Click(dock.Disclosure);
+                ContextGestures.Settle(window);
+                await BooruTestSupport.WaitAsync(() => dock.Replies.Opening is not null, "loaded post and replies");
+                ContextGestures.Settle(window);
+                ContextGestures.Settle(window);
+
+                Assert.True(dock.IsExpanded);
+                Assert.True(dock.Replies.IsEffectivelyVisible);
+                Rect tab = Bounds(dock.Disclosure, stage);
+                Rect sectionsRect = Bounds(stage.Sections, stage);
+                double drawerHeight = tab.Top - sectionsRect.Top;
+                double free = Math.Max(0, stage.Bounds.Height - dock.StageBar.BandHeight - stage.Sections.TabStripHeight);
+                double minimumStage = MediaTagDockPreferences.MinimumStageDefault;
+                double upperLimit = overlay ? Math.Min(free, Math.Floor(stage.Bounds.Height * 0.45)) : Math.Max(0, free - minimumStage);
+                ScrollViewer viewport = Assert.Single(dock.Section.GetVisualDescendants().OfType<ScrollViewer>(),
+                    viewer => ReferenceEquals(viewer.GetVisualParent(), dock.Section));
+                Rect viewportRect = Bounds(viewport, stage);
+                double contentHeight = dock.Section.MeasureBody(stage.Bounds.Width);
+
+                Assert.True(drawerHeight >= Math.Min(upperLimit, contentHeight) - 1,
+                    $"Post drawer height {drawerHeight} was smaller than expected content {contentHeight} (cap {upperLimit})");
+                Assert.True(drawerHeight <= upperLimit + 0.5,
+                    $"Post drawer height {drawerHeight} exceeded cap {upperLimit}");
+                Assert.True(viewportRect.Bottom <= tab.Top + 0.5,
+                    $"Post drawer viewport {viewportRect} ran behind tab strip {tab}");
+
+                var visibleTexts = dock.Replies.GetVisualDescendants().OfType<ReaderBodyTextBlock>()
+                    .Where(block => block.IsEffectivelyVisible).ToArray();
+                Assert.Contains(visibleTexts, block => Bounds(block, stage).Top >= viewportRect.Top - 0.5
+                    && Bounds(block, stage).Bottom <= tab.Top + 0.5);
+
+                if (replyCount <= 2)
+                {
+                    Assert.True(drawerHeight >= contentHeight - 1,
+                        $"Short post with 2 replies should fit without clipping: drawer={drawerHeight}, content={contentHeight}");
+                    Assert.True(drawerHeight > 140, $"Post drawer stayed collapsed at {drawerHeight} DIP");
+                    Assert.All(visibleTexts, block =>
+                    {
+                        Rect rect = Bounds(block, stage);
+                        Assert.True(rect.Bottom <= tab.Top + 0.5, $"Post text {rect} overlapped tab strip {tab}");
+                    });
+                    var visibleRows = dock.Replies.GetVisualDescendants().OfType<ListBoxItem>()
+                        .Where(item => item.IsEffectivelyVisible).ToArray();
+                    Assert.Equal(1 + replyCount, visibleRows.Length);
+                    Assert.All(visibleRows, item =>
+                    {
+                        Rect rect = Bounds(item, stage);
+                        Assert.True(rect.Bottom <= tab.Top + 0.5, $"Reply row {rect} overlapped tab strip {tab}");
+                    });
+                }
+                else
+                {
+                    double expectedCap = Math.Min(upperLimit, contentHeight);
+                    Assert.InRange(drawerHeight, expectedCap - 1, expectedCap + 0.5);
+                    Assert.True(drawerHeight >= Math.Min(upperLimit, 360),
+                        $"Long post drawer should expand to its limit, got {drawerHeight} DIP (cap {upperLimit})");
+                    ScrollViewer repliesScroll = Assert.Single(dock.Replies.GetVisualDescendants().OfType<ScrollViewer>(),
+                        viewer => viewer.Name == "PART_ScrollViewer");
+                    Assert.True(viewport.Extent.Height > viewport.Viewport.Height + 0.5
+                        || repliesScroll.Extent.Height > repliesScroll.Viewport.Height + 0.5,
+                        "Overflowing replies must remain scrollable inside the bounded drawer");
+                }
+
+                if (!overlay)
+                {
+                    Rect pictureSlot = Bounds(stage.Children[0], stage);
+                    Assert.True(pictureSlot.Bottom <= sectionsRect.Top + 0.5,
+                        $"Fixed mode drawer {sectionsRect} must displace the stage {pictureSlot}");
+                    Assert.True(pictureSlot.Height >= minimumStage - 0.5,
+                        $"Stage height {pictureSlot.Height} fell below minimum {minimumStage}");
+                }
+            }
+            finally
+            {
+                window.Close();
+                page.EndLifetime();
+            }
+        });
+
+    private static byte[] PngBytes(int width, int height)
+    {
+        using SKSurface surface = SKSurface.Create(new SKImageInfo(width, height));
+        surface.Canvas.Clear(SKColors.SlateGray);
+        using SKImage image = surface.Snapshot();
+        using SKData png = image.Encode(SKEncodedImageFormat.Png, 100);
+        return png.ToArray();
     }
 
     private static Rect Bounds(Control child, Control root) => new(child.TranslatePoint(default, root)!.Value, child.Bounds.Size);

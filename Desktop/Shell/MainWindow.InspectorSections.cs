@@ -84,7 +84,7 @@ public partial class MainWindow
                 };
                 content.Children.Add(number);
                 content.Children.Add(new TextBlock { Text = currentBody, TextWrapping = TextWrapping.Wrap, Classes = { "workspace-post-body" } });
-                if (CachedInspectorReplies(entry, post, () => current() && view.CanExposeStageSections) is { } replies)
+                if (CachedInspectorReplies(entry, post, postSection, () => current() && view.CanExposeStageSections) is { } replies)
                     content.Children.Add(replies);
                 return content;
             }, "#" + post.PostId, autoReady: autoReady);
@@ -106,12 +106,17 @@ public partial class MainWindow
         });
     }
 
-    private Control? CachedInspectorReplies(GalleryEntry entry, CapturedPost post, Func<bool> current)
+    private Control? CachedInspectorReplies(GalleryEntry entry, CapturedPost post, MediaInfoSection postSection, Func<bool> current)
     {
         InspectorRecentPost[] rows = CachedInspectorReplyRows(entry, post).ToArray();
         if (rows.Length == 0) return null;
         InspectorRecentPostList list = new() { MaxHeight = 320, CompactReplies = true, Classes = { "inspector-recent-posts" } };
         list.SetPosts(rows);
+        list.ExtentChanged += () =>
+        {
+            list.InvalidateMeasure();
+            if (postSection.Expanded) postSection.InvalidateBodyMeasure();
+        };
         list.OpenRequested += (reply, origin) =>
         {
             if (current())
