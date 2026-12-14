@@ -95,6 +95,8 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 [More screenshots →](Assets/screenshots/1.2.0/README.md) · [Release capture notes](Assets/screenshots/1.2.0/README.md#release-screenshots)
 
+MeowChan 1.2.0 is the biggest update so far for UX, UI, and quality of life. Honestly, I’m running out of ideas for what else to build—if you’re missing something or have wishes, ideas, or bugs to report, please [open a GitHub issue](https://github.com/grassmann-it/MeowChan/issues/new). 1.2.1 is already planned and on the way, focused on performance and polish.
+
 ## Quick start
 
 1. Choose your package under [Downloads](#downloads). On Windows, extract the whole ZIP and run `MeowChan.exe`. On macOS, open the DMG and drag `MeowChan.app` to Applications. On Linux, make the AppImage executable and run it, or extract a Linux archive and run `./MeowChan`.
