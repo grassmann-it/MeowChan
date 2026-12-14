@@ -94,7 +94,7 @@ internal sealed partial class GalleryViewer
         _galleryView.BindTrigger(_layoutButton);
         BindSlideshowView();
 
-        AddOverflowItem(_overflowView, GalleryLayoutMenu.OpenCommandId, host: _layoutSection);
+        AddOverflowItem(_overflowView, GalleryLayoutMenu.OpenCommandId, label: () => Texts.T("view.name"), host: _layoutSection);
         _overflowView.Click += (_, _) =>
         {
             _overflowFlyout.Hide();
