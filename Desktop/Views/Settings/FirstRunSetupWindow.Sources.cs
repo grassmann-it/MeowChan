@@ -46,6 +46,7 @@ internal partial class FirstRunSetupWindow
             {
                 IsChecked = source.IsEnabledNow,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Center,
                 Tag = source
             };
             toggle.IsCheckedChanged += OnSourceToggleChanged;
