@@ -375,8 +375,11 @@ public sealed class BooruSearchDestinationTests
                     Assert.Equal(heading.Text, AutomationProperties.GetName(page.View));
                     Assert.Equal(Texts.Own("booru.tabs.searchTabs"), AutomationProperties.GetName(tabs));
                     Assert.True(((TabItem)tabs.SelectedItem!).IsSelected);
-                    AssertAligned(tabs.Bounds.Height * 2 + gap, toolbar.Bounds.Height);
-                    AssertAligned(InPage(toolbar).Right, InPage(resultTools).Right);
+                    Rect searchBounds = InPage(search), resultBounds = InPage(resultTools);
+                    bool wraps = resultBounds.Top > searchBounds.Top + 1;
+                    int rows = wraps ? 3 : 2;
+                    AssertAligned(tabs.Bounds.Height * rows + gap * (rows - 1), toolbar.Bounds.Height);
+                    AssertAligned(InPage(toolbar).Right, resultBounds.Right);
                     AssertAligned(InPage(toolbar).Right, InPage(help).Right);
                     Assert.True(InPage(resultTools).Left < InPage(pager).Left);
                     Assert.True(InPage(pager).Right < InPage(viewSlot).Left);
@@ -385,10 +388,19 @@ public sealed class BooruSearchDestinationTests
                     TextBox status = Named<TextBox>("BooruPageNumber");
                     Assert.Contains(BooruText.SearchStatus(page.Model.Search.View, false),
                         Assert.IsType<string>(ToolTip.GetTip(status)));
-                    AssertAligned(gap, InPage(search).Top - InPage(tabs).Bottom);
-                    AssertAligned(InPage(search).Top, InPage(resultTools).Top);
-                    Assert.True(InPage(search).Right <= InPage(resultTools).Left);
-                    AssertAligned(gap, InPage(viewport).Top - InPage(resultTools).Bottom);
+                    AssertAligned(gap, searchBounds.Top - InPage(tabs).Bottom);
+                    if (wraps)
+                    {
+                        Assert.Equal(800d, width);
+                        AssertAligned(gap, resultBounds.Top - searchBounds.Bottom);
+                        AssertAligned(InPage(toolbar).Right, searchBounds.Right);
+                    }
+                    else
+                    {
+                        AssertAligned(searchBounds.Top, resultBounds.Top);
+                        Assert.True(searchBounds.Right <= resultBounds.Left);
+                    }
+                    AssertAligned(gap, InPage(viewport).Top - resultBounds.Bottom);
 
                     Control previous = tabs;
                     foreach (Control action in new Control[] { watchers, privacy, shield, help })
