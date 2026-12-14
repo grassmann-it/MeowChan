@@ -826,6 +826,8 @@ public partial class MainWindow
     {
         if (_inspectorStagedEntry == null || _inspectorMediaStageUpdate is not { } timer) return;
         timer.Stop();
+        // The first arranged frame has no decode to preserve. Only refinements need resize debouncing.
+        timer.Interval = TimeSpan.FromMilliseconds(_inspectorStageAttempt == null ? 1 : InspectorVideoPosters.ResizeDelayMilliseconds);
         timer.Start();
     }
 
@@ -842,7 +844,8 @@ public partial class MainWindow
             double share = _config.InspectorStagePercent(_downloadsDetailsAtBottom, !_inspectorStageBeside) / 100d;
             double height = _inspectorStageBeside ? slot.Height : (slot.Height - DetailsDockRules.Grip) * share;
             double width = _inspectorStageBeside ? (slot.Width - DetailsDockRules.Grip) * share : slot.Width;
-            box = new Size(width, height - MediaStageBar.Height40);
+            double reservedChrome = view.IsMediaControlsOverlay ? 0 : DockStageMetrics.HeaderHeight + DockStageMetrics.CompactFooterHeight;
+            box = new Size(width, height - reservedChrome);
         }
         if (box.Width < 1 || box.Height < 1) return;
         double scale = RenderScaling;

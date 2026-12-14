@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Avalonia.Controls;
@@ -68,7 +69,7 @@ public partial class MainWindow
             string body = InspectorPostProjection.VisibleText(post.Html, ReaderSettingsPreferences.Spoilers(_config));
             string? threadTitle = _inspectorPostResult is { } loaded && loaded.Thread.Summary.Id == entry.Key.Thread
                 ? loaded.Thread.Summary.Title : null;
-            bool hasReplies = CachedInspectorReplies(entry, post, () => current() && view.CanExposeStageSections) != null;
+            bool hasReplies = CachedInspectorReplyRows(entry, post).Any();
             bool autoReady = hasReplies || MediaStagePostSection.HasAutomaticBodyText(body, entry.Key.Thread.Board, threadTitle, post.PostId, post.Subject);
             postSection.Present(() =>
             {
@@ -90,19 +91,24 @@ public partial class MainWindow
         });
     }
 
-    private Control? CachedInspectorReplies(GalleryEntry entry, CapturedPost post, Func<bool> current)
+    private IEnumerable<InspectorRecentPost> CachedInspectorReplyRows(GalleryEntry entry, CapturedPost post)
     {
         if (_inspectorPostResult is not { } loaded || loaded.Stamp != _inspectorPostStamp
             || loaded.Thread.Summary.Id != entry.Key.Thread || loaded.Stamp.Spoilers != ReaderSettingsPreferences.Spoilers(_config))
-            return null;
+            return [];
         ArchivePostId target = new(entry.Key.Thread, post.PostId);
-        InspectorRecentPost[] rows = loaded.Projection.Recent.Where(row =>
+        return loaded.Projection.Recent.Where(row =>
         {
             int index = loaded.Thread.FindPostIndex(row.Id);
             return index >= 0 && InspectorPostProjection.IsShown(loaded.Verdicts, index)
                 && ArchiveQuoteParser.Parse(entry.Key.Thread, entry.ThreadUrl, loaded.Thread.Posts[index])
                     .Any(quote => !quote.IsExternal && quote.Target == target);
-        }).ToArray();
+        });
+    }
+
+    private Control? CachedInspectorReplies(GalleryEntry entry, CapturedPost post, Func<bool> current)
+    {
+        InspectorRecentPost[] rows = CachedInspectorReplyRows(entry, post).ToArray();
         if (rows.Length == 0) return null;
         InspectorRecentPostList list = new() { MaxHeight = 320, CompactReplies = true, Classes = { "inspector-recent-posts" } };
         list.SetPosts(rows);
