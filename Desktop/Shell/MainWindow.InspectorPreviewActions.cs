@@ -84,7 +84,7 @@ public partial class MainWindow
         // r86: a reply without media still gets its actions on the stage (the row height stays put); r87: through the shared bar.
         bool hasReply = _inspectorSplitPostId is { } postId && !InspectorRecentList.IsOpeningPost(postId);
         if (entry?.Post?.PostId != _inspectorSplitPostId) entry = null;
-        if (!ReferenceEquals(entry, _inspectorSplitActionEntry)) _inspectorSplitMore.ContextMenu?.Close();
+        if (!SameInspectorEntry(entry, _inspectorSplitActionEntry)) _inspectorSplitMore.ContextMenu?.Close();
         _inspectorSplitActionEntry = entry;
         _inspectorSplitBar.IsVisible = entry != null || hasReply;
         _inspectorSplitGallery.IsVisible = _inspectorSplitFavorite.IsVisible = entry != null;
@@ -118,8 +118,8 @@ public partial class MainWindow
         return true;
     }
 
-    private bool InspectorSplitActionIsCurrent(GalleryEntry entry) => ReferenceEquals(entry, _inspectorSplitActionEntry)
-        && ReferenceEquals(entry, InspectorSplitCurrent) && _inspectorSplitPostId == entry.Post?.PostId && AllowsInspectorSplitMedia(entry);
+    private bool InspectorSplitActionIsCurrent(GalleryEntry entry) => SameInspectorEntry(entry, _inspectorSplitActionEntry)
+        && SameInspectorEntry(entry, InspectorSplitCurrent) && _inspectorSplitPostId == entry.Post?.PostId && AllowsInspectorSplitMedia(entry);
 
     /// <summary>"…" of a reply without media: its post actions (reader, copy link), as r86 kept them on the stage.</summary>
     private ContextMenu? BuildInspectorSplitPostMenu()

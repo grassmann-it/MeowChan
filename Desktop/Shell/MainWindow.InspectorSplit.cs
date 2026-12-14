@@ -502,7 +502,7 @@ public partial class MainWindow
         QueueInspectorContentLayout();
     }
 
-    private static bool SameInspectorEntry(GalleryEntry? left, GalleryEntry? right) =>
+    internal static bool SameInspectorEntry(GalleryEntry? left, GalleryEntry? right) =>
         ReferenceEquals(left, right) || left != null && right != null
         && left.EntryKey == right.EntryKey && left.Asset.Sha256 == right.Asset.Sha256 && left.Asset.Length == right.Asset.Length;
 

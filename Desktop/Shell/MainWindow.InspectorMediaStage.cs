@@ -871,7 +871,12 @@ public partial class MainWindow
                 await InspectorStagePicture.LoadAsync(view, entry, key, box, scale, ticket, _inspectorStageFit, Current,
                     request.Token, _inspectorStagePreviewGate,
                     _inspectorStageVideoPosters ??= new(_inspectorStagePreviewGate));
-                if (Current()) PresentInspectorStageBar();
+                if (Current())
+                {
+                    PresentInspectorStageBar();
+                    // The first Play attempt ran before the lazy stage was arranged; retry once the picture is ready.
+                    PlayInspectorStageVideo();
+                }
             }
             finally
             {
