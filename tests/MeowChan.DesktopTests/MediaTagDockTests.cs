@@ -115,7 +115,9 @@ public sealed class MediaTagDockTests
         Assert.Equal(40, config.TagDock.ReplyLimit);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(320)]
+    [InlineData(500)]
     public void SteppingFromLandscapeToPortraitKeepsTheTagEditorInTheDrawer(int width) =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {

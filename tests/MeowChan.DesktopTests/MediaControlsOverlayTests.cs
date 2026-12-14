@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
@@ -47,6 +48,10 @@ public sealed class MediaControlsOverlayTests
                 Rect barBounds = Bounds(bar, sidebar);
                 Rect tagsBounds = Bounds(tags.Header, sidebar);
                 Assert.True(stage.IsOverlay);
+                Border footer = Assert.Single(stage.Children.OfType<Border>(), b => b.Classes.Contains("dock-controls-scrim"));
+                Assert.True(footer.IsEffectivelyVisible && footer.Bounds.Contains(Bounds(bar, stage)));
+                Color scrim = Assert.IsAssignableFrom<ISolidColorBrush>(footer.Background).Color;
+                Assert.InRange(scrim.A, (byte)1, (byte)254);
                 Assert.Equal(new Rect(sidebar.Bounds.Size), frame);
                 Assert.Equal(36, barBounds.Height);
                 Assert.Equal(28, tagsBounds.Height);
