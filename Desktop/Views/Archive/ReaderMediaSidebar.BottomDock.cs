@@ -74,6 +74,7 @@ internal sealed partial class ReaderMediaSidebar
     private Action? _configureBottomColorLabel;
 
     private MediaPostDock? _mediaPostDock;
+    private bool _usesSectionPostDock;
 
     internal void AttachMediaPostDock(Func<Control, Button, Button, Button, MediaPostDock> create)
     {
@@ -92,6 +93,11 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void AttachSectionPostDock(Func<Control, Button, Button, Button, MediaStagePostSection> create)
     {
+        _usesSectionPostDock = true;
+        // The heading is part of the dock. Its old floating close and metadata surfaces would always be hidden.
+        (_closeFace.Parent as Panel)?.Children.Remove(_closeFace);
+        (_details.Parent as Panel)?.Children.Remove(_details);
+        _layout.Children.Remove(_hoverPopup);
         UseDockStage();
         UseDockStageHeader(_rateAndTagButton, _headerFavorite, Open, InfoToggle);
         _headerFavorite.SetCaption(null);

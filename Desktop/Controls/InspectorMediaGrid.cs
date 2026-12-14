@@ -1246,39 +1246,29 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _decodeTarget = target;
             _pending?.Cancel();
             _pending?.Dispose();
+            _pending = null;
+            ArchiveAssetRow row = new(entry.Manifest, entry.Asset);
+            if (!_owner._dialogItems && ArchiveListThumbnails.TryGetCachedImage(row, target) is { } cached)
+            {
+                _loadingSkeleton.IsLoading = false;
+                PresentPreview(entry, cached, CancellationToken.None);
+                return;
+            }
             _pending = new CancellationTokenSource();
             CancellationToken token = _pending.Token;
             _loadingSkeleton.IsLoading = _lease == null;
-            OpenActions.Start(() => LoadAsync(entry, gate, target, debounce, token), "inspector.thumbnail");
+            OpenActions.Start(() => LoadAsync(entry, row, gate, target, debounce, token), "inspector.thumbnail");
         }
 
-        private async Task LoadAsync(GalleryEntry entry, ThumbnailDecodeGate gate, PixelSize? target, bool debounce, CancellationToken token)
+        private async Task LoadAsync(GalleryEntry entry, ArchiveAssetRow row, ThumbnailDecodeGate gate, PixelSize? target,
+            bool debounce, CancellationToken token)
         {
             try
             {
                 if (debounce) await Task.Delay(InspectorVideoPosters.ResizeDelayMilliseconds, token);
-                Bitmap? bitmap = await Task.Run(() => ArchiveListThumbnails.LoadAsync(
-                    new ArchiveAssetRow(entry.Manifest, entry.Asset),
-                    posterCacheDirectory: null, token, gate, lowPriority: false, target: target,
-                    verifyOccurrence: _owner._dialogItems), token);
-                if (bitmap == null) return;
-                if (token.IsCancellationRequested || _owner._paused || !ReferenceEquals(_previewEntry, entry)
-                    || _owner.PreviewAllowed?.Invoke(entry) == false
-                    || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorGrid,
-                        direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0))
-                {
-                    MediaTileThumbnails.Release(bitmap);
-                    return;
-                }
-                Bitmap? previous = _lease;
-                if (previous != null && !ReferenceEquals(previous, bitmap)) _owner._largePreview.Clear(this);
-                _lease = bitmap;
-                if (!_owner.UseKeyedItems && previous == null && LocalPreviewPolicy.Get(this) != null) RefreshLocalPreview();
-                _image.Source = bitmap;
-                RefreshFavoriteBadge();
-                ReleaseBitmap(previous);
-                RefreshBadge();
-                _loadingSkeleton.IsLoading = false;
+                Bitmap? bitmap = await ArchiveListThumbnails.LoadAsync(row, posterCacheDirectory: null, token,
+                    gate, target: target, verifyOccurrence: _owner._dialogItems);
+                if (bitmap != null) PresentPreview(entry, bitmap, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
@@ -1295,6 +1285,27 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
                     _loadingSkeleton.IsLoading = false;
                 }
             }
+        }
+
+        private void PresentPreview(GalleryEntry entry, Bitmap bitmap, CancellationToken token)
+        {
+            if (token.IsCancellationRequested || _owner._paused || !ReferenceEquals(_previewEntry, entry)
+                || _owner.PreviewAllowed?.Invoke(entry) == false
+                || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorGrid,
+                    direct: MediaTileThumbnails.Cache.LeasesOf(bitmap) == 0))
+            {
+                MediaTileThumbnails.Release(bitmap);
+                return;
+            }
+            Bitmap? previous = _lease;
+            if (previous != null && !ReferenceEquals(previous, bitmap)) _owner._largePreview.Clear(this);
+            _lease = bitmap;
+            if (!_owner.UseKeyedItems && previous == null && LocalPreviewPolicy.Get(this) != null) RefreshLocalPreview();
+            _image.Source = bitmap;
+            RefreshFavoriteBadge();
+            ReleaseBitmap(previous);
+            RefreshBadge();
+            _loadingSkeleton.IsLoading = false;
         }
 
         public void Dispose() => Release();

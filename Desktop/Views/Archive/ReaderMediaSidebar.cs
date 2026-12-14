@@ -318,7 +318,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     // The media canvas (E0): the letterbox around a picture is the canvas, not the page behind it.
     private readonly Grid _frame = new() { ClipToBounds = true };
     private readonly VideoFrame? _videoFrame;
-    private readonly bool _frameOnly;
+    private readonly bool _frameOnly, _stageSurfaceOnly;
     private readonly Image _image = new() { Stretch = Stretch.Uniform, IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly SidebarGifPlayback _gif;
     private readonly Border _placeholder = new() { IsHitTestVisible = false };
@@ -385,12 +385,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     private GalleryEntry? _verifiedImage;
     private readonly Dictionary<IPointer, int> _decisionPresses = new();
     // R11: shared horizontal filmstrip of all files of the post (single tab stop, ← → move, virtualized thumbnail decode, video play badge).
-    private readonly PostMediaFilmstrip _strip = new()
-    {
-        Name = "ReaderMediaSidebarStrip",
-        TileNamePrefix = "ReaderMediaSidebarThumbnail",
-        PixelOwner = PreviewOwner.ReaderSidebar
-    };
+    private PostMediaFilmstrip? _strip;
     private readonly TextBlock _stripCounter = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap }.MetaText();
     private readonly Grid _stripRow = new() { Name = "ReaderMediaSidebarStripRow", ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, IsVisible = false };
     private PreviewOwner _pixelOwner = PreviewOwner.ReaderSidebar;
@@ -513,7 +508,7 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal PreviewOwner PixelOwner
     {
         get => _pixelOwner;
-        init { _pixelOwner = value; _strip.PixelOwner = value; }
+        init { _pixelOwner = value; if (_strip is { } strip) strip.PixelOwner = value; }
     }
     /// <summary>
     /// The load state of the picture (which load is the latest, which medium is shown and how large): the host asks it before it decodes, the view
@@ -531,18 +526,18 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     /// <summary>The strip is on screen (a post with several shown files).</summary>
     internal bool StripVisible => _stripRow.IsVisible;
-    internal ListBox Strip => _strip;
-    internal PostMediaFilmstrip Filmstrip => _strip;
+    internal ListBox Strip => Filmstrip;
+    internal PostMediaFilmstrip Filmstrip => _strip ??= CreateFilmstrip();
     /// <summary>The counter beside the strip ("2 of 4"); empty while the strip is hidden.</summary>
     internal string StripCounterText => _stripRow.IsVisible ? _stripCounter.Text ?? string.Empty : string.Empty;
     /// <summary>All files (0-based, within the post) in the horizontal filmstrip, in order.</summary>
-    internal IReadOnlyList<int> StripIndexes => _strip.AllIndexes;
+    internal IReadOnlyList<int> StripIndexes => _strip?.AllIndexes ?? [];
     /// <summary>Indices currently inside the visible horizontal viewport plus preload (for virtualized thumbnail decode).</summary>
-    internal IReadOnlyList<int> VisibleStripIndexes => _strip.VisibleIndexes;
+    internal IReadOnlyList<int> VisibleStripIndexes => _strip?.VisibleIndexes ?? [];
     /// <summary>The current file as the strip marks it (-1 without a strip).</summary>
-    internal int StripCurrent => _stripRow.IsVisible ? _strip.CurrentIndex : -1;
+    internal int StripCurrent => _stripRow.IsVisible ? _strip?.CurrentIndex ?? -1 : -1;
     /// <summary>Whether the thumbnail of this file already holds a picture.</summary>
-    internal bool HasStripPicture(int index) => _strip.HasPicture(index);
+    internal bool HasStripPicture(int index) => _strip?.HasPicture(index) == true;
 
     /// <summary>A thumbnail was chosen (click, Enter, Space or an arrow key): the file's index within the post.</summary>
     internal event EventHandler<int>? StripSelected;
@@ -570,9 +565,10 @@ internal sealed partial class ReaderMediaSidebar : Border
     internal MediaColorLabelEditor? ColorLabelEditor { get; }
 
     internal ReaderMediaSidebar(bool keyboardActions = false, bool colorLabelActions = false, bool fitVideoFrame = false, bool frameOnly = false,
-        bool stageFacts = false, bool bottomColorLabel = false, Button? rateAndTag = null, bool keepInlineEditor = false)
+        bool stageFacts = false, bool bottomColorLabel = false, Button? rateAndTag = null, bool keepInlineEditor = false, bool stageSurfaceOnly = false)
     {
         _frameOnly = frameOnly;
+        _stageSurfaceOnly = stageSurfaceOnly;
         _rateAndTag = rateAndTag;
         _stageFacts = stageFacts;
         _keepInlineEditor = keepInlineEditor;
@@ -700,24 +696,13 @@ internal sealed partial class ReaderMediaSidebar : Border
         AutomationProperties.SetAutomationId(_image, "ReaderMediaSidebarPicture");
         AutomationProperties.SetAutomationId(_status, "ReaderMediaSidebarStatus");
 
-        _strip.TargetIsCurrent = tag => tag is not StripTarget target || StripTargetIsCurrent?.Invoke(target) != false;
-        _strip.ItemSelected += (_, index) => StripSelected?.Invoke(this, index);
-        _strip.CurrentActivated += (_, index) => StripActivated?.Invoke(this, index);
-        _strip.ItemDoubleClicked += (_, index) => StripActivated?.Invoke(this, index);
-        _strip.ViewportWindowChanged += (_, _) => StripViewportChanged?.Invoke(this, EventArgs.Empty);
-        _stripRow.Children.Add(_strip);
-        Grid.SetColumn(_stripCounter, 1);
-        // The strip's position text ("2 of 4") stays for readers (name and tooltip) without a visible counter.
-        _stripCounter.IsVisible = false;
-        _stripRow.Children.Add(_stripCounter);
-
         if (fitVideoFrame)
         {
             _videoFrame = new VideoFrame { Child = _frame, Margin = _frame.Margin };
             _frame.Margin = default;
         }
         _card.Children.Add((Control?)_videoFrame ?? _frame);
-        Grid.SetRow(_stripRow, 2); _card.Children.Add(_stripRow);
+        Grid.SetRow(_stripRow, 2);
         Grid.SetRow(_videoRow, 1); _card.Children.Add(_videoRow);
         Grid.SetRowSpan(_edge, 3); _edge.ZIndex = 1; _card.Children.Add(_edge);
         _stripRow.PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) UpdateCardRows(); };
@@ -737,7 +722,8 @@ internal sealed partial class ReaderMediaSidebar : Border
         Grid.SetRowSpan(_emptyState, _layout.RowDefinitions.Count - 1);
         _layout.Children.Add(_emptyState);
         Child = _layout;
-        if (!_frameOnly || _stageFacts) InitializeInfo();
+        if (_stageSurfaceOnly) InitializeFactsFlyout();
+        else if (!_frameOnly || _stageFacts) InitializeInfo();
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Continue);
         AutomationProperties.SetLiveSetting(_live, AutomationLiveSetting.Polite);
         AttachedToVisualTree += (_, _) => { Texts.Changed += OnLanguageChanged; Localize(); };
@@ -748,7 +734,7 @@ internal sealed partial class ReaderMediaSidebar : Border
             InvalidateTagEditor();
         };
         Localize();
-        ShowEmpty();
+        if (!_stageSurfaceOnly) ShowEmpty();
     }
 
     private void UpdateEmptyStateInset()
@@ -823,9 +809,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshTags();
         RefreshDecisions();
         SetThreadPosition(_threadPosition);
-        string stripName = Texts.T("reader.sidebar.strip");
-        AutomationProperties.SetName(_strip, stripName);
-        ToolTip.SetTip(_strip, stripName);
+        if (_strip is { } strip) LocalizeFilmstrip(strip);
         string close = Texts.T(CloseKey);
         Close.Localize(close, ToggleCommandId == null ? close : CommandBindings.Tooltip(ToggleCommandId, null, close));
         LocalizeEmptyState();
@@ -1135,9 +1119,10 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     private string CurrentDimensions => _videoSize is { } video ? MediaFactGrid.FormatDimensions(video.Width, video.Height) : _detail;
 
-    private void RefreshAdditionalFacts()
+    private void RefreshAdditionalFacts(bool openingFlyout = false)
     {
         PresentStageFactSummary(IsPictureVisiblyExposed && !IsShowingStalePicture && IsEffectivelyVisible);
+        if (_stageSurfaceOnly && !openingFlyout && !FactsFlyout.IsOpen) return;
         _extraGrid.ClearFacts();
         string locationLabel = Texts.T("media.fact.location");
         if (!string.IsNullOrEmpty(_location) && _bottomHandlers.Location is { } location)
@@ -1657,19 +1642,24 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>Clears the media and shows the host's localized empty state.</summary>
     internal void ShowEmpty(string? sentenceKey = null, string? titleKey = null)
     {
+        ClearMediaSelection();
         _shownEmptyKey = sentenceKey;
         _shownEmptyTitleKey = titleKey;
-        ShowPlaceholder(string.Empty);
-        ClearStrip();
-        DescribeMediaHeader(null);
-        Describe(string.Empty, string.Empty, string.Empty, false);
-        ConfigureFavorite(null);
         _showingEmptySelection = true;
         _emptyState.IsHitTestVisible = true;
         _emptyState.IconRole = "image";
         _emptyState.IsError = false;
         _emptyState.IsVisible = true;
         LocalizeEmptyState();
+    }
+
+    internal void ClearMediaSelection()
+    {
+        ShowPlaceholder(string.Empty);
+        ClearStrip();
+        DescribeMediaHeader(null);
+        Describe(string.Empty, string.Empty, string.Empty, false);
+        ConfigureFavorite(null);
     }
 
     /// <summary>
@@ -1688,6 +1678,34 @@ internal sealed partial class ReaderMediaSidebar : Border
 
     // ---- the thumbnail strip (shared PostMediaFilmstrip) -----------------------------------------------------------------------
 
+    private PostMediaFilmstrip CreateFilmstrip()
+    {
+        PostMediaFilmstrip strip = new()
+        {
+            Name = "ReaderMediaSidebarStrip", TileNamePrefix = "ReaderMediaSidebarThumbnail", PixelOwner = _pixelOwner
+        };
+        strip.TargetIsCurrent = tag => tag is not StripTarget target || StripTargetIsCurrent?.Invoke(target) != false;
+        strip.ItemSelected += (_, index) => StripSelected?.Invoke(this, index);
+        strip.CurrentActivated += (_, index) => StripActivated?.Invoke(this, index);
+        strip.ItemDoubleClicked += (_, index) => StripActivated?.Invoke(this, index);
+        strip.ViewportWindowChanged += (_, _) => StripViewportChanged?.Invoke(this, EventArgs.Empty);
+        LocalizeFilmstrip(strip);
+        _stripRow.Children.Add(strip);
+        Grid.SetColumn(_stripCounter, 1);
+        // Keep the position for the strip's accessible name and tooltip.
+        _stripCounter.IsVisible = false;
+        _stripRow.Children.Add(_stripCounter);
+        _card.Children.Add(_stripRow);
+        return strip;
+    }
+
+    private static void LocalizeFilmstrip(PostMediaFilmstrip strip)
+    {
+        string name = Texts.T("reader.sidebar.strip");
+        AutomationProperties.SetName(strip, name);
+        ToolTip.SetTip(strip, name);
+    }
+
     /// <summary>
     /// Shows the horizontal filmstrip for a post with <paramref name="count"/> files (including the first), marking <paramref name="current"/>.
     /// Returns true when the thumbnails were laid out anew (another post) so the caller can decode the visible thumbnails in
@@ -1701,7 +1719,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (_stageBar != null || !ReaderMediaMultiRules.ShowsStrip(count)) { ClearStrip(); return false; }
         current = ReaderMediaSidebarRules.ClampIndex(current, count);
         bool wasVisible = _stripRow.IsVisible;
-        bool rebuilt = _strip.Show(count, current, nameOf, samePost,
+        bool rebuilt = Filmstrip.Show(count, current, nameOf, samePost,
             tagOf: targetOf == null ? null : index => targetOf(index),
             isVideoOf: isVideoOf,
             labelOf: index => ReaderMediaMultiRules.ItemName(index, count, nameOf(index)));
@@ -1713,18 +1731,18 @@ internal sealed partial class ReaderMediaSidebar : Border
     /// <summary>The picture of one thumbnail; given back at once when that file is outside the visible window or the strip is hidden.</summary>
     internal void SetStripPicture(int index, Bitmap bitmap, Action<Bitmap> release, LocalPreviewIdentity? identity = null)
     {
-        if (!_stripRow.IsVisible)
+        if (!_stripRow.IsVisible || _strip is not { } strip)
         {
             release(bitmap);
             return;
         }
-        _strip.SetPicture(index, bitmap, release, identity);
+        strip.SetPicture(index, bitmap, release, identity);
     }
 
     /// <summary>Hides the strip and gives every thumbnail back.</summary>
     internal void ClearStrip()
     {
-        _strip.Clear();
+        _strip?.Clear();
         _stripRow.IsVisible = false;
         _stripCounter.Text = string.Empty;
     }

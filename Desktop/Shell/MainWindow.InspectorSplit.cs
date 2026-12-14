@@ -225,14 +225,20 @@ public partial class MainWindow
     {
         if (_inspectorSplitFollowTimer == null) return;
         double width = InspectorRecentPosts.Bounds.Width;
+        if (width <= 0) width = InspectorPreviewSlot.Bounds.Width;
         bool available = InspectorPostBody.IsVisible && !InspectorHidesMedia;
         if (_inspectorMediaDockPlacementPending && available && InspectorSplitPane.IsVisible) return;
         bool splitLayout = available && InspectorPostsExpectsSplit();
         bool split = splitLayout && InspectorRecentList.SelectedPostHasPreview;
-        if (InspectorSplitPane.IsVisible != split) InspectorRecentList.KeepSelectedViewportPosition();
+        CapturedAttachment? pending = splitLayout && !split ? PendingInspectorPostPreview() : null;
+        bool reserveStage = split || pending != null;
+        if (reserveStage != (InspectorRecentPosts.ColumnDefinitions[2].Width.Value > 0
+            || InspectorRecentPosts.RowDefinitions[0].Height.Value > 0))
+            InspectorRecentList.KeepSelectedViewportPosition();
         double height = InspectorRecentPosts.Bounds.Height;
-        bool beside = split && !ThreadPreviewRules.StackPostsStage(_downloadsDetailsAtBottom, width, height);
-        bool stacked = split && !beside;
+        if (height <= 0) height = InspectorPreviewSlot.Bounds.Height;
+        bool beside = reserveStage && !ThreadPreviewRules.StackPostsStage(_downloadsDetailsAtBottom, width, height);
+        bool stacked = reserveStage && !beside;
         double span = width - DetailsDockRules.Grip;
         int stagePercent = _config.InspectorStagePercent(_downloadsDetailsAtBottom, stacked, posts: true);
         double mediaWidth = beside ? Math.Clamp(span * stagePercent / 100, ThreadPreviewRules.SplitMediaMinimum,
@@ -240,7 +246,8 @@ public partial class MainWindow
         var source = InspectorSplitMedia.Load.ShownKey == InspectorSplitMedia.DescribedMediumKey
             ? InspectorSplitMedia.Load.ShownSource : null;
         double? aspect = InspectorPostMediaLayout.Aspect(InspectorSplitCurrent?.Attachment?.Width, InspectorSplitCurrent?.Attachment?.Height)
-            ?? InspectorPostMediaLayout.Aspect(source?.Width, source?.Height);
+            ?? InspectorPostMediaLayout.Aspect(source?.Width, source?.Height)
+            ?? InspectorPostMediaLayout.Aspect(pending?.Width, pending?.Height);
         RowDefinitions rows = InspectorRecentPosts.RowDefinitions;
         rows[0].Height = stacked ? new GridLength(DockStageMetrics.PostsStageHeight(width, height, stagePercent, aspect)) : new GridLength(0);
         rows[1].Height = new GridLength(stacked ? DetailsDockRules.Grip : 0);
@@ -320,7 +327,8 @@ public partial class MainWindow
     {
         if (ReferenceEquals(entries, _inspectorSplitEntries) && post?.Id == _inspectorSplitPostId) return;
         bool changedPost = post?.Id != _inspectorSplitPostId;
-        if (InspectorSplitPane.IsVisible != InspectorRecentList.SelectedPostHasPreview) QueueInspectorContentLayout();
+        if (changedPost || InspectorSplitPane.IsVisible != InspectorRecentList.SelectedPostHasPreview)
+            QueueInspectorContentLayout();
         // A newly presented list can select its opening row before a pending media jump
         // reveals the target. Keep the jump through that intermediate selection.
         bool cleared = entries.Count == 0 && !changedPost;
@@ -500,7 +508,6 @@ public partial class MainWindow
 
     private void PresentInspectorRateAndTag(MediaStageBar bar, Button button, GalleryEntry? entry, Func<bool> current, ReaderMediaSidebar picture)
     {
-        bar.UseDirectColorEditor();
         bool present = entry != null && current() && MediaFileActions.IsPresent(entry);
         button.IsVisible = present;
         bool exposed = present && !picture.IsShowingStalePicture && picture.IsLocalPictureExposed;
@@ -515,6 +522,8 @@ public partial class MainWindow
             return;
         }
 
+        bar.EnableRating();
+        bar.UseDirectColorEditor();
         MediaStageBar.LabelTags(button, "media");
         List<string> summary = [Texts.T("media.stage.tagsAndLabel")];
         if (!_session.FavoritesUnreadable && EffectiveArchiveFavorite(entry))

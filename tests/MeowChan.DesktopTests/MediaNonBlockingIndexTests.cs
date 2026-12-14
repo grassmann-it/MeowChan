@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -21,13 +22,15 @@ using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using Xunit.Abstractions;
 using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]
-public sealed class MediaNonBlockingIndexTests
+public sealed class MediaNonBlockingIndexTests(ITestOutputHelper output)
 {
+    private const double MaxUiGapMs = 50;
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(15);
 
     [Fact]
@@ -107,11 +110,17 @@ public sealed class MediaNonBlockingIndexTests
             window.Show();
             window.PlatformImpl!.Activated?.Invoke();
             ContextGestures.Settle(window);
+            using var diagnostics = PerformanceDiagnostics.BeginRun("warm-media-index", "", "two-warm-entries");
+            int uiThread = Environment.CurrentManagedThreadId;
+            long probeStart = Stopwatch.GetTimestamp();
             probe.Start();
+            void Mark(string phase) => PerformanceDiagnostics.Record(phase, "mark");
 
             // Activate Media while the live refresh is held open: ReadAsync loads the warm cache without blocking.
+            Mark("test.activate");
             await page.ActivateAsync().WaitAsync(Deadline);
             await page.PresentTask.WaitAsync(Deadline);
+            Mark("test.presented");
 
             Assert.Equal(2, page.ShownEntries.Count);
             // The on-disk archive cache retains complete thread blocks. The corrupt block
@@ -125,8 +134,10 @@ public sealed class MediaNonBlockingIndexTests
 
             // Trigger a forced refresh on the shared ArchiveIndex-backed page and keep it held open.
             Button refreshButton = page.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "MediaRefresh");
+            Mark("test.refresh");
             refreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ContextGestures.Settle(window);
+            Mark("test.refresh.settled");
 
             Assert.False(page.BuildTask.IsCompleted);
             Assert.False(page.IsIndexBlockingActions);
@@ -138,8 +149,10 @@ public sealed class MediaNonBlockingIndexTests
             Assert.False(string.IsNullOrEmpty(progressCaption.Text));
 
             // Immediate interaction while index update is still running: select, open in gallery, favorite, tag.
+            Mark("test.select");
             page.Grid.SelectedIndex = 0;
             ContextGestures.Settle(window);
+            Mark("test.select.settled");
             MediaLibraryTileRow firstRow = Assert.IsType<MediaLibraryTileRow>(page.Grid.SelectedItem);
 
             await page.OpenSelectedAsync().WaitAsync(Deadline);
@@ -154,6 +167,7 @@ public sealed class MediaNonBlockingIndexTests
 
             // Capture under the same writer lease so the held refresh also keeps its reader generation.
             await Task.Run(() => CaptureFileAsync(catalogWriter, downloads, 4, "zeta-cat.bmp"));
+            Mark("test.release");
             releaseLiveReader.TrySetResult();
 
             Assert.False((await runningRefresh.WaitAsync(Deadline)).Complete);
@@ -167,10 +181,11 @@ public sealed class MediaNonBlockingIndexTests
             Assert.Equal(firstRow.Entry.Name, Assert.IsType<MediaLibraryTileRow>(page.Grid.SelectedItem).Entry.Name);
 
             UiResponsivenessSummary responsiveness = probe.Summarize();
+            WriteResponsiveness(output, probeStart, uiThread, probe.Samples, responsiveness, diagnostics.Snapshot(), page.ToolbarWidthProbes);
             Assert.True(responsiveness.HardStalls == 0,
                 $"The Media UI watchdog recorded {responsiveness.HardStalls} stalls. The longest gap was {responsiveness.MaxGapMilliseconds:F1} ms.");
-            Assert.True(responsiveness.MaxGapMilliseconds <= 50,
-                $"UI thread max gap during Media activation, interaction and index update was {responsiveness.MaxGapMilliseconds:F1} ms (> 50 ms).");
+            Assert.True(responsiveness.MaxGapMilliseconds <= MaxUiGapMs,
+                $"UI thread max gap during Media activation, interaction and index update was {responsiveness.MaxGapMilliseconds:F1} ms (> {MaxUiGapMs} ms).");
         }
         finally
         {
@@ -182,6 +197,34 @@ public sealed class MediaNonBlockingIndexTests
             catch (OperationCanceledException) { }
         }
     });
+
+    private static void WriteResponsiveness(ITestOutputHelper output, long startedAt, int uiThread,
+        IReadOnlyList<UiPingSample> samples, UiResponsivenessSummary summary, PerformanceSnapshot diagnostics, int toolbarWidthProbes)
+    {
+        output.WriteLine($"Warm Media: UI max gap {summary.MaxGapMilliseconds:F1} ms, max ping lag "
+            + $"{summary.MaxLagMilliseconds:F1} ms, {toolbarWidthProbes} toolbar width probes.");
+        long previous = startedAt;
+        var gaps = new List<(long Start, long End)>();
+        foreach (UiPingSample sample in samples)
+        {
+            gaps.Add((previous, sample.ExecutedAt));
+            previous = sample.ExecutedAt;
+        }
+        foreach (var gap in gaps.OrderByDescending(gap => gap.End - gap.Start).Take(3))
+        {
+            output.WriteLine($"Gap {Stopwatch.GetElapsedTime(gap.Start, gap.End).TotalMilliseconds:F1} ms at "
+                + $"{Stopwatch.GetElapsedTime(startedAt, gap.Start).TotalMilliseconds:F1} ms:");
+            foreach (PerformanceEvent item in diagnostics.Events.Where(item => item.Thread == uiThread
+                && item.Timestamp >= gap.Start && item.Timestamp <= gap.End
+                && (item.Outcome == "mark" || item.Outcome == "end" && Stopwatch.GetElapsedTime(0, item.Value).TotalMilliseconds >= 2)))
+            {
+                output.WriteLine($"  {Stopwatch.GetElapsedTime(startedAt, item.Timestamp).TotalMilliseconds:F1} ms "
+                    + $"{item.Phase} {Stopwatch.GetElapsedTime(0, item.Value).TotalMilliseconds:F1} ms");
+            }
+        }
+        foreach (PerformanceEvent marker in diagnostics.Events.Where(item => item.Outcome == "mark"))
+            output.WriteLine($"  {Stopwatch.GetElapsedTime(startedAt, marker.Timestamp).TotalMilliseconds:F1} ms {marker.Phase}");
+    }
 
     [Fact]
     public void BooruHandoffLandsImmediatelyOnAlreadyIndexedPostDuringHeldIndexRefresh() => BooruComponentDispatcher.Run(async () =>

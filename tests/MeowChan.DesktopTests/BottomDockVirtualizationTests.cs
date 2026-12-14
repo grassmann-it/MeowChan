@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Layout;
@@ -11,13 +11,13 @@ using MeowChan.Desktop.Motion;
 namespace MeowChan.DesktopTests;
 
 [Collection("Avalonia global state")]
-public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutputHelper output)
+public sealed class BottomDockVirtualizationTests
 {
+    // The obsolete BottomDockHost timing test was replaced by the Downloads WorkspaceInspector frame test.
     [Fact]
-    public void LargeDockListsMeets100MsFirstDisplayAnd50MsScrollBudgetWithBoundedVirtualization() =>
+    public void LargeLegacyHostListsKeepBoundedVirtualization() =>
         BooruComponentDispatcher.Run(() =>
         {
-            Stopwatch cold = Stopwatch.StartNew();
             using IDisposable platform = BooruReviewTestPlatform.Enter();
             const int postCount = 1_000;
             const int mediaCount = 3_000;
@@ -47,6 +47,8 @@ public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutput
                 {
                     Name = "GalleryScaleMedia",
                     ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel { Orientation = Orientation.Horizontal }),
+                    [ScrollViewer.HorizontalScrollBarVisibilityProperty] = ScrollBarVisibility.Auto,
+                    [ScrollViewer.VerticalScrollBarVisibilityProperty] = ScrollBarVisibility.Disabled,
                     ItemsSource = media
                 }, title: "Media")
             ], "posts");
@@ -59,19 +61,15 @@ public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutput
                 Assert.False(host.IsTabRealized("posts"));
                 Assert.False(host.IsTabRealized("media"));
 
-                output.WriteLine($"Cold window {cold.Elapsed.TotalMilliseconds:F1} ms");
-                Stopwatch firstDisplay = Stopwatch.StartNew();
                 host.Open("posts");
                 Settle(window);
-                double firstMs = firstDisplay.Elapsed.TotalMilliseconds;
-                Assert.True(firstMs <= 100, $"First dock posts render took {firstMs:0.0} ms > 100 ms.");
                 Assert.NotNull(postList);
 
                 int realizedPosts = postList!.GetVisualDescendants().OfType<ListBoxItem>().Count();
                 Assert.True(realizedPosts > 0 && realizedPosts < 100,
                     $"Expected bounded virtualization for {postCount} posts, found {realizedPosts} realized rows.");
 
-                double worstPostScroll = MeasureScrollSteps(window, postList, postCount);
+                ScrollThrough(window, postList, postCount);
 
                 host.SelectTab("media");
                 Settle(window);
@@ -80,27 +78,20 @@ public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutput
                 Assert.True(realizedMedia > 0 && realizedMedia < 100,
                     $"Expected bounded virtualization for {mediaCount} media, found {realizedMedia} realized tiles.");
 
-                double worstMediaScroll = MeasureScrollSteps(window, mediaList, mediaCount);
-                output.WriteLine($"First display {firstMs:F1} ms, worst scroll posts {worstPostScroll:F1} ms, media {worstMediaScroll:F1} ms");
+                ScrollThrough(window, mediaList, mediaCount);
             }
             finally { window.Close(); }
         });
 
-    private static double MeasureScrollSteps(Window window, ListBox list, int total)
+    private static void ScrollThrough(Window window, ListBox list, int total)
     {
-        double worst = 0;
         for (int step = 0; step <= 20; step++)
         {
             int index = step * (total - 1) / 20;
-            Stopwatch watch = Stopwatch.StartNew();
             list.ScrollIntoView(index);
             Settle(window);
-            double elapsed = watch.Elapsed.TotalMilliseconds;
-            Assert.True(elapsed <= 50, $"{list.Name} scroll to item {index} took {elapsed:0.0} ms > 50 ms.");
-            worst = Math.Max(worst, elapsed);
         }
         Assert.NotNull(list.ContainerFromIndex(total - 1));
-        return worst;
     }
 
     private static void Settle(Window window)

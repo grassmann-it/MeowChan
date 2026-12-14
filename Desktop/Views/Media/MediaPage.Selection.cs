@@ -338,7 +338,7 @@ public sealed partial class MediaPage
         {
             // The actions take the place of the summary line (or give it back): MediaPage.Layout.cs decides which rows show.
             _selectionShown = hasSelection;
-            ApplyLayoutPlan();
+            ApplyLayoutPlan(updateBody: _panelAtBottom || _focusMode);
         }
         int sample = CounterReserveSample(_tiles.Count);
         bool hasNotSavedTiles = notSaved > 0 || HasNotSavedTilesInView();

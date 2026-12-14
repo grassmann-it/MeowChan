@@ -75,10 +75,11 @@ internal sealed class ThumbnailDecodeGate
     private async Task WaitAsync(ThumbnailDecodePriority priority, CancellationToken token, ThumbnailDecodeTicket? ticket)
     {
         token.ThrowIfCancellationRequested();
-        Waiter waiter = new() { Priority = priority };
+        Waiter waiter;
         lock (_lock)
         {
             if (_free > 0) { _free--; return; }
+            waiter = new() { Priority = priority };
             LinkedList<Waiter> queue = QueueFor(priority);
             waiter.Node = queue.AddLast(waiter);
         }

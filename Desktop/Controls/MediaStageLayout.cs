@@ -18,6 +18,7 @@ internal sealed class MediaStageLayout : Panel
     private readonly Control _picture;
     private readonly MediaStageBar _bar;
     private readonly bool _horizontalInfo;
+    private readonly bool _deferHiddenChrome;
     private readonly PanelResizeGrip _grip = new()
     {
         Name = "MediaStagePictureGrip", Orientation = Orientation.Vertical, DrawHandleOnly = true,
@@ -82,7 +83,8 @@ internal sealed class MediaStageLayout : Panel
         _tagDockChoice = choice;
         _tagDockAvailable = available;
         _tagDockPlanChanged = planChanged;
-        Children.Add(dock);
+        if (_deferHiddenChrome) dock.IsVisible = false;
+        AttachChrome(dock);
     }
 
     internal void ResetTagDockFit()
@@ -298,17 +300,23 @@ internal sealed class MediaStageLayout : Panel
         _verticalBounds = (new Rect(0, 0, width, picture), new Rect(0, picture, width, band), sectionSlot, dockSlot);
     }
 
-    internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections? sections = null, bool horizontalInfo = false)
+    internal MediaStageLayout(Control picture, MediaStageBar bar, MediaInfoSections? sections = null,
+        bool horizontalInfo = false, bool deferHiddenChrome = false)
     {
         _picture = picture;
         _bar = bar;
         _sections = sections;
         _horizontalInfo = horizontalInfo;
+        _deferHiddenChrome = deferHiddenChrome;
         _grip.IsVisible = false;
-        Children.AddRange([picture, _overlayBackground, bar, _grip]);
+        Children.Add(picture);
+        AttachChrome(_overlayBackground);
+        AttachChrome(bar);
+        AttachChrome(_grip);
         if (sections != null)
         {
-            Children.Add(sections);
+            if (deferHiddenChrome) sections.IsVisible = false;
+            AttachChrome(sections);
             sections.PresentationChanged += ReplanSideGeometry;
             sections.PointerEntered += (_, _) => UpdateOverlay();
             sections.PointerExited += (_, _) => UpdateOverlay();
@@ -349,6 +357,25 @@ internal sealed class MediaStageLayout : Panel
         };
         _grip.ResetRequested = ResetPictureWidth;
         Localize();
+    }
+
+    private void AttachChrome(Control chrome)
+    {
+        if (!_deferHiddenChrome || chrome.IsVisible) Mount();
+        else chrome.PropertyChanged += OnVisible;
+
+        void Mount()
+        {
+            if (ReferenceEquals(chrome, _overlayBackground)) Children.Insert(1, chrome);
+            else Children.Add(chrome);
+        }
+
+        void OnVisible(object? sender, AvaloniaPropertyChangedEventArgs change)
+        {
+            if (change.Property != IsVisibleProperty || !chrome.IsVisible) return;
+            chrome.PropertyChanged -= OnVisible;
+            Mount();
+        }
     }
 
     internal MediaInfoSections Sections => _sections!;

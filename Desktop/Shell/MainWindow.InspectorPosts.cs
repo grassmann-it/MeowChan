@@ -21,6 +21,7 @@ public partial class MainWindow
 {
     private const int InspectorPostMediaRetryDelayMs = 1000;
     private const int InspectorPostMediaRefreshCooldownMs = 5000;
+    private const int InspectorPostSkeletonDelayMs = 100;
     private readonly record struct InspectorPostStamp(InspectorCaptureStamp Capture, CompiledPostFilters Filters,
         int Limit, ReaderDateStyle DateStyle, ReaderSpoilerMode Spoilers, string Language, bool MediaOnly, string? IncludedPostId = null);
     // Thread holds every post when Complete; otherwise only the opening and latest posts the projection shows (P-056).
@@ -43,6 +44,7 @@ public partial class MainWindow
     private CancellationTokenSource? _inspectorPostVisit;
     private CancellationTokenSource? _inspectorOpeningGalleryRequest;
     private string? _inspectorPostNoticeKey;
+    private DispatcherTimer? _inspectorPostSkeletonTimer;
 
     private void InitializeInspectorPosts()
     {
@@ -234,8 +236,8 @@ public partial class MainWindow
             _inspectorPostRead = null;
             if (!AllowsInspectorThread(stamp.Capture.Thread)) result = null;
             _inspectorPostResult = result;
-            ApplyInspectorPosts(result, stamp.Spoilers);
             RefreshInspectorPostMedia();
+            ApplyInspectorPosts(result, stamp.Spoilers);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested || generation != InspectorReads.Generation)
         {
@@ -259,6 +261,17 @@ public partial class MainWindow
         if (_inspectorPostStamp == stamp) _inspectorPostStamp = null;
     }
 
+    private CapturedAttachment? PendingInspectorPostPreview()
+    {
+        if (_inspectorPostMediaRead == null || _inspectorPostResult is not { } result || result.Stamp != _inspectorPostStamp
+            || InspectorRecentList.SelectedItem is not InspectorRecentPost post)
+            return null;
+        int index = result.Thread.FindPostIndex(post.Id);
+        return index < 0 ? null : result.Thread.Posts[index].Attachments?.FirstOrDefault(attachment =>
+            ThreadMediaPositions.Includes(attachment)
+            && SavedMediaTypes.Classify(attachment.OriginalFileName ?? attachment.PlannedPath ?? string.Empty) != SavedMediaKind.Other);
+    }
+
     private void RefreshInspectorPostMedia()
     {
         if (InspectorHidesMedia || _inspectorPostResult is not { } result || _inspectorRequestedPostMedia is not { } media
@@ -278,6 +291,7 @@ public partial class MainWindow
         {
             InspectorRecentList.SetThumbnails(null);
             _inspectorPostMediaStamp = media;
+            QueueInspectorContentLayout();
             return;
         }
         _inspectorPostMediaStamp = null;
@@ -331,6 +345,7 @@ public partial class MainWindow
             {
                 _inspectorPostMediaRead?.Dispose();
                 _inspectorPostMediaRead = null;
+                QueueInspectorContentLayout();
                 if (_inspectorRequestedPostMedia == media)
                 {
                     // A later workspace refresh can retry the same stamp without turning projection updates into a read loop.
@@ -429,6 +444,8 @@ public partial class MainWindow
         IReadOnlyList<InspectorRecentPost>? visible = searched != null && withMedia
             ? searched.Where(HasMedia).ToArray() : searched;
         InspectorRecentList.SetPosts(visible, opening?.Row.Id, restore);
+        // Reserve the split with the captured attachment while the saved files are resolved.
+        if (InspectorPostBody.IsVisible) ApplyInspectorSplit();
     }
 
     internal static bool MatchesInspectorPostQuery(InspectorRecentPost post, string query) =>
@@ -447,8 +464,24 @@ public partial class MainWindow
         string text = key == null ? string.Empty : Texts.T(key);
         if (InspectorPostNotice.Text == text) return;
         bool loading = key == "detail.postsLoading";
-        InspectorPostLoading.ItemsSource ??= new[] { 0, 1, 2, 3 };
-        InspectorPostLoading.IsVisible = loading;
+        if (loading)
+        {
+            // A local excerpt often arrives before there is time to render the skeleton.
+            _inspectorPostSkeletonTimer ??= new(TimeSpan.FromMilliseconds(InspectorPostSkeletonDelayMs),
+                DispatcherPriority.Background, (sender, _) =>
+                {
+                    ((DispatcherTimer)sender!).Stop();
+                    if (_isClosing || !InspectorPostBody.IsEffectivelyVisible || _inspectorPostNoticeKey != "detail.postsLoading") return;
+                    InspectorPostLoading.ItemsSource ??= new[] { 0, 1, 2, 3 };
+                    InspectorPostLoading.IsVisible = true;
+                });
+            _inspectorPostSkeletonTimer.Start();
+        }
+        else
+        {
+            _inspectorPostSkeletonTimer?.Stop();
+            InspectorPostLoading.IsVisible = false;
+        }
         // The live notice continues to announce the wait to assistive technology.
         InspectorPostNotice.Classes.Set("visually-hidden", loading);
         MoveInspectorControl(InspectorPostNotice, key == "detail.openingPostUnavailable" ? InspectorPostListHost : InspectorPostBody);

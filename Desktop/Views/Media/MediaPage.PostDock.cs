@@ -72,7 +72,7 @@ public sealed partial class MediaPage
                 dock.OnRepliesLoaded();
             }
         };
-        MediaStagePostSection post = _postDock = new(_panel!, stage, replies);
+        MediaStagePostSection post = _postDock = new(_panel!, stage, replies, deferHiddenChrome: _deferSetup);
         post.ExpandedChanged = expanded =>
         {
             UpdatePanelPostRead();

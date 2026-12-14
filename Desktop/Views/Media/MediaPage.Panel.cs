@@ -140,7 +140,7 @@ public sealed partial class MediaPage
         MediaLibraryTileRow? pick = _debouncedArrowPanelPick;
         CancelArrowPanelDebounce();
         if (pick == null || !_panelShown || _lifetime.IsCancellationRequested) return;
-        if (_panel == null && _panelMountDeferred) MountDeferredPanel();
+        if (_panelMountDeferred) MountDeferredPanel();
         if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
         if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
         if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted))
@@ -253,8 +253,15 @@ public sealed partial class MediaPage
     private void FlushDeferredPanelMount()
     {
         _panelMountPosted = false;
-        if (_panelMountDeferred && _panelShown && _panel == null && !_lifetime.IsCancellationRequested)
-            MountDeferredPanel();
+        if (!_panelMountDeferred || !_panelShown || _lifetime.IsCancellationRequested) return;
+        if (_panel == null)
+        {
+            // Return to input between constructing the sidebar and styling it in the page tree.
+            EnsurePanel();
+            ScheduleDeferredPanelMount();
+            return;
+        }
+        MountDeferredPanel();
     }
 
     private void StopPanelThumbnailWait()
@@ -273,11 +280,11 @@ public sealed partial class MediaPage
 
     private void MountDeferredPanel()
     {
+        if (!_panelMountDeferred || !_panelShown || _lifetime.IsCancellationRequested) return;
         using var phase = PerformanceDiagnostics.Measure("media.panel.mountDeferred");
         StopPanelThumbnailWait();
         _panelMountDeferred = false;
         _panelDeferOnColdStart = false;
-        if (_lifetime.IsCancellationRequested || !_panelShown || _panel != null) return;
         if (_plan is { } plan)
         {
             _panelShown = false;
@@ -346,15 +353,6 @@ public sealed partial class MediaPage
         panel.PictureActivated += (_, _) => OnPanelPictureActivated();
         panel.Close.Click += (_, e) => { e.Handled = true; ClosePanel(); };
         InitializePanelDrag(panel);
-        // In the panel the play button covers the poster while idle. Playback keys stay with the working grid.
-        ReaderInlineVideoSlot slot = _panelVideo = new ReaderInlineVideoSlot(panel.FrameArea, activatorWhenIdle: true)
-        {
-            ShortcutContext = "media", OwnerClaims = MediaPanelKeys.PageClaims, PointerPlayFocus = FocusGridAfterPointerPlay,
-            ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true, PictureActivated = StartOpenPanelMedia,
-            HostHidden = () => _panelAutoplay?.Stop()
-        };
-        _panelVideoController.NavigationKeys = TryNavigateGridFromPanel;
-        panel.VideoRow.Children.Add(slot.Below);
         panel.LocalPictureExposureChanged = OnLocalPanelExposureChanged;
         panel.AddHandler(KeyDownEvent, OnPanelKeyDown, RoutingStrategies.Tunnel);
         panel.AddHandler(PointerPressedEvent, OnPanelPointerPressed, RoutingStrategies.Tunnel);
@@ -370,6 +368,21 @@ public sealed partial class MediaPage
         };
         if (TopLevel.GetTopLevel(this) is Window attached) WatchPanelWindow(attached);
         return panel;
+    }
+
+    private ReaderInlineVideoSlot EnsurePanelVideo(ReaderMediaSidebar panel)
+    {
+        if (_panelVideo is { } existing) return existing;
+        // The play button covers a video poster while idle. Playback keys stay with the working grid.
+        ReaderInlineVideoSlot slot = _panelVideo = new(panel.FrameArea, activatorWhenIdle: true)
+        {
+            ShortcutContext = "media", OwnerClaims = MediaPanelKeys.PageClaims, PointerPlayFocus = FocusGridAfterPointerPlay,
+            ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true, PictureActivated = StartOpenPanelMedia,
+            HostHidden = () => _panelAutoplay?.Stop()
+        };
+        _panelVideoController.NavigationKeys = TryNavigateGridFromPanel;
+        panel.VideoRow.Children.Add(slot.Below);
+        return slot;
     }
 
     internal void SelectFirstShownMedium()
@@ -431,7 +444,7 @@ public sealed partial class MediaPage
 
     private bool _panelObscured, _panelDirty, _panelHidden, _panelVideoStopping;
     private bool PanelWindowVisible => _panelWindow is null or { IsVisible: true, WindowState: not WindowState.Minimized };
-    private bool CanRunPanel => !_lifetime.IsCancellationRequested && _panelShown && !_panelHidden
+    private bool CanRunPanel => !_lifetime.IsCancellationRequested && _panelShown && !_panelMountDeferred && !_panelHidden
         && IsEffectivelyVisible && PanelWindowVisible;
 
     /// <summary>The gallery covers the page (or uncovers it): the panel's video pauses and nothing new is decoded under it; a change made meanwhile shows when it is uncovered.</summary>
@@ -725,7 +738,7 @@ public sealed partial class MediaPage
             if (_panelArrowDebounceMs <= 0)
             {
                 CancelArrowPanelDebounce();
-                if (_panel == null && _panelMountDeferred) MountDeferredPanel();
+                if (_panelMountDeferred) MountDeferredPanel();
                 if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
                 if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
                 if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted))
@@ -760,7 +773,7 @@ public sealed partial class MediaPage
         MediaLibraryTileRow? pick = PendingPanelSelection;
         _pendingPanelSelection = null;
         if (pick == null || !_panelShown || _lifetime.IsCancellationRequested) return;
-        if (_panel == null && _panelMountDeferred) MountDeferredPanel();
+        if (_panelMountDeferred) MountDeferredPanel();
         if (_panelAtBottom && !_panelAtTop && _panelWanted == null && _plan is { } plan) LayoutBody(plan);
         if (!ReferenceEquals(pick, _panelRow) || !ReferenceEquals(pick, _panelWanted)) RequestPanel(pick);
     }
@@ -1287,26 +1300,24 @@ public sealed partial class MediaPage
     /// <summary>The panel shows this tile (or none): a saved video offers inline playback in the panel; any other medium gives a player back.</summary>
     private void OfferPanelVideo(MediaLibraryTileRow? row)
     {
-        if (_panelVideoStopping || _panelVideo is not { } slot || (row != null && !CanRunPanel)) return;
+        if (_panelVideoStopping || _panel is not { } panel || (row != null && !CanRunPanel)) return;
         MediaLibraryEntry? entry = row == null ? null : PanelEntry(row);
         bool showPreview = row is not null && BooruPreviewTreatmentForTile(row.Tile) == BooruPreviewTreatment.Show;
         bool offered = _panelShown && entry != null && showPreview
             && MediaPanelKeys.CanOfferVideo(_panelVideoController.Options.Enabled,
             entry.Presence == MediaLibraryPresence.Present && entry.Directory != null && entry.AssetId != null, entry.Kind == SavedMediaKind.Video);
-        if (!showPreview && slot.Player is { } protectedPlayer)
+        ReaderInlineVideoSlot? slot = offered ? EnsurePanelVideo(panel) : _panelVideo;
+        if (!showPreview && slot?.Player is { } protectedPlayer)
             protectedPlayer.IsVisible = false;
-        slot.Offer(offered ? _panelVideoController : null, offered ? PanelVideoKey(entry!) : null,
+        slot?.Offer(offered ? _panelVideoController : null, offered ? PanelVideoKey(entry!) : null,
             offered ? token => ResolvePanelBooruVideoAsync(row!, token) : null, row?.Name ?? string.Empty, offered ? StartOpenPanelMedia : null);
-        if (_panel is { } panel)
-        {
-            panel.SingleClickActs = row != null;
-            panel.SetVideoFrameAspect(entry?.Kind == SavedMediaKind.Video
-                ? panel.DockPosterAspect
-                    ?? entry.DisplayAspect
-                    ?? InspectorPostMediaLayout.Aspect(_panelLocalPreviewAsset?.Attachment?.Width, _panelLocalPreviewAsset?.Attachment?.Height)
-                    ?? InspectorPostMediaLayout.DefaultVideoAspect
-                : null);
-        }
+        panel.SingleClickActs = row != null;
+        panel.SetVideoFrameAspect(entry?.Kind == SavedMediaKind.Video
+            ? panel.DockPosterAspect
+                ?? entry.DisplayAspect
+                ?? InspectorPostMediaLayout.Aspect(_panelLocalPreviewAsset?.Attachment?.Width, _panelLocalPreviewAsset?.Attachment?.Height)
+                ?? InspectorPostMediaLayout.DefaultVideoAspect
+            : null);
         SchedulePanelVideoAutoplay(offered ? PanelVideoKey(entry!) : null);
     }
 
