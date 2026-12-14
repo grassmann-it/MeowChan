@@ -101,10 +101,10 @@ public sealed class LightModeSettingsAreaContrastTests
         string[] surfaces = ["Workspace.Background", "Workspace.Panel", "Workspace.Card"];
         string[] allSurfaces = ["Workspace.Background", "Workspace.Panel", "Workspace.Raised", "Workspace.Card", "Workspace.Overlay"];
 
-        int checkedPalettes = 0;
+        List<string> checkedPalettes = [];
         foreach (var (name, palette) in BundledAndAccentPalettes())
         {
-            checkedPalettes++;
+            checkedPalettes.Add(name);
             IReadOnlyDictionary<string, Color> c = palette.Colors;
 
             // 1. Status pills (PerformancePage, StatusPage, PluginsPage.Migration, ShortcutBindingsEditor, ReaderGroupsDialog).
@@ -156,7 +156,10 @@ public sealed class LightModeSettingsAreaContrastTests
             AssertPairContrast(name, c, "Workspace.ControlBorder", "Workspace.Overlay", 3.0);
         }
 
-        Assert.Equal(17, checkedPalettes);
+        string[] accents = ["simba", "mila", "blue", "green", "violet", "pink"];
+        string[] expected = ["Dark", "Light", ThemePreference.DarkSoft, ThemePreference.Sepia,
+            .. accents.SelectMany(accent => new[] { $"Dark/{accent}", $"Light/{accent}" })];
+        Assert.Equal(expected, checkedPalettes);
     }
 
     [Fact]
@@ -252,7 +255,7 @@ public sealed class LightModeSettingsAreaContrastTests
             s => ((string?)s.Attribute("Selector"))?.Contains(":is(TopLevel).high-contrast ToggleButton.settings-category:checked", StringComparison.Ordinal) == true);
         Assert.Contains(settings.Descendants(A + "Style"),
             s => ((string?)s.Attribute("Selector"))?.Contains(":is(TopLevel).high-contrast Border.settings-search-hit", StringComparison.Ordinal) == true);
-        Assert.Equal("{DynamicResource Workspace.Inset.DialogBody}", (string?)Named(settings, "SettingsFormLayout").Attribute("Margin"));
+        Assert.Equal("0,8", (string?)Named(settings, "SettingsFormLayout").Attribute("Margin"));
 
         XDocument plugins = LoadMarkup("Desktop/Views/Plugins/PluginsPage.axaml");
         Assert.Contains(plugins.Descendants(A + "Style"),
