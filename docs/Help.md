@@ -2345,7 +2345,7 @@ closes the stage.
 | Esc | Close tile preview, then stage, then Details | Close stage and return focus to grid |
 
 **Deutsch:** **Downloads → Details** zeigt Status, Fortschritt und Aktionen
-sowie die Reiter **Infos**, **Probleme**, **Posts** und **Medien**. In der
+sowie die Reiter **Infos**, **Probleme**, **Beiträge** und **Medien**. In der
 Titelleiste pausierst du Downloads und Prüfungen für alle Threads. **Probleme**
 erscheint bei Bedarf, listet betroffene Dateien auf und bietet, wo möglich,
 eine Wiederholung an. Das Post-Dock gibt es nur in Downloads.
@@ -4746,8 +4746,8 @@ From the full Reader, **All reader settings…** opens Settings at **Reader colo
 **Back to post** returns to the same reading position.
 Choose **App theme** to use the app's colors there again. The rest of the app,
 including the gallery interface, follows **Settings → Interface → Theme**.
-The gallery’s image background defaults to **Black**. Choose **Background → Theme**
-in the gallery to use the app color behind images. See
+The gallery’s image background defaults to **Theme**. The gallery’s **Background**
+menu also offers **Black**, **White** and **Checkerboard**. See
 [App themes and colors](#app-themes-and-colors) for customizing the app palette.
 
 Wähle unter **Ansicht → Posts** das **Farbschema des Readers**. **Yotsuba**, **Yotsuba B**, **Futaba**, **Tomorrow**
@@ -4758,14 +4758,14 @@ Reader führen **Alle Reader-Einstellungen…** zum **Farbschema des Readers**. 
 liest du an derselben Stelle weiter.
 Mit **App-Farbschema** verwendest du dort wieder die App-Farben. Für den Rest
 der App einschließlich der Galerieoberfläche gilt **Einstellungen → Oberfläche →
-Farbschema**. Der Bildhintergrund der Galerie ist standardmäßig **Schwarz**.
-Wähle in der Galerie **Hintergrund → Design**, um hinter Bildern die App-Farbe
-zu verwenden. Wie du die App-Farben änderst, steht unter
+Farbschema**. Der Bildhintergrund der Galerie folgt standardmäßig dem **Design**.
+Im Menü **Hintergrund** kannst du **Schwarz**, **Weiß** oder **Schachbrett** wählen.
+Wie du die App-Farben änderst, steht unter
 [App-Farbschemata und eigene Themes](#app-farbschemata-und-eigene-themes).
 
 | Setting | Default | Allowed |
 | --- | --- | --- |
-| Preview image width (px) | 240 | 120 to 480 |
+| Preview image width (px) | 96 | 64 to 480 |
 | Fold long posts above (lines) | 24 | 8 to 400 |
 | Lines in quote previews | 8 | 3 to 40 |
 | Quote preview delay (ms) | 300 | 0 to 2000 |
@@ -4773,7 +4773,7 @@ zu verwenden. Wie du die App-Farben änderst, steht unter
 | Lines per reply card | 4 | 1 to 20 |
 | Maximum conversation indentation depth | 6 | 1 to 16 |
 
-Preview widths default to 240 pixels in the embedded reader and 360 pixels in the
+Preview widths default to 96 pixels in the embedded reader and 144 pixels in the
 Reader, which uses 1.5 times the configured width.
 
 **Date and time format** offers **System format** (default), **Weekday and seconds**,
