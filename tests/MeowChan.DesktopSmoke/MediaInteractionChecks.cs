@@ -211,10 +211,34 @@ internal static class MediaInteractionChecks
                 await FreshVideoAsync();
                 Checkpoint("first default and custom keys with hidden controls");
                 await CheckHiddenFirstNavigationAsync();
-                ToggleButton Loop() => Named<ToggleButton>("GalleryVideoLoop");
+                async Task<MenuItem> OpenRepeatMenuItemAsync()
+                {
+                    if (!Player().PlayerMenu.IsOpen)
+                        await native!.ClickAsync(() => NativeTargetAsync<Button>("GalleryVideoMenu"));
+                    MenuItem? repeat = null;
+                    await Program.WaitUntilAsync(() =>
+                    {
+                        GalleryVideoPlayer current = Player();
+                        if (!current.PlayerMenu.IsOpen) return false;
+                        repeat = current.PlayerMenu.Items.OfType<MenuItem>()
+                            .SingleOrDefault(item => CommandBindings.ActionId(item) == "video.loop");
+                        return repeat != null && MediaInteractionSmokeHelpers.IsPointerTargetReady(repeat);
+                    }, () => "The Repeat menu item did not settle as a native hit target in GalleryVideoMenu.");
+                    return repeat!;
+                }
+                async Task ToggleRepeatViaMenuAsync(bool expectedEnabled, string failureMessage)
+                {
+                    MenuItem repeat = await OpenRepeatMenuItemAsync();
+                    Require(repeat.IsChecked == !expectedEnabled, "Repeat menu item did not reflect current state before toggle.");
+                    await native!.ClickAsync(OpenRepeatMenuItemAsync);
+                    await Program.WaitUntilAsync(() => !Player().PlayerMenu.IsOpen,
+                        () => "GalleryVideoMenu did not close after toggling Repeat.");
+                    Require((await SampleAsync(expectedEnabled ? "loop-on" : "loop-off")).LoopEnabled == expectedEnabled,
+                        failureMessage);
+                }
                 Checkpoint("enable Loop on video A");
-                if (Loop().IsChecked != true) await native.ClickAsync(() => NativeTargetAsync<ToggleButton>("GalleryVideoLoop"));
-                Require(Loop().IsChecked == true, "Native Loop activation did not update the visible toggle.");
+                if (!Player().LoopEnabled)
+                    await ToggleRepeatViaMenuAsync(expectedEnabled: true, "Native Loop activation did not enable repeat.");
                 // Before slider interaction, bindings must work from an ordinary toolbar control.
                 await NavigateAsync(next: true, "2001");
                 await NavigateAsync(next: false, "2000");
@@ -226,7 +250,7 @@ internal static class MediaInteractionChecks
                 await NavigateAsync(next: true, "2002");
                 await ReadyAsync();
                 var loopingB = await SampleAsync("loop-video-b");
-                Require(loopingB.LoopEnabled && Loop().IsChecked == true,
+                Require(loopingB.LoopEnabled && Player().LoopEnabled,
                     "Loop did not survive video A -> image -> video B in this gallery.");
                 await SeekClickAsync(.90);
                 Checkpoint("wait for the decoder to loop video B");
@@ -238,8 +262,7 @@ internal static class MediaInteractionChecks
                 await ReadyAsync();
                 Require((await SampleAsync("loop-return-a")).LoopEnabled, "Loop was lost on reverse media navigation.");
                 Checkpoint("disable Loop on the returned video A");
-                await native.ClickAsync(() => NativeTargetAsync<ToggleButton>("GalleryVideoLoop"));
-                Require(Loop().IsChecked == false, "Native Loop off did not update toggle.");
+                await ToggleRepeatViaMenuAsync(expectedEnabled: false, "Native Loop off did not disable repeat.");
                 await NavigateAsync(next: true, "2001");
                 await NavigateAsync(next: true, "2002");
                 await ReadyAsync();

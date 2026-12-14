@@ -639,13 +639,13 @@ internal static partial class GalleryPlaybackFeatureChecks
             var state = await player.InspectPlaybackAsync();
             return state.State == "Playing" && state.Length > 0 && Math.Abs(state.Time - state.Length * .05) < 1000;
         }, "Edge transport seek changed native Playing intent.");
-        foreach (string name in new[] { "GalleryVideoVolume", "GalleryVideoLoop" })
+        foreach (string name in new[] { "GalleryVideoVolume", "GalleryVideoMenu" })
         {
-            // The individual action can be disabled (Repeat while Slideshow owns
-            // playback) and can move between the dock and the overlay root. Keep the
-            // enabled transport as the strict native target, then calculate the named
-            // action's point from that same current transport instance. This avoids
-            // pairing a stale child control with a newly transferred presentation.
+            // Transport actions (including the player menu that houses Repeat) can move
+            // between the dock and the overlay root. Keep the enabled transport as the
+            // strict native target, then calculate the named action's point from that
+            // same current transport instance. This avoids pairing a stale child control
+            // with a newly transferred presentation.
             await native.MoveAsync(
                 () => NativeTargetAsync<Border>(viewer, "GalleryVideoTransport"),
                 currentTransport =>

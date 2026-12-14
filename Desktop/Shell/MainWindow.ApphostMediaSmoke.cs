@@ -17,6 +17,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Commands;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
@@ -270,14 +271,14 @@ public partial class MainWindow
             }
             checks.Add("audio-controls-availability");
             await WaitMediaSmokeAsync(async () => { var state = await player.InspectPlaybackAsync(); return state.Seekable && state.Length > 0; }, "seekable duration");
-            ClickMediaSmoke(viewer, "GalleryVideoLoop");
+            ToggleMediaSmokeRepeat(viewer, player);
             RequireMediaSmoke((await player.InspectPlaybackAsync()).LoopEnabled, "Repeat toggle did not activate the current video.");
             MediaSmokeControl<Slider>(viewer, "GalleryVideoSeek").Value = 980;
             await WaitMediaSmokeAsync(async () =>
             { var state = await player.InspectPlaybackAsync(); return state.LoopRestarts >= 1 && state.State == "Playing" && state.Time < state.Length / 2; }, "EndReached repeat restart");
             samples.Add(await player.InspectPlaybackAsync());
             checks.Add("repeat-ended-restarted");
-            ClickMediaSmoke(viewer, "GalleryVideoLoop");
+            ToggleMediaSmokeRepeat(viewer, player);
             int repeats = (await player.InspectPlaybackAsync()).LoopRestarts;
             MediaSmokeControl<Slider>(viewer, "GalleryVideoSeek").Value = 970;
             await WaitMediaSmokeAsync(async () => (await player.InspectPlaybackAsync()).State == "Ended", "repeat disabled at end");
@@ -286,7 +287,7 @@ public partial class MainWindow
             RequireMediaSmoke(!ended.LoopEnabled && ended.LoopRestarts == repeats && ended.State == "Ended", "Disabled repeat restarted the media.");
             checks.Add("repeat-disabled-at-end");
             ClickMediaSmoke(viewer, "GalleryVideoPlayPause"); await PlayingSampleAsync();
-            ClickMediaSmoke(viewer, "GalleryVideoLoop");
+            ToggleMediaSmokeRepeat(viewer, player);
             ClickMediaSmoke(viewer, "GalleryPrevious");
             await WaitMediaSmokeAsync(async () =>
             {
@@ -374,6 +375,18 @@ public partial class MainWindow
         viewer.GetGalleryVisualDescendants().OfType<T>().Single(control => control.Name == name);
     private static void ClickMediaSmoke(GalleryViewer viewer, string name) =>
         MediaSmokeControl<Button>(viewer, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static void ToggleMediaSmokeRepeat(GalleryViewer viewer, GalleryVideoPlayer player)
+    {
+        Button menuButton = MediaSmokeControl<Button>(viewer, "GalleryVideoMenu");
+        RequireMediaSmoke(menuButton.IsEffectivelyVisible && menuButton.IsEnabled && ReferenceEquals(menuButton.Flyout, player.PlayerMenu),
+            "Video player menu button is unavailable.");
+        MenuItem repeat = player.PlayerMenu.Items.OfType<MenuItem>()
+            .Single(item => CommandBindings.ActionId(item) == "video.loop");
+        CommandBindings.Refresh(repeat);
+        RequireMediaSmoke(repeat.IsEnabled && repeat.Command?.CanExecute(repeat.CommandParameter) == true,
+            "Repeat menu item is unavailable.");
+        CommandBindings.InvokeAction(repeat);
+    }
     private static void RequireMediaSmoke(bool condition, string message)
     { if (!condition) throw new InvalidOperationException(message); }
 }
