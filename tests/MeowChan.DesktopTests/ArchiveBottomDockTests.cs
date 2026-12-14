@@ -97,7 +97,7 @@ public sealed class ArchiveBottomDockTests
                 RoutingStrategies.Tunnel, handledEventsToo: true);
             Button chip = Assert.Single(editor.AssignedButtons).Chip;
             Assert.True(chip.Focus());
-            Assert.False(CommandRouter.IsRoutingContextActive(sidebar, chip));
+            Assert.True(popover.OwnsKeySource(chip));
             Assert.False(CommandRouter.IsNativeInput(chip, Key.R));
             Key[] keys = [Key.I, Key.R, Key.D1, Key.D2, Key.D3, Key.D4, Key.D5, Key.D0, Key.F, Key.G, Key.M, Key.U, Key.H];
             foreach (Key key in keys) Press(chip, key, key == Key.I ? KeyModifiers.Shift : KeyModifiers.None);

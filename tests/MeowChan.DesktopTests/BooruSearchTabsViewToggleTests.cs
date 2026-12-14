@@ -177,7 +177,11 @@ public sealed class BooruSearchTabsViewToggleTests
             Assert.True(Math.Abs(closed.Right - column.Right) <= tolerance, edges);
             Assert.True(Math.Abs(column.Right - details.Right) <= tolerance, edges);
             Near(page.Bounds.Width - inset.Right, details.Right);
-            Near(8, details.Left - stage.Right);
+            var handle = Find<Control>("BooruMediaHandle");
+            Assert.True(handle.IsEffectivelyVisible);
+            Near(MediaPage.HandleWidth, handle.Bounds.Width);
+            Near(stage.Right, Bounds(handle).Left);
+            Near(Bounds(handle).Right, details.Left);
             Assert.True(stage.Width >= 480 - tolerance);
             Assert.True(Assert.IsType<BooruMediaSidebar>(panel).Actions.Children.OfType<Button>().Last().Focus());
             toggle.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

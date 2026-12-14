@@ -766,16 +766,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.DoesNotContain(Row(recent, "43").GetVisualDescendants().OfType<ActionLabelRow>(),
             actions => actions.Name == "RecentPostActions" && actions.IsEffectivelyVisible);
         Grid split = downloads.Find<Grid>("InspectorSplitPane");
-        // r87: the old text row (Reader, Gallery, Queue, More) is replaced by the shared stage bar under the picture.
         Assert.Empty(split.Children.OfType<ActionLabelRow>());
         MediaStageLayout splitLayout = Assert.IsType<MediaStageLayout>(Assert.Single(split.Children));
-        MediaStageBar splitBar = Assert.Single(splitLayout.Children.OfType<MediaStageBar>());
+        MediaStageBar splitBar = AssertSplitBar(split, media);
         Assert.DoesNotContain(splitLayout.GetLogicalDescendants().OfType<MediaInfoSection>(), section => section.Kind == MediaInfoSectionKind.Post);
-        Assert.Equal("InspectorSplitBar", splitBar.Name);
-        Assert.True(splitBar.IsEffectivelyVisible);
-        Assert.Equal(media.Bounds.Bottom, splitBar.Bounds.Top, 0.5);
-        Assert.True(media.Bounds.Height >= splitLayout.Bounds.Height * 0.7);
-        Assert.False(media.HeaderRow.IsEffectivelyVisible);
+        Assert.True(media.HeaderRow.IsEffectivelyVisible);
         Assert.False(media.StripVisible);
         AssertStageDecisions(splitBar);
         Assert.Equal("1 / 3", splitBar.Position.Text);
@@ -1181,8 +1176,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
             await UntilAsync(downloads, () => stageHost.Bounds.Width >= 920 && window.InspectorMediaStage?.Shown != null, "the wide stage");
             MediaStageBar bar = StageBarOf(stageHost);
-            Grid stageSurface = Assert.IsType<Grid>(bar.Parent);
-            Border infoColumn = Assert.IsType<Border>(downloads.Find<ScrollViewer>("InspectorStagePost").Parent);
+            MediaStageLayout layout = Assert.IsType<MediaStageLayout>(bar.Parent);
+            Grid stageSurface = Assert.IsType<Grid>(layout.Parent);
+            Assert.True(layout.IsOverlay);
             var stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
             Button gallery = Assert.IsType<Button>(bar.Gallery);
             Button more = Assert.IsType<Button>(bar.More);
@@ -1197,19 +1193,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 await UntilAsync(downloads, () => Math.Abs(stageHost.Bounds.Width - width) <= 1, $"the {width} DIP stage slot to arrange");
                 ContextGestures.Settle(window);
                 cycles.AssertNoCycles($"Downloads stage at {width} DIP ({language})");
-                // The bar follows the arranged picture column, including when a sibling information column fits.
+                // The compact controls span the overlay stage without reserving a separate column.
                 Rect picture = StageBoundsIn(stage, stageSurface);
                 Rect actions = StageBoundsIn(bar, stageSurface);
                 Assert.InRange(Math.Abs(picture.Left - actions.Left), 0, 1);
                 Assert.InRange(Math.Abs(picture.Right - actions.Right), 0, 1);
-                double right = actions.Right;
-                if (infoColumn.IsEffectivelyVisible)
-                {
-                    Rect info = StageBoundsIn(infoColumn, stageSurface);
-                    Assert.InRange(info.Left - actions.Right, -1, DetailsDockRules.Grip + 1);
-                    right = info.Right;
-                }
-                Assert.InRange(Math.Abs(stageSurface.Bounds.Width - right), 0, 1);
+                Assert.InRange(Math.Abs(stageSurface.Bounds.Width - actions.Right), 0, 1);
+                Assert.Equal(picture.Bottom, actions.Bottom, 0.5);
+                Assert.DoesNotContain(stageSurface.GetVisualDescendants().OfType<ScrollViewer>(),
+                    scroll => scroll.Name == "InspectorStagePost" && scroll.IsEffectivelyVisible);
                 Assert.Equal("9 / 184", bar.Position.Text);
                 if (width > 240) AssertStageDecisions(bar);
                 else Assert.True(bar.IsOverflowed(MediaStageSlot.Rating));
@@ -1219,11 +1211,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 Assert.Equal(width < 500, bar.IsOverflowed(MediaStageSlot.Enlarge));
                 Assert.Equal(width < 320, bar.IsOverflowed(MediaStageSlot.Rate));
                 Assert.False(gallery.Content is IconLabel { Label.IsEffectivelyVisible: true });
-                Assert.False(stage.HeaderRow.IsEffectivelyVisible);
+                Assert.True(stage.HeaderRow.IsEffectivelyVisible);
                 Assert.True(bar.IsVisualAncestorOf(StageFavorite(bar)));
                 AssertStageBarLayout(bar);
-                Assert.True(stage.TranslatePoint(new Point(0, stage.Bounds.Height), bar)!.Value.Y <= 0.5,
-                    "The stage picture must end above the action row.");
             }
 
             stageHost.MaxWidth = 240;
@@ -1646,7 +1636,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 if (e.Action != System.Collections.Specialized.NotifyCollectionChangedAction.Add) return;
                 firstMount++;
                 Assert.NotNull(window.InspectorMediaStage);
-                MediaStageLayout content = Assert.IsType<MediaStageLayout>(Assert.Single(stageHost.Children));
+                Grid surface = Assert.IsType<Grid>(Assert.Single(stageHost.Children));
+                MediaStageLayout content = Assert.Single(surface.Children.OfType<MediaStageLayout>());
                 Assert.Contains(window.InspectorMediaStage, content.GetLogicalDescendants());
                 Assert.Contains(content.GetLogicalDescendants(), child => child is MediaStageBar);
             };
@@ -2029,10 +2020,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             && sidebar.CanUseMediaActions && !sidebar.IsShowingStalePicture, "the verified reply image on stage");
         Assert.True(page.PanelRow!.State is { RatingKnown: true, CanEditMediaTags: true, LabelKnown: true, Favorite: MediaLibraryFlag.No });
         Assert.True(sidebar.Frame.Focus());
-        QuickTagPopover editor = await RateAndTagWindowFixture.OpenEditorAsync(window);
-        Assert.NotNull(editor.Surface);
+        RateAndTagWindowFixture.PressR(window);
+        await UntilAsync(downloads, () => FocusedTagEditor() != null, "the focused tag input for the filtered-out reply");
         Press(window, Key.Escape);
-        await UntilAsync(downloads, () => QuickTagPopover.Current == null, "the closed tag editor");
+        await UntilAsync(downloads, () => QuickTagPopover.Current == null
+            && !sidebar.GetVisualDescendants().OfType<QuickTagSurface>().Any(editor => editor.IsEffectivelyVisible), "the closed tag editor");
 
         FavoriteAssetKey key = FavoriteAssetKey.From(medium.Key.Thread, medium.Asset);
         Assert.True(sidebar.Frame.Focus());
@@ -2052,6 +2044,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         ContentControl gallery = downloads.Find<ContentControl>("GalleryHost");
         await UntilAsync(downloads, () => gallery.IsVisible && gallery.Content is GalleryViewer viewer
             && viewer.CurrentEntry?.EntryKey == medium.EntryKey, "the gallery at the filtered-out reply");
+
+        QuickTagSurface? FocusedTagEditor() => QuickTagPopover.Current is { IsOpen: true, Surface.Input.IsKeyboardFocusWithin: true } popup
+            ? popup.Surface : sidebar.GetVisualDescendants().OfType<QuickTagSurface>()
+                .SingleOrDefault(editor => editor.IsEffectivelyVisible && editor.Input.IsKeyboardFocusWithin);
     }, bindTags: true, mediaReplyToPost102: true);
 
     [Theory(Skip = "1.2.1: the tab handoff requires an audible video track, which is unavailable in the test jail.")]
@@ -2386,7 +2382,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             var pending = new TaskCompletionSource<GalleryEntry?>(TaskCreationOptions.RunContinuationsAsynchronously);
             var menu = MediaSurfaceMenu.Build(MediaMenuSurface.Watcher, null, () => true,
                 new Dictionary<MediaMenuAction, Func<Task>>(), present: false,
-                configure: facts => facts with { FileUnavailableReason = Texts.T("reader.sidebar.loading") });
+                configure: facts => facts with { FileUnavailableReason = Texts.T("reader.sidebar.loading") }, showLocalRows: true);
             int refreshes = 0;
             CancellationToken lookupLifetime = default;
             MediaSurfaceMenu.ResolveWhenOpened(menu, () => true, token =>
@@ -2462,7 +2458,8 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             var actions = Actions(menu);
             Assert.Contains(("favorites.toggle", true), actions);
             Assert.Contains(("media.open-external", true), actions);
-            Assert.Equal(tileActions.Prepend(("media.stage.video", true)).Append(("detail.stageClose", true)), actions);
+            Assert.Equal(tileActions.Prepend(("media.stage.video", true))
+                .Append(("media.sections.info", true)).Append(("detail.stageClose", true)), actions);
         }
 
         media.ScrollIntoView(otherIndex);
@@ -2653,9 +2650,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         media.SelectedItem = Assert.Single(media.Items.OfType<GalleryEntry>(), entry => entry.Asset.OriginalFileName == "f.gif");
         await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: { } poster, Picture.Source: Bitmap frame }
             && !ReferenceEquals(poster, frame), "an animated GIF frame on the stage");
-        ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(window.InspectorMediaStageVideo);
-        Assert.Null(slot.Player);
-        Assert.False(slot.Below.IsEffectivelyVisible);
+        Assert.Null(window.InspectorMediaStageVideo);
     }, gifOnNewestPost: true, configure: config =>
     {
         config.ThreadPreviewPlacement = ThreadPreviewPlacement.Right;
@@ -3768,8 +3763,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(post.Focus());
         var selectedPost = Assert.IsType<InspectorRecentPost>(recent.SelectedItem);
         GalleryEntryKey selected = window.InspectorSplitCurrent!.EntryKey;
-        // r87: the Posts stage has no header; ★ sits in the shared stage bar under the picture.
-        Assert.False(sidebar.HeaderRow.IsEffectivelyVisible);
+        Assert.True(sidebar.HeaderRow.IsEffectivelyVisible);
         MediaStageBar splitBar = Assert.Single(downloads.Find<Grid>("InspectorSplitPane").GetVisualDescendants().OfType<MediaStageBar>());
         Button action = Assert.IsType<Button>(splitBar.RateAndTag);
         Assert.Equal("InspectorSplitRateAndTag", action.Name);
@@ -3867,22 +3861,19 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(Assert.Single(pane.Children.OfType<MediaStageLayout>()).Horizontal);
         Control frameSlot = Assert.IsAssignableFrom<Control>(sidebar.Frame.GetVisualParent());
         Grid card = Assert.IsType<Grid>(sidebar.Card);
-        Control facts = Assert.Single(card.Children, child => child.Name == "ReaderMediaSidebarFactSummary");
-        Assert.True(facts.IsEffectivelyVisible);
+        Assert.True(sidebar.HeaderRow.IsEffectivelyVisible);
         Assert.False(sidebar.VideoRow.IsEffectivelyVisible);
         Assert.False(sidebar.StripVisible);
-        double factsRow = facts.Bounds.Height + facts.Margin.Top + facts.Margin.Bottom;
         double chrome = sidebar.Padding.Top + sidebar.Padding.Bottom
             + sidebar.BorderThickness.Top + sidebar.BorderThickness.Bottom
             + card.Margin.Top + card.Margin.Bottom + card.RowSpacing * (card.RowDefinitions.Count - 1)
             + frameSlot.Margin.Top + frameSlot.Margin.Bottom;
-        Assert.Equal(sidebar.Bounds.Height, frameSlot.Bounds.Height + factsRow + chrome, tolerance: 1);
+        Assert.Equal(sidebar.Bounds.Height, frameSlot.Bounds.Height + chrome, tolerance: 1);
         Assert.Equal(frameSlot.Bounds.Height, sidebar.Frame.Bounds.Height, tolerance: 1);
-        Assert.Equal(StageBoundsIn(frameSlot, card).Bottom + facts.Margin.Top, facts.Bounds.Top, tolerance: 1);
         // The shared layout owns the bar, including its compact overlay.
         Assert.Empty(pane.Children.OfType<ActionLabelRow>());
         MediaStageBar actions = AssertSplitBar(pane, sidebar);
-        Assert.Equal(40, actions.Bounds.Height, 0);
+        Assert.Equal(DockStageMetrics.CompactBandHeight, actions.Bounds.Height, 0);
         Assert.True(recent.Bounds.Right <= pane.Bounds.Left);
         var collapse = downloads.Find<Button>("DownloadsDetailsCollapse");
         collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -4173,8 +4164,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             }
 
             Assert.True(downloads.Threads.Focus());
-            Expect(KeyModifiers.None, dockTab, stage, downloads.Threads);
-            Expect(KeyModifiers.Shift, stage, dockTab, downloads.Threads);
+            Control sections = Assert.IsAssignableFrom<Control>(stage.SectionFocusTarget);
+            Expect(KeyModifiers.None, dockTab, stage, sections, downloads.Threads);
+            Expect(KeyModifiers.Shift, sections, stage, dockTab, downloads.Threads);
             Assert.Same(player, window.InspectorMediaStageVideo.Player);
             Assert.True(player!.IsPlaybackRequested);
             Assert.Same(thread, downloads.Threads.SelectedItem);
@@ -4405,7 +4397,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Rect postsCard = StageBoundsIn(window.InspectorSplitMedia.Card, window);
         string[] postsActions = postsBar.VisibleControls().Skip(3).Select(Slot).ToArray();
         Assert.True(postsCard.Inflate(0.5).Contains(postsPicture), $"Posts picture {postsPicture} cut by {postsCard}");
-        Assert.False(postsCard.Intersects(StageBoundsIn(postsBar, window)), "the Posts bar overlaps the picture");
+        Assert.True(postsCard.Inflate(0.5).Contains(StageBoundsIn(postsBar, window)), "the Posts controls overlay the stage");
         MediaPictureHoverTests.AssertPictureSurvivesHover(window, window.InspectorSplitMedia.Picture);
         Capture(window, $"downloads-posts-{windowWidth}");
 
@@ -4454,33 +4446,15 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         MediaStageBar bar = Assert.Single(layout.GetVisualDescendants().OfType<MediaStageBar>());
         Assert.Equal("InspectorSplitBar", bar.Name);
         Assert.True(bar.IsEffectivelyVisible);
-        Assert.Equal(DockStageMetrics.BandHeight, bar.Bounds.Height, 0);
+        Assert.True(layout.IsCompactDock && layout.IsOverlay);
+        Assert.Equal(DockStageMetrics.CompactBandHeight, bar.Bounds.Height, 0);
         Rect image = StageBoundsIn(picture, pane);
         Rect tools = StageBoundsIn(bar, pane);
         Assert.True(image.Width > 0 && image.Height > 0 && tools.Width > 0);
-        if (layout.Sections.Horizontal)
-        {
-            Assert.Equal(layout.Bounds.Height, image.Height, 1d);
-            if (layout.IsOverlay)
-            {
-                Assert.Equal(image.Bottom, tools.Bottom, 1d);
-                Assert.Equal(image.Width, tools.Width, 1d);
-            }
-            else
-            {
-                Assert.Equal(image.Top, tools.Top, 1d);
-                Assert.Equal(PanelResizeGrip.DockGap, tools.Left - image.Right, 1d);
-            }
-        }
-        else
-        {
-            double free = DockStageMetrics.StageSlotHeight(layout.Bounds.Height);
-            double height = layout.Sections.IsVisible && !layout.IsOverlay ? DockStageMetrics.InfoSlotHeight(free) : free;
-            Assert.Equal(height, image.Height, 1d);
-            Assert.Equal(image.Bottom, layout.IsOverlay ? tools.Bottom : tools.Top, 1d);
-            Assert.Equal(layout.Horizontal ? Math.Min(image.Width, 640) : image.Width, tools.Width, 1d);
-            Assert.Equal(image.Center.X, tools.Center.X, 1d);
-        }
+        Assert.Equal(layout.Bounds.Height, image.Height, 1d);
+        Assert.Equal(image.Bottom, tools.Bottom, 1d);
+        Assert.Equal(image.Width, tools.Width, 1d);
+        Assert.Equal(image.Center.X, tools.Center.X, 1d);
         return bar;
     }
 

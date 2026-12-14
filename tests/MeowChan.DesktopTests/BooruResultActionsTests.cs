@@ -158,7 +158,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             Assert.Contains(Texts.T("phash.menu.reason.notPhoto"), AutomationProperties.GetHelpText(videoSimilarity));
             video.Close();
             ContextMenu missing = OpenResultMenu("161");
-            Assert.DoesNotContain(missing.Items.OfType<MenuItem>(), item => Equals(item.Tag, BooruWorkbenchView.MenuShowInMedia));
+            Assert.DoesNotContain(MediaMenuBuilder.MenuItems(missing), item => Equals(item.Tag, BooruWorkbenchView.MenuShowInMedia));
             Assert.False(Item(missing, BooruWorkbenchView.MenuFindSimilar).IsEnabled);
             missing.Close();
             ContextMenu photo = OpenResultMenu("101");
@@ -354,7 +354,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
 
         ContextMenu saved = OpenContext(fixture.Window, first);
         Assert.DoesNotContain(MediaMenuBuilder.MenuItems(saved), item => Equals(item.Tag, BooruWorkbenchView.MenuLoad));
-        Assert.Equal(Texts.T("booru.media.openPost"), Item(saved, BooruWorkbenchView.MenuOpenPost).Header);
+        Assert.Equal(CommandCatalog.Label("post.open-source"), Item(saved, BooruWorkbenchView.MenuOpenPost).Header);
         Click(Item(saved, BooruWorkbenchView.MenuShowInMedia));
         Assert.Equal("101", Assert.Single(fixture.LocallyOpened));
 
@@ -484,7 +484,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         fixture.Until(() => fixture.Row("102").Load == BooruRowLoad.AlreadyLoaded, "the saved hit");
         string[] localActions = ["favorites.toggle", "media.rating.edit", "media.queue.add", "media.export-original",
             "media.copy-file", "media.copy-path", "media.copy-file-name", "media.show-in-folder", "media.open-external",
-            "media.details", "gallery.show-in-thread"];
+            "media.details"];
 
         foreach (string id in new[] { "101", "102" })
         {
@@ -494,8 +494,12 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
             var actions = MediaMenuBuilder.MenuItems(menu).Select(item => item.Tag as string).ToHashSet();
             Assert.Contains(BooruWorkbenchView.MenuOpenPost, actions);
             Assert.Contains(BooruWorkbenchView.MenuCopyLink, actions);
+            Assert.DoesNotContain("gallery.show-in-thread", actions);
             foreach (string action in localActions)
-                Assert.Equal(id == "102", actions.Contains(action));
+            {
+                if (id == "102") Assert.Contains(action, actions);
+                else Assert.DoesNotContain(action, actions);
+            }
             menu.Close();
         }
     });
@@ -670,7 +674,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
     }
 
     internal static MenuItem Item(ContextMenu menu, string id) =>
-        Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, id));
+        Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, id));
 
     internal static void Click(Control control)
     {

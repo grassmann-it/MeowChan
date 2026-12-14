@@ -140,8 +140,10 @@ public sealed class GalleryPanelPresentationTests
             Button[] pair = actions.Children.OfType<Button>().ToArray();
             Assert.Equal(2, pair.Length);
             double rowWidth = actions.Bounds.Width;
-            Assert.Equal(frame.Bounds.Width - 2 * WorkspaceMetrics.SectionInset
-                - frame.BorderThickness.Left - frame.BorderThickness.Right, rowWidth, 0.5);
+            var scroll = Assert.IsType<ScrollViewer>(viewer.SidePanel.PostContent);
+            var sections = Assert.IsType<MediaPanelSections>(scroll.Content);
+            Assert.Equal(scroll.Viewport.Width - sections.Margin.Left - sections.Margin.Right, rowWidth, 0.5);
+            Assert.Equal(frame.BorderThickness.Left + frame.Padding.Left, actions.TranslatePoint(default, frame)!.Value.X, 0.5);
             AssertActionWidths(pair, rowWidth, expectedSideBySide);
         });
 

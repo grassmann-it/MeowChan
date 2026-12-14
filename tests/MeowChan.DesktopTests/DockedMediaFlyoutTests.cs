@@ -139,6 +139,8 @@ public sealed class DockedMediaFlyoutTests
         Assert.False(sidebar.InfoToggle.IsChecked);
         AssertNoEditor(sidebar);
         sidebar.RevealBars();
+        await BooruTestSupport.WaitAsync(() => sidebar.InfoToggle.IsAttachedToVisualTree()
+            && sidebar.InfoToggle.IsEffectivelyVisible && sidebar.InfoToggle.Bounds.Width > 0, "the mounted details button");
         var frame = sidebar.Frame.Bounds;
         Assert.True(frame.Height > 0);
         ContextGestures.Click(sidebar.InfoToggle);
@@ -230,6 +232,12 @@ public sealed class DockedMediaFlyoutTests
         await BooruTestSupport.WaitAsync(() => surface.SuggestionButtons.Count == 1, "the published mouse tag suggestion");
         Button suggestion = Assert.Single(surface.SuggestionButtons);
         suggestion.BringIntoView();
+        TopLevel suggestionRoot = Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(suggestion));
+        ContextGestures.Settle(suggestionRoot);
+        ContextGestures.CommitRender(suggestionRoot);
+        Assert.Same(suggestion, Assert.Single(surface.SuggestionButtons));
+        Point suggestionPoint = Assert.IsType<Point>(suggestion.TranslatePoint(new Rect(suggestion.Bounds.Size).Center, suggestionRoot));
+        Assert.Contains(suggestion, Assert.IsAssignableFrom<Visual>(suggestionRoot.InputHitTest(suggestionPoint)).GetSelfAndVisualAncestors());
         ContextGestures.Click(suggestion);
         await BooruTestSupport.WaitAsync(() => HasTag(mouseTag), "the mouse tag to be stored");
         popup.Close();
@@ -256,6 +264,8 @@ public sealed class DockedMediaFlyoutTests
         inputRoot.KeyTextInput(keyboardTag);
         Assert.Equal(keyboardTag, input.Input.DraftText);
         input.Input.Dismiss();
+        input.FocusField();
+        Assert.True(input.Input.IsKeyboardFocusWithin);
         inputRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         inputRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         await BooruTestSupport.WaitAsync(() => HasTag(keyboardTag), "the keyboard tag to be stored");

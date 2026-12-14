@@ -735,9 +735,13 @@ public sealed class TaggingPagePanelTests
         int before = ((Bitmap)fixture.Picture.Source!).PixelSize.Width;
         PanelResizeGrip handle = fixture.Find<PanelResizeGrip>(fixture.Window, HandleId);
         Assert.True(handle.Focus());
-        Point center = BoundsIn(handle, fixture.Window).Center;
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-        Assert.Contains(handle, Assert.IsAssignableFrom<Visual>(fixture.Window.InputHitTest(center)).GetSelfAndVisualAncestors());
+        Point center = default;
+        await fixture.WaitAsync(() =>
+        {
+            ContextGestures.CommitRender(fixture.Window);
+            center = BoundsIn(handle, fixture.Window).Center;
+            return fixture.Window.InputHitTest(center) is Visual hit && hit.GetSelfAndVisualAncestors().Contains(handle);
+        }, "the resize grip to receive pointer input after resizing");
         const int drag = 96;
         Point end = new(center.X + (left ? drag : -drag), center.Y);
         fixture.Window.MouseDown(center, MouseButton.Left);
