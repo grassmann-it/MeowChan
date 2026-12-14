@@ -122,7 +122,7 @@ public sealed class WorkspaceControlThemeTests
                 Assert.Equal(32, button.MinHeight);
                 Assert.Equal(new CornerRadius(0), combo.CornerRadius);
                 Assert.Equal(new CornerRadius((chip.Bounds.Height - 1) / 2), chip.CornerRadius);
-                Assert.Equal(3, firstPart.BorderThickness.Bottom);
+                Assert.Equal(2, firstPart.BorderThickness.Bottom);
                 Assert.Equal(ColorOf(window.FindResource(window.ActualThemeVariant, "Workspace.Accent")), ColorOf(firstPart.BorderBrush));
                 Assert.Equal(0, ColorOf(secondPart.BorderBrush).A);
 

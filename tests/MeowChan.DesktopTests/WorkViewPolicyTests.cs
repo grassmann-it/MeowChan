@@ -130,7 +130,7 @@ public sealed class WorkViewPolicyTests
                 {
                     "SourceBoard" => !barebones,
                     "MissingMedia" or "EarliestRetry" => false,
-                    "ThreadNumber" or "Status" or "Queued" or "Active" => advanced,
+                    "ThreadNumber" or "Queued" or "Active" => advanced,
                     _ => true
                 };
                 string id = WorkViewPolicy.DownloadColumnId("ThreadsDataGrid", column);

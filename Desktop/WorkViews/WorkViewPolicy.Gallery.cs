@@ -129,8 +129,6 @@ public static partial class WorkViewPolicy
         GalleryMenuRow("gallery.menu.export-original", "media.export-original", 140),
         GalleryMenuRow("gallery.menu.save-frame", "video.snapshot", 150),
         GalleryMenuRow("gallery.menu.video-repeat", "video.loop", 160),
-        // The per-video slideshow rule (what a running slideshow does with a video) and its number: a setting of the flyout.
-        GalleryMenuRow("gallery.menu.video-rule", null, 170),
         GalleryMenuRow("gallery.menu.overlay-toggle", "gallery.overlay-toggle", 180),
         GalleryMenuRow("gallery.menu.post-overlay-toggle", "gallery.post-overlay-toggle", 190),
         GalleryMenuRow("gallery.menu.filmstrip-toggle", "gallery.filmstrip-toggle", 195),

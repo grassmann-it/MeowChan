@@ -71,7 +71,7 @@ public sealed class WorkViewSettingsTests
     // consciously adds it here, so the reduced views cannot silently grow back.
     private static readonly string[] CoreInputs =
     [
-        "WorkspaceModeInput", "LanguageInput", "ThemeInput", "UseSystemAccentInput", "UseSystemFontInput",
+        "WorkspaceModeInput", "LanguageInput", "ThemeInput", "IconPackInput", "UseSystemAccentInput", "UseSystemFontInput",
         "WindowMaterialInput", "WindowMaterialTitleBarInput", "WindowMaterialNavigationInput", "WindowMaterialDocksInput",
         "WindowMaterialSettingsAndAboutInput", "WindowMaterialGrainInput", "WindowMaterialPauseDuringActivityInput",
         "MascotModeInput", "MascotLicenseInput", "WindowBorderColorInput",

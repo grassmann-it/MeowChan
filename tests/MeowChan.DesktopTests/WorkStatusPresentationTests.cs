@@ -312,7 +312,8 @@ public sealed class WorkStatusPresentationTests
         string before = row.Status;
         row.SetPaused(true);
         Assert.Equal(before + " · " + Texts.T("work.paused"), row.CompactStatus);
-        Assert.Equal(before, row.Status);
+        Assert.Equal(before + " · " + Texts.T("work.paused"), row.Status);
+        Assert.Null(row.Snapshot.Work);
         row.SetPaused(false);
         Assert.Equal(before, row.CompactStatus);
     }

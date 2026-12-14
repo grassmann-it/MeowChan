@@ -56,7 +56,7 @@ public sealed class TabItemThemeQuickWinTests
                 ApplyShapePercent(window, theme, 100);
                 Assert.Equal(new CornerRadius(4, 4, 0, 0), topTab.CornerRadius);
                 Assert.Equal(new CornerRadius(4, 4, 0, 0), topPart.CornerRadius);
-                Assert.Equal(new Thickness(0, 0, 0, 3), topPart.BorderThickness);
+                Assert.Equal(new Thickness(0, 0, 0, 2), topPart.BorderThickness);
 
                 Assert.Equal(new CornerRadius(0, 0, 4, 4), bottomTab.CornerRadius);
                 Assert.Equal(new CornerRadius(0, 0, 4, 4), bottomPart.CornerRadius);
