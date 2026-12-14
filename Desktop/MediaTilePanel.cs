@@ -417,14 +417,11 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
             double rightPixel = Math.Round((column + 1) * ItemWidth * scale);
             left = leftPixel / scale;
             width = (rightPixel - leftPixel) / scale;
-            if (FitsRowHeight)
-            {
-                // Adjacent rows share their pixel boundary even when the viewport width leaves a remainder.
-                double topPixel = Math.Round(top * scale);
-                double bottomPixel = Math.Round((row + 1) * ItemHeight * scale);
-                top = topPixel / scale;
-                height = (bottomPixel - topPixel) / scale;
-            }
+            // Both computed and configured row heights can be fractional. Round each shared edge once.
+            double topPixel = Math.Round(top * scale);
+            double bottomPixel = Math.Round((row + 1) * ItemHeight * scale);
+            top = topPixel / scale;
+            height = (bottomPixel - topPixel) / scale;
         }
         return new Rect(left, top, width, height);
     }
