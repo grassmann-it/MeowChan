@@ -1914,13 +1914,13 @@
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.ListItem}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pointerover:not(:selected)">
+    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pointerover:not(:selected):not(:disabled)">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
     </Style>
-    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pressed">
+    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):pressed:not(:disabled)">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
-    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected">
+    <Style Selector="ListBox:not(.workspace-selection-bar):not(.reader-fit-width):not(.reader-column-width):not(.tagging-table):not(.media-tile-grid):not(.inspector-media-grid):not(.inspector-recent-posts) > ListBoxItem:not(.chip-item):selected:not(:disabled)">
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
 
