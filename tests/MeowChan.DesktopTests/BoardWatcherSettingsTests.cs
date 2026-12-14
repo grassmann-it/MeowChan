@@ -127,6 +127,7 @@ public sealed class BoardWatcherSettingsTests
         var editor = new SettingsEditor(config);
         try
         {
+            editor.SelectCategory("settings.behavior");
             var input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => AutomationProperties.GetAutomationId(control) == "BoardWatcherIntervalMinutesInput");
             Assert.Equal((29m, 1m, 1440m), (input.Value, input.Minimum, input.Maximum));
