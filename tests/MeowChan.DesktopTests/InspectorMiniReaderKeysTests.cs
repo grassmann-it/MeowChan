@@ -14,6 +14,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
+using Avalonia.Rendering.Composition;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -50,6 +51,7 @@ namespace MeowChan.DesktopTests;
 public sealed class InspectorMiniReaderKeysTests : IDisposable
 {
     private const double DockFirstDisplayBudgetMs = 250;
+    private const double WarmThumbnailBudgetMs = 100;
     private readonly ITestOutputHelper _output;
 
     public InspectorMiniReaderKeysTests(ITestOutputHelper output)
@@ -965,36 +967,34 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         {
             window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.User);
             downloads.Layout();
-            using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
+            await RenderDownloadsFrameAsync(window);
             Button toggle = downloads.Find<Button>("DetailsToggleButton");
             Border dock = downloads.Find<Border>("WorkspaceInspector");
             Assert.False(dock.IsEffectivelyVisible);
 
-            var elapsed = Stopwatch.StartNew();
+            long opened = Stopwatch.GetTimestamp();
             toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            double toggleMs = elapsed.Elapsed.TotalMilliseconds;
-            await UntilAsync(downloads, () => recent.ContainerFromIndex(0) is ListBoxItem row
+            double toggleMs = Stopwatch.GetElapsedTime(opened).TotalMilliseconds;
+            await BooruTestSupport.WaitAsync(() => recent.ContainerFromIndex(0) is ListBoxItem row
                 && row.DataContext is InspectorRecentPost && PopupContentAssertions.VisibleBounds(row, window).Height > 0,
                 "the first bound Downloads post");
-            double postsArrangedMs = elapsed.Elapsed.TotalMilliseconds;
-            using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
-            double postsMs = elapsed.Elapsed.TotalMilliseconds;
+            double postsArrangedMs = Stopwatch.GetElapsedTime(opened).TotalMilliseconds;
+            double postsMs = Stopwatch.GetElapsedTime(opened, await RenderDownloadsFrameAsync(window)).TotalMilliseconds;
             int rows = recent.GetVisualDescendants().OfType<ListBoxItem>().Count();
             int details = recent.GetVisualDescendants().OfType<Panel>().Count(panel => panel.Name == "RecentPostDetails");
 
             bool HasThumbnail() => recent.GetVisualDescendants().OfType<Border>().Any(border =>
                 border.Name == "RecentPostThumbnail" && border.Background is Avalonia.Media.ImageBrush { Source: Bitmap }
                 && PopupContentAssertions.VisibleBounds(border, window).Height > 0);
-            await UntilAsync(downloads, HasThumbnail, "the first visible local Posts thumbnail");
-            using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
-            double thumbnailMs = elapsed.Elapsed.TotalMilliseconds;
+            await BooruTestSupport.WaitAsync(HasThumbnail, "the first visible local Posts thumbnail");
+            double thumbnailMs = Stopwatch.GetElapsedTime(opened, await RenderDownloadsFrameAsync(window)).TotalMilliseconds;
 
             recent.SetDecodePaused(true);
             Assert.False(HasThumbnail());
-            elapsed.Restart();
+            var elapsed = Stopwatch.StartNew();
             recent.SetDecodePaused(false);
             bool synchronous = HasThumbnail();
-            await UntilAsync(downloads, HasThumbnail, "the visible Posts thumbnail from the warmed cache");
+            await BooruTestSupport.WaitAsync(HasThumbnail, "the visible Posts thumbnail from the warmed cache");
             double warmThumbnailMs = elapsed.Elapsed.TotalMilliseconds;
 
             elapsed.Restart();
@@ -1003,14 +1003,13 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => media.ItemCount == 6, "local Media tiles");
             double mediaItemsMs = elapsed.Elapsed.TotalMilliseconds;
             Assert.Null(window.InspectorMediaStage);
-            elapsed.Restart();
+            long selected = Stopwatch.GetTimestamp();
             media.SelectAndReveal(1);
-            double selectMs = elapsed.Elapsed.TotalMilliseconds;
+            double selectMs = Stopwatch.GetElapsedTime(selected).TotalMilliseconds;
             Assert.Same(media.Items[1], media.PreviewSelection);
-            await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false } stage
+            await BooruTestSupport.WaitAsync(() => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false } stage
                 && PopupContentAssertions.VisibleBounds(stage.Frame, window).Height > 0, "the current Downloads stage picture");
-            using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
-            double stageMs = elapsed.Elapsed.TotalMilliseconds;
+            double stageMs = Stopwatch.GetElapsedTime(selected, await RenderDownloadsFrameAsync(window)).TotalMilliseconds;
 
             _output.WriteLine($"{placement}: Posts frame {postsMs:F1} ms ({rows} rows, {details} detail panels; "
                 + $"click returned {toggleMs:F1} ms, arranged {postsArrangedMs:F1} ms); "
@@ -1018,11 +1017,33 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 + $"Media items {mediaItemsMs:F1} ms; stage frame {stageMs:F1} ms (selection returned {selectMs:F1} ms)");
             Assert.True(postsMs <= DockFirstDisplayBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
             Assert.True(stageMs <= DockFirstDisplayBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
+            Assert.True(synchronous, "Restoring the visible Posts thumbnail from memory should complete on the calling UI turn.");
+            Assert.True(warmThumbnailMs <= WarmThumbnailBudgetMs, $"Warm thumbnail restore {warmThumbnailMs:F1} ms > {WarmThumbnailBudgetMs} ms.");
         }, configure: config =>
         {
             config.ThreadPreviewPlacement = placement;
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
         });
+
+    private static async Task<long> RenderDownloadsFrameAsync(MainWindow window)
+    {
+        Compositor compositor = Assert.IsType<Compositor>(ElementComposition.GetElementVisual(window)?.Compositor);
+        Task<long> rendered = ReadTimestampAsync(compositor.RequestCompositionBatchCommitAsync().Rendered);
+        await BooruTestSupport.WaitAsync(() =>
+        {
+            BooruComponentDispatcher.DrainJobs(DispatcherPriority.Render);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            return rendered.IsCompleted;
+        }, "the Downloads composition batch to render");
+        return await rendered;
+
+        static async Task<long> ReadTimestampAsync(Task rendered)
+        {
+            // Sample the renderer's completion independently of the test continuation and screen readback.
+            await rendered.ConfigureAwait(false);
+            return Stopwatch.GetTimestamp();
+        }
+    }
 
     [Fact]
     public Task BottomPostsDockReservesTheSplitBeforeTheFirstManifestReturns() =>

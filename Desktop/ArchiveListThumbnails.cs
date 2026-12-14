@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using MeowChan.Gallery;
 
 namespace MeowChan.Desktop;
@@ -32,9 +33,13 @@ internal static class ArchiveListThumbnails
         };
     }
 
+    // Images use the same bytes identity as the load below. Video posters must verify the current original first.
+    internal static Bitmap? TryGetCachedImage(ArchiveAssetRow row, PixelSize? target = null) =>
+        Kind(row) == SavedMediaKind.Image && CacheKey(row, target) is { } key ? MediaTileThumbnails.Cache.TryAcquire(key) : null;
+
     internal static async Task<Bitmap?> LoadAsync(ArchiveAssetRow row, string? posterCacheDirectory, CancellationToken token,
         ThumbnailDecodeGate? gate = null, Func<bool>? allowsMedia = null, bool lowPriority = false, PixelSize? target = null,
-        bool verifyOccurrence = false)
+        bool verifyOccurrence = false, ThumbnailDecodePriority imagePriority = ThumbnailDecodePriority.Image)
     {
         token.ThrowIfCancellationRequested();
         PixelSize size = target ?? DefaultTarget;
@@ -57,17 +62,22 @@ internal static class ArchiveListThumbnails
                     MediaTileThumbnails.Verified, allowsMedia, token).ConfigureAwait(false);
                 return true;
             }
-            if (gate != null) await gate.RunAsync(ThumbnailDecodePriority.Image, VerifyAsync, token).ConfigureAwait(false);
-            else await VerifyAsync().ConfigureAwait(false);
+            Task<bool> Verify() => Dispatcher.UIThread.CheckAccess() ? Task.Run(VerifyAsync, token) : VerifyAsync();
+            if (gate != null) await gate.RunAsync(imagePriority, Verify, token).ConfigureAwait(false);
+            else await Verify().ConfigureAwait(false);
         }
         // P-063: rows missing the same key share one decode (each with its own lease); it uses the shared decode's token.
-        Task<Bitmap?> Decode(CancellationToken decodeToken) => allowsMedia?.Invoke() == false ? Task.FromResult<Bitmap?>(null)
-            : ArchivePage.DecodeThumbnailAsync(row, decodeToken, size.Width, size.Height, MediaTileThumbnails.Verified,
-                persistTile: !verifyOccurrence, allowsMedia: allowsMedia, hardDecodeBudget: lowPriority);
+        Task<Bitmap?> Decode(CancellationToken decodeToken)
+        {
+            Task<Bitmap?> DecodeVerified() => ArchivePage.DecodeThumbnailAsync(row, decodeToken, size.Width, size.Height,
+                MediaTileThumbnails.Verified, persistTile: !verifyOccurrence, allowsMedia: allowsMedia, hardDecodeBudget: lowPriority);
+            // Shared flights and queued requests enter the gate before they need a worker.
+            return Dispatcher.UIThread.CheckAccess() ? Task.Run(DecodeVerified, decodeToken) : DecodeVerified();
+        }
         // A visible view cannot inherit a prefetch's hard limit through a shared flight.
         return await (lowPriority
             ? MediaTileThumbnails.KeepGatedAsync(MediaTileThumbnails.Cache, PrefetchInflight, gate, ThumbnailDecodePriority.Prefetch, key, Decode, token)
-            : MediaTileThumbnails.KeepGatedAsync(gate, ThumbnailDecodePriority.Image, key, Decode, token)).ConfigureAwait(false);
+            : MediaTileThumbnails.KeepGatedAsync(gate, imagePriority, key, Decode, token)).ConfigureAwait(false);
     }
 
     // The byte path is also testable without Avalonia or a native decoder: a verified cached poster is enough.

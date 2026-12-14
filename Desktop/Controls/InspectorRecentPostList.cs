@@ -1199,7 +1199,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private readonly ImageBrush _thumbnail = new() { Stretch = Stretch.UniformToFill };
         private readonly Border _thumbnailPicture;
         private readonly Grid _thumbnailHost = new();
-        private readonly ArchiveFavoriteButton? _thumbnailFavorite;
+        private ArchiveFavoriteButton? _thumbnailFavorite;
         private Panel? _thumbnailPixels;
         private LocalPreviewPresentation? _localPreview;
         private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron(WorkspaceIcons.ChevronRight);
@@ -1268,15 +1268,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _thumbnailPicture = new() { Name = "RecentPostThumbnail", Background = _thumbnail, IsHitTestVisible = false };
             _thumbnailHost.Children.Insert(0, _thumbnailPicture);
             _thumbnailFrame.Child = _thumbnailHost;
-            if (DownloadsPosts)
-            {
-                _thumbnailFavorite = new()
-                {
-                    Name = "RecentPostThumbnailFavorite", KeyContext = "downloads", IsVisible = false,
-                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
-                };
-                _thumbnailHost.Children.Add(_thumbnailFavorite);
-            }
             _summary = new PostSummary(this)
             {
                 Name = "RecentPostSummary",
@@ -1635,7 +1626,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             if (!DownloadsPosts) _summary.ColumnDefinitions[0].Width = new GridLength(edge);
             RefreshSummaryHeight();
             ReleaseThumbnail();
-            Dispatcher.UIThread.Post(RefreshThumbnail, DispatcherPriority.Background);
+            if (_inViewport && _entry != null) Dispatcher.UIThread.Post(RefreshThumbnail, DispatcherPriority.Background);
         }
 
         private sealed class PostSummary(Row row) : Grid
@@ -2445,6 +2436,15 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 _summaryText.Margin = !_thumbnailFrame.IsVisible && _disclosure.IsVisible
                     ? new Thickness(0, 0, WorkspaceMetrics.Space8, 0) : default;
             }
+            if (DownloadsPosts && next != null && _thumbnailFrame.IsVisible && _thumbnailFavorite == null)
+            {
+                _thumbnailFavorite = new()
+                {
+                    Name = "RecentPostThumbnailFavorite", KeyContext = "downloads",
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top
+                };
+                _thumbnailHost.Children.Add(_thumbnailFavorite);
+            }
             if (_thumbnailFavorite is { } favorite)
             {
                 favorite.IsVisible = next != null && _thumbnailFrame.IsVisible;
@@ -2468,33 +2468,35 @@ internal sealed class InspectorRecentPostList : MountedListBox
             }
             // Keep the existing lease when switching to inline media. Start a request only for a visible thumbnail.
             if (_thumbnailRequested || !_thumbnailFrame.IsVisible) return;
-            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
             _thumbnailRequested = true;
-            CancellationTokenSource request = _pending = new();
             double scaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
             PixelSize size = InspectorVideoPosters.Target(new Size(ThumbnailSize, ThumbnailSize), scaling);
-            OpenActions.Start(() => LoadThumbnailAsync(entry, size, request), "inspector.recent-thumbnail");
+            ArchiveAssetRow row = new(entry.Manifest, entry.Asset);
+            if (entry.Kind == SavedMediaKind.Image && ArchiveListThumbnails.TryGetCachedImage(row, size) is { } cached)
+            {
+                ScrollWorkProbe.Count(ScrollWorkProbe.Phase.ThumbnailCacheHit);
+                PresentThumbnail(entry, cached, CancellationToken.None);
+                return;
+            }
+
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailRequest);
+            ThumbnailDecodePriority priority = ReferenceEquals(DataContext, _owner.SelectedItem)
+                ? ThumbnailDecodePriority.Image : ThumbnailDecodePriority.Poster;
+            CancellationTokenSource request = _pending = new();
+            OpenActions.Start(() => LoadThumbnailAsync(entry, row, size, priority, request), "inspector.recent-thumbnail");
         }
 
-        private async Task LoadThumbnailAsync(GalleryEntry entry, PixelSize size, CancellationTokenSource request)
+        private async Task LoadThumbnailAsync(GalleryEntry entry, ArchiveAssetRow row, PixelSize size,
+            ThumbnailDecodePriority priority, CancellationTokenSource request)
         {
             CancellationToken token = request.Token;
             try
             {
                 Bitmap? bitmap = entry.Kind == SavedMediaKind.Video
-                    ? (await _owner.VideoPosters.LoadAsync(entry, size, ThumbnailDecodePriority.Poster, token)).Bitmap
-                    : await Task.Run(() => ArchiveListThumbnails.LoadAsync(new(entry.Manifest, entry.Asset),
-                        posterCacheDirectory: null, token, _owner._previewGate, target: size), token);
-                if (bitmap == null) return;
-                using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailPresent);
-                if (token.IsCancellationRequested || _owner.PreviewAllowed?.Invoke(entry) == false
-                    || !PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorInline, direct: PreviewPixelBudget.IsDirect(bitmap)))
-                {
-                    ReturnThumbnail(entry, bitmap);
-                    return;
-                }
-                BindLocalThumbnail(entry);
-                _thumbnail.Source = bitmap;
+                    ? (await _owner.VideoPosters.LoadAsync(entry, size, priority, token)).Bitmap
+                    : await ArchiveListThumbnails.LoadAsync(row, posterCacheDirectory: null, token,
+                        _owner._previewGate, target: size, imagePriority: priority);
+                if (bitmap != null) PresentThumbnail(entry, bitmap, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception error)
@@ -2506,6 +2508,31 @@ internal sealed class InspectorRecentPostList : MountedListBox
             {
                 if (ReferenceEquals(_pending, request)) _pending = null;
                 request.Dispose();
+            }
+        }
+
+        private void PresentThumbnail(GalleryEntry entry, Bitmap bitmap, CancellationToken token)
+        {
+            using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.ThumbnailPresent);
+            bool admitted = false, presented = false;
+            try
+            {
+                if (token.IsCancellationRequested || !_inViewport || _owner._paused || !ReferenceEquals(_entry, entry)
+                    || _owner.PreviewAllowed?.Invoke(entry) == false) return;
+                admitted = PreviewPixelBudget.Shared.TryShow(bitmap, PreviewOwner.InspectorInline,
+                    direct: PreviewPixelBudget.IsDirect(bitmap));
+                if (!admitted) return;
+                BindLocalThumbnail(entry);
+                _thumbnail.Source = bitmap;
+                presented = true;
+            }
+            finally
+            {
+                if (!presented)
+                {
+                    if (admitted) PreviewPixelBudget.Shared.Withdraw(bitmap, PreviewOwner.InspectorInline);
+                    ReturnThumbnail(entry, bitmap);
+                }
             }
         }
 
