@@ -222,12 +222,14 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
             config.DownloadsDetailsDockHeight = 440;
         }
         window.PlatformImpl!.Resize(new Size(1920, 1080), WindowResizeReason.User);
-        DesktopThreadEntry entry = Thread(1);
+        using var saved = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(bound: false, mismatch: false);
+        DesktopThreadEntry entry = Thread(1, directory: saved.Directory);
+        entry = entry with { Snapshot = entry.Snapshot with { KnownMedia = 1, CompletedMedia = 1 } };
         ResourceId thread = entry.Snapshot.Id;
-        CapturedPost openingPost = new(thread.Thread!, 0, PostFieldPresence.All, Html: "Opening post");
+        CapturedPost openingPost = new(thread.Thread!, 0, PostFieldPresence.All, Html: "Opening post", Attachments: [saved.Attachment]);
         ArchiveThreadSummary summary = new(thread, entry.Snapshot.Url, "", "", ThreadSourceState.Archived, true,
             DateTimeOffset.UnixEpoch, null, 1, 1);
-        ArchivedThreadExcerpt excerpt = new(summary, [], true, true, null, 1, thread.Thread, [0], [openingPost]);
+        ArchivedThreadExcerpt excerpt = new(summary, [saved.Directory], true, true, null, 1, thread.Thread, [0], [openingPost]);
         using InspectorThreadReads reads = new((_, _) => Task.FromResult<ArchivedThreadView?>(excerpt.ToView()),
             (_, _, _) => Task.FromResult<ArchivedThreadExcerpt?>(excerpt));
         typeof(MainWindow).GetField("_inspectorThreadReads", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
@@ -260,7 +262,7 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         Grid media = fixture.Find<Grid>("InspectorSplitPane");
         Grid postsHost = fixture.Find<Grid>("InspectorPostListHost");
         AssertStageGeometry();
-        int startPercent = 100 - config.InspectorStagePercent(horizontal, stacked: !horizontal);
+        int startPercent = 100 - config.InspectorStagePercent(horizontal, stacked: !horizontal, posts: true);
         double available = horizontal ? recent.Bounds.Width - grip.Bounds.Width : recent.Bounds.Height - grip.Bounds.Height;
 
         Point start = grip.TranslatePoint(new Rect(grip.Bounds.Size).Center, window)!.Value;
@@ -269,11 +271,11 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         fixture.Layout();
         Assert.Equal(startPercent + 6, config.InspectorSplitPostsPercent);
-        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(horizontal, stacked: !horizontal));
+        Assert.Equal(100 - (startPercent + 6), config.InspectorStagePercent(horizontal, stacked: !horizontal, posts: true));
         AssertStageGeometry();
         window.MouseUp(end, MouseButton.Left);
         await window.SessionHost.FlushPreferencesAsync();
-        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(horizontal, stacked: !horizontal));
+        Assert.Equal(100 - (startPercent + 6), Config.LoadConfig(config.ProfileDirectory!).InspectorStagePercent(horizontal, stacked: !horizontal, posts: true));
 
         Assert.True(grip.Focus());
         int before = config.InspectorSplitPostsPercent;
@@ -284,12 +286,12 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         foreach ((Key key, int expected) in new[]
                  {
                      (Key.Home, Config.InspectorSplitPostsPercentMinimum), (Key.End, Config.InspectorSplitPostsPercentMaximum),
-                     (Key.Enter, 100 - Config.InspectorStagePercentDefault(horizontal, stacked: !horizontal))
+                     (Key.Enter, 100 - Config.InspectorStagePercentDefault(horizontal, stacked: !horizontal, posts: true))
                  })
         {
             PressGripKey(key);
             Assert.Equal(expected, config.InspectorSplitPostsPercent);
-            Assert.Equal(100 - expected, config.InspectorStagePercent(horizontal, stacked: !horizontal));
+            Assert.Equal(100 - expected, config.InspectorStagePercent(horizontal, stacked: !horizontal, posts: true));
         }
 
         fixture.SelectInspectorTab("InspectorInfoTab");
@@ -306,9 +308,9 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
         BooruReviewTestPlatform.Resize(window, 1380);
         fixture.Layout();
         AssertStageGeometry();
-        Assert.Equal(Config.InspectorStagePercentDefault(horizontal, stacked: !horizontal),
-            config.InspectorStagePercent(horizontal, stacked: !horizontal));
-        if (horizontal) Assert.Equal(previousStackedPercent, config.InspectorStageStackedPercent);
+        Assert.Equal(Config.InspectorStagePercentDefault(horizontal, stacked: !horizontal, posts: true),
+            config.InspectorStagePercent(horizontal, stacked: !horizontal, posts: true));
+        Assert.Equal(previousStackedPercent, config.InspectorStageStackedPercent);
 
         void AssertStageGeometry()
         {
@@ -319,14 +321,14 @@ public sealed class DownloadsDetailsMiniReaderTests : IDisposable
                 Assert.True(postsHost.Bounds.Width >= ThreadPreviewRules.SplitPostsMinimum);
                 Assert.True(media.Bounds.Width >= ThreadPreviewRules.SplitMediaMinimum);
                 Assert.Equal(recent.Bounds.Height, media.Bounds.Height, 0.5);
-                Assert.InRange(grip.Bounds.Width, 7.5, 8.5);
+                Assert.Equal(DetailsDockRules.Grip, grip.Bounds.Width, 0.5);
                 Assert.True(postsHost.Bounds.Right <= grip.Bounds.Left && grip.Bounds.Right <= media.Bounds.Left);
             }
             else
             {
                 Assert.Equal(recent.Bounds.Width, media.Bounds.Width, 0.5);
                 Assert.Equal(recent.Bounds.Width, postsHost.Bounds.Width, 0.5);
-                Assert.InRange(grip.Bounds.Height, 7.5, 8.5);
+                Assert.Equal(DetailsDockRules.Grip, grip.Bounds.Height, 0.5);
                 Assert.True(media.Bounds.Bottom <= grip.Bounds.Top && grip.Bounds.Bottom <= postsHost.Bounds.Top);
                 Assert.True(list.Bounds.Height >= DockStageMetrics.PostsVisibleMinimum);
             }
