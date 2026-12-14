@@ -49,7 +49,7 @@ public partial class MainWindow
         ],
         (WorkspacePage.Tagging, false) when _taggingPage is { } tagging =>
         [
-            new(tagging.ListPaneFocusTarget),
+            new(tagging.ListPaneFocusTarget, Focus: tagging.FocusListPane),
             new(tagging.DetailsPaneFocusTarget)
         ],
         _ => []

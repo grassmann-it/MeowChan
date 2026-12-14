@@ -470,12 +470,18 @@ public sealed partial class TaggingPage : UserControl, IDisposable
     }
 
     // A focus fallback has no effect on the result selection.
-    internal void FocusContent(TagQueueKey? preferred = null)
+    internal bool FocusListPane(NavigationMethod method)
+    {
+        FocusContent(method: method);
+        return ActiveList.IsKeyboardFocusWithin;
+    }
+
+    internal void FocusContent(TagQueueKey? preferred = null, NavigationMethod method = NavigationMethod.Unspecified)
     {
         if (_queueWork.Ended || !IsEffectivelyVisible) return;
         if (_rows.Count == 0 || !ActiveList.IsEffectivelyVisible)
         {
-            _filter.Focus();
+            _filter.Focus(method);
             return;
         }
         TaggingQueueRow row = _rows.FirstOrDefault(result => result.Key == preferred)
@@ -489,7 +495,7 @@ public sealed partial class TaggingPage : UserControl, IDisposable
             list.UpdateLayout();
             target = list.ContainerFromItem(row);
         }
-        (target ?? list).Focus();
+        (target ?? list).Focus(method);
     }
 
     internal Action CaptureFocusWalkReturn(Func<bool> isCurrent)
