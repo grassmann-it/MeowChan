@@ -13,6 +13,51 @@ namespace MeowChan.DesktopTests;
 public sealed class ReaderReplyCountWindowTests
 {
     [Fact]
+    public async Task FindLandingHasTheFirstReplyPageBeforeSelectingTheHit()
+    {
+        ResourceId thread = new("4chan", "g", "100");
+        using ReaderArchiveTestFixture fixture = new();
+        ArchivedThreadView view = await fixture.CaptureAsync(thread, "Find replies",
+        [
+            new("100", 0, PostFieldPresence.All, Html: "Opening post"),
+            new("101", 1, PostFieldPresence.All, Html: "Hedgehog needle"),
+            new("102", 2, PostFieldPresence.All, Html: "<a href=\"#p101\" class=\"quotelink\">&gt;&gt;101</a> Reply")
+        ]);
+        fixture.Run(page =>
+        {
+            Window window = new() { Content = page, Width = 960, Height = 920 };
+            TaskCompletionSource releaseCounts = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            page.ReaderExpandRepliesPreference = true;
+            page.BeforeInlineReplyCountsPublicationAsync = (_, _, token) => releaseCounts.Task.WaitAsync(token);
+            try
+            {
+                window.Show();
+                ReaderArchiveTestFixture.Load(page, view);
+                var posts = page.FindControl<ListBox>("ArchivePosts")!;
+                string? replyAtLanding = null;
+                posts.SelectionChanged += (_, _) =>
+                {
+                    if (posts.SelectedItem is ArchivePostRow { Id: "101" } hit)
+                        replyAtLanding = hit.Replies.SingleOrDefault()?.Quote.Origin.PostId;
+                };
+                var open = page.FindControl<Button>("ReaderFindOpen")!;
+                open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                var query = page.FindControl<TextBox>("ReaderFindQuery")!;
+                query.Text = "Hedgehog needle";
+                query.RaiseEvent(new Avalonia.Input.KeyEventArgs
+                    { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+                BooruComponentDispatcher.WaitUntil(() => posts.SelectedItem is ArchivePostRow { Id: "101" }, "the find hit landing");
+                Assert.Equal("102", replyAtLanding);
+            }
+            finally
+            {
+                releaseCounts.SetResult();
+                window.Close();
+            }
+        }, hosted: true);
+    }
+
+    [Fact]
     public async Task ACountPublishedDuringAFailedCaptureWriteStillOpensTheFirstReplyPage()
     {
         ResourceId thread = new("4chan", "g", "100");

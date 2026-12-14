@@ -1117,6 +1117,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         RefreshStageSections();
         if (_readingMetadata || _presentingMetadata) return;
         _heading.Text = !_dockStageHeader && _postLine.Length > 0 ? _postLine : _fileName.Length > 0 ? _fileName : ShowPanelHeading ? Texts.T(TitleKey) : string.Empty;
+        _heading.IsVisible = true;
         ToolTip.SetTip(_heading, _horizontalContentApplied ? null : _heading.Text);
         _header.Describe(_fileName, string.Empty, hasPostTitle: _postLine.Length > 0);
         RefreshStageHeaderExposure();
@@ -1682,6 +1683,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         ConfigureFavorite(null);
         if (_bitmap != null) Dim(text);
         else ShowPlaceholder(text);
+        _heading.IsVisible = false;
     }
 
     // ---- the thumbnail strip (shared PostMediaFilmstrip) -----------------------------------------------------------------------
