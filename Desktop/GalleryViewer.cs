@@ -2325,6 +2325,8 @@ internal sealed partial class GalleryViewer : UserControl, IAsyncDisposable
         else if (CommandBindings.Matches(e, "gallery.last")) RouteBoundary(e, "gallery.last", last: true);
         else if (CommandBindings.Matches(e, "gallery.previous")) MoveOrScrollFit(e, "gallery.previous", -1);
         else if (CommandBindings.Matches(e, "gallery.next")) MoveOrScrollFit(e, "gallery.next", 1);
+        else if (_filmstrip.IsKeyboardFocusWithin && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Up or Key.Down)
+            Move(e.Key == Key.Up ? -1 : 1);
         else return false;
         e.Handled = true;
         return true;

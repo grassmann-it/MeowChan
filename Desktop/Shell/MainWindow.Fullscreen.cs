@@ -412,6 +412,8 @@ public partial class MainWindow
                 bool enteringFullscreen = after == WindowState.FullScreen;
                 ApplyShellChromePresentation(enteringFullscreen);
                 if (enteringFullscreen) QueueFullscreenContentFocus();
+                else if (!_gallerySuspended && _gallery is { } viewer)
+                    viewer.RequestEntryFocus(FocusManager?.GetFocusedElement());
                 RefreshFullscreenButton();
             }
             ContinueLinuxFullscreenNormalRestore();

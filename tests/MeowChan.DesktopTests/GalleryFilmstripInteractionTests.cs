@@ -23,6 +23,7 @@ using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Storage;
 using MeowChan.Tags;
+using Semi.Avalonia.DataGrid;
 using SkiaSharp;
 
 namespace MeowChan.DesktopTests;
@@ -31,6 +32,166 @@ namespace MeowChan.DesktopTests;
 public sealed class GalleryFilmstripInteractionTests
 {
     private static readonly ResourceId ThreadId = new("4chan", "g", "8200");
+
+    [Theory]
+    [InlineData("Archive toolbar")]
+    [InlineData("Downloads reader toolbar")]
+    [InlineData("Reader shortcut")]
+    public void GalleryEntryFocusFollowsTheReaderMedium(string route) => WithShell(1440, 900, async main =>
+    {
+        if (route == "Archive toolbar") Click(main.FindControl<Button>("ArchiveNavigationButton")!);
+        Assert.Equal(route == "Archive toolbar" ? MainWindow.WorkspacePage.Archive : MainWindow.WorkspacePage.Downloads, main.SelectedPage);
+        ArchivePage page = main.ArchivePage;
+        await page.OpenReaderOnThreadAsync(ThreadId, () => page.OpenReaderRequested!.Invoke(null));
+        await page.MediaLoadTask;
+        page.MediaTilesPreference = true;
+        TabControl tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
+        tabs.SelectedItem = page.FindControl<TabItem>("ArchiveMediaTab");
+        Settle(main);
+        ListBox tiles = SidePanelDesignTests.ById<ListBox>(main, "ArchiveMediaTiles");
+        ArchiveAssetRow second = tiles.Items.OfType<ArchiveAssetRow>().Single(row => row.Asset.OriginalFileName == "second.png");
+        tiles.SelectedItem = second;
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
+        await BooruTestSupport.WaitAsync(() => sidebar.HeaderLine.Contains("second.png", StringComparison.Ordinal)
+            && sidebar.Shown != null && !sidebar.IsShowingStalePicture, "the second image on the reader stage");
+
+        if (route == "Reader shortcut")
+        {
+            Assert.True(Assert.IsAssignableFrom<Control>(tiles.ContainerFromItem(second)).Focus(NavigationMethod.Tab));
+            Press(main, Key.Enter, PhysicalKey.Enter);
+        }
+        else
+        {
+            Button open = page.FindControl<Button>("ArchiveOpenGallery")!;
+            Assert.True(open.IsEffectivelyVisible && open.IsEnabled);
+            ContextGestures.Click(open);
+        }
+
+        GalleryViewer viewer = await WaitForGalleryAsync(main, "second.png");
+        Assert.Equal(route == "Reader shortcut", viewer.Filmstrip.IsKeyboardFocused);
+        await AssertArrowsAsync(main, viewer);
+    }, thirdImage: true);
+
+    [Fact]
+    public void GalleryEntryFocusFollowsTheMediaPageStage() => WithShell(1440, 900, async main =>
+    {
+        Click(main.FindControl<Button>("MediaNavigationButton")!);
+        MediaPage page = Assert.IsType<MediaPage>(main.MediaPageForTests);
+        await page.BuildTask;
+        await page.UserDataTask;
+        await page.PresentTask;
+        if (!page.IsPanelShown) page.TogglePanelByShortcut();
+        MediaLibraryTileRow[] rows = page.Grid.Items.OfType<MediaLibraryTileRow>().ToArray();
+        Assert.Equal(3, rows.Length);
+        page.Grid.SelectedItem = rows[1];
+        ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
+        await BooruTestSupport.WaitAsync(() => page.PanelRow == rows[1] && sidebar.Shown != null && !sidebar.Load.Awaiting
+            && !sidebar.IsShowingStalePicture && sidebar.Open.IsEffectivelyVisible && sidebar.Open.IsEnabled,
+            "the second Media page tile on stage");
+        // The stage toolbar moves when the picture replaces its loading placeholder.
+        Settle(main);
+        Point openPosition = sidebar.Open.TranslatePoint(new Rect(sidebar.Open.Bounds.Size).Center, main)!.Value;
+        main.MouseMove(openPosition);
+        Settle(main);
+        ContextGestures.Click(sidebar.Open);
+        GalleryViewer viewer = await WaitForGalleryAsync(main, rows[1].Entry.Name!);
+        await AssertArrowsAsync(main, viewer);
+    }, thirdImage: true);
+
+    [Theory]
+    [InlineData("Reader button")]
+    [InlineData("Reader return shortcut")]
+    [InlineData("Fullscreen Escape")]
+    public void ReturningToGalleryFocusesTheCurrentTile(string route) => WithShell(1440, 900, async main =>
+    {
+        await main.OpenGalleryAsync(ThreadId);
+        GalleryViewer viewer = await WaitForGalleryAsync(main, "first.png");
+        Press(main, Key.Right, PhysicalKey.ArrowRight);
+        await WaitForGalleryAsync(main, "second.png");
+        if (route == "Fullscreen Escape")
+        {
+            main.ToggleFullscreen();
+            Settle(main);
+            Assert.Equal(WindowState.FullScreen, main.WindowState);
+            Assert.True(Find<Button>(viewer, "GalleryNext").Focus(NavigationMethod.Tab));
+            Press(main, Key.Escape, PhysicalKey.Escape);
+            Assert.Equal(WindowState.Normal, main.WindowState);
+        }
+        else
+        {
+            Press(main, Key.T, PhysicalKey.T);
+            ListBox posts = main.ArchivePage.FindControl<ListBox>("ArchivePosts")!;
+            await BooruTestSupport.WaitAsync(() => main.ArchivePage.CanReturnToGallery
+                && posts.SelectedItem is ArchivePostRow { Id: "8201" }, "the reader showing the current gallery post");
+            Button back = main.ArchivePage.FindControl<Button>("ArchiveGalleryReturn")!;
+            Assert.True(back.IsEffectivelyVisible);
+            if (route == "Reader button") ContextGestures.Click(back);
+            else Press(main, Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt);
+        }
+
+        Assert.Same(viewer, await WaitForGalleryAsync(main, "second.png"));
+        await AssertArrowsAsync(main, viewer);
+    }, thirdImage: true);
+
+    [Fact]
+    public void FullscreenGalleryReturnKeepsAnEditorFocusedDuringTheHandoff() => WithShell(1440, 900, async main =>
+    {
+        await main.OpenGalleryAsync(ThreadId);
+        GalleryViewer viewer = await WaitForGalleryAsync(main, "first.png");
+        Grid root = main.FindControl<Grid>("WorkspaceRoot")!;
+        TextBox editor = new() { Text = "ab", CaretIndex = 0 };
+        root.Children.Add(editor);
+        main.ToggleFullscreen();
+        Settle(main);
+        Assert.True(viewer.Focus());
+
+        main.ToggleFullscreen();
+        Assert.Equal(WindowState.Normal, main.WindowState);
+        Assert.True(editor.Focus());
+        Settle(main);
+        Press(main, Key.Right, PhysicalKey.ArrowRight);
+
+        Assert.Same(editor, main.FocusManager!.GetFocusedElement());
+        Assert.Equal(1, editor.CaretIndex);
+        Assert.Equal(0, viewer.Filmstrip.CurrentIndex);
+    });
+
+    private static async Task<GalleryViewer> WaitForGalleryAsync(MainWindow main, string fileName)
+    {
+        ContentControl host = main.FindControl<ContentControl>("GalleryHost")!;
+        await BooruTestSupport.WaitAsync(() => host.IsEffectivelyVisible && host.Content is GalleryViewer viewer
+            && viewer.CurrentEntry?.Asset.OriginalFileName == fileName
+            && viewer.GetGalleryVisualDescendants().OfType<Button>().Any(button => button.Name == "GalleryNext" && button.IsEnabled),
+            "the gallery showing " + fileName);
+        Settle(main);
+        return Assert.IsType<GalleryViewer>(host.Content);
+    }
+
+    private static async Task AssertArrowsAsync(MainWindow main, GalleryViewer viewer)
+    {
+        GalleryFilmstrip strip = viewer.Filmstrip;
+        int start = strip.CurrentIndex;
+        Assert.True(start > 0);
+        await StepAsync(Key.Right, PhysicalKey.ArrowRight, start + 1);
+        await StepAsync(Key.Left, PhysicalKey.ArrowLeft, start);
+        await StepAsync(Key.Up, PhysicalKey.ArrowUp, start - 1);
+        await StepAsync(Key.Down, PhysicalKey.ArrowDown, start);
+        CheckTile();
+
+        async Task StepAsync(Key key, PhysicalKey physical, int target)
+        {
+            CheckTile();
+            Press(main, key, physical);
+            await BooruTestSupport.WaitAsync(() => strip.CurrentIndex == target, "the selected medium after " + key);
+        }
+
+        void CheckTile()
+        {
+            Control tile = Assert.IsAssignableFrom<Control>(strip.TileControl(strip.CurrentIndex));
+            Assert.Same(tile, main.FocusManager!.GetFocusedElement());
+            Assert.True(tile.IsEffectivelyVisible && tile.Bounds.Width > 0);
+        }
+    }
 
     [Fact]
     public void FilmstripKeepsTheSelectedMediumWhenMovedOrToggled() =>
@@ -187,10 +348,23 @@ public sealed class GalleryFilmstripInteractionTests
 
     private static void WithGalleryShell(int width, int height,
         Func<MainWindow, DesktopSessionHost, GalleryViewer, Task> exercise) =>
-        BooruComponentDispatcher.Run(async () =>
+        WithShell(width, height, async (main, session) =>
+        {
+            await main.OpenGalleryAsync(ThreadId);
+            GalleryViewer viewer = await WaitForGalleryAsync(main, "first.png");
+            await exercise(main, session, viewer);
+        });
+
+    private static void WithShell(int width, int height, Func<MainWindow, Task> exercise, bool thirdImage = false) =>
+        WithShell(width, height, (main, _) => exercise(main), thirdImage);
+
+    private static void WithShell(int width, int height,
+        Func<MainWindow, DesktopSessionHost, Task> exercise, bool thirdImage = false) => BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
+            Application.Current!.Styles.Insert(1, new DataGridSemiTheme());
             TransientPopupPolicy.Install();
+            WorkspaceFocusInput.Install();
             using TempDirectory profile = new();
             new Config
             {
@@ -200,11 +374,12 @@ public sealed class GalleryFilmstripInteractionTests
                 WorkspaceMode = "Advanced",
                 WindowWidth = width,
                 WindowHeight = height,
+                ReaderMediaSidebar = true,
                 DownloadsPaused = true,
                 SaveUrlsOnExit = false
             }.SaveConfig(profile.Path);
 
-            await SeedThreadAsync(profile.Path);
+            await SeedThreadAsync(profile.Path, thirdImage);
 
             await using DesktopSessionHost session = new(profile.Path, [],
                 updateSessionFactory: (path, config) => new UpdateSession(path, config, disableEnvironment: () => "1"));
@@ -219,17 +394,10 @@ public sealed class GalleryFilmstripInteractionTests
             await main.StartupTimingRestoreTask;
             Settle(main);
 
-            await main.OpenGalleryAsync(ThreadId);
-            ContentControl galleryHost = main.FindControl<ContentControl>("GalleryHost")!;
-            await BooruTestSupport.WaitAsync(() => galleryHost.Content is GalleryViewer, "gallery viewer");
-            GalleryViewer viewer = (GalleryViewer)galleryHost.Content!;
-            await BooruTestSupport.WaitAsync(() => viewer.Filmstrip.Count >= 2, "two gallery entries");
-            Settle(main);
-
-            await exercise(main, session, viewer);
+            await exercise(main, session);
         });
 
-    private static async Task SeedThreadAsync(string profile)
+    private static async Task SeedThreadAsync(string profile, bool thirdImage)
     {
         string media = Path.Combine(profile, "GalleryFilmstripInteractionFixture");
         Directory.CreateDirectory(media);
@@ -271,6 +439,13 @@ public sealed class GalleryFilmstripInteractionTests
 
         CapturedAttachment a1 = Attach("8200", "m1", "first.png", firstPng);
         CapturedAttachment a2 = Attach("8201", "m2", "second.png", secondPng);
+        CapturedAttachment[] thirdAttachments = [];
+        if (thirdImage)
+        {
+            byte[] thirdPng = CreatePng(640, 360, SKColors.MediumSeaGreen);
+            await File.WriteAllBytesAsync(Path.Combine(media, "third.png"), thirdPng);
+            thirdAttachments = [Attach("8202", "m3", "third.png", thirdPng)];
+        }
         await File.WriteAllTextAsync(Path.Combine(media, ".meowchan-manifest.json"), JsonSerializer.Serialize(new
         {
             Version = 3, Entries = entries, Assets = assets, AttachmentBindings = bindings
@@ -282,7 +457,7 @@ public sealed class GalleryFilmstripInteractionTests
                 Html: "<p>First interaction post.</p>", Attachments: [a1]),
             new CapturedPost("8201", 1, PostFieldPresence.All, Author: "Anonymous",
                 Html: "<p>Second interaction post.</p>", Attachments: [a2]),
-            new CapturedPost("8202", 2, PostFieldPresence.All, Author: "Anonymous", Html: "<p>Third interaction post.</p>"),
+            new CapturedPost("8202", 2, PostFieldPresence.All, Author: "Anonymous", Html: "<p>Third interaction post.</p>", Attachments: thirdAttachments),
             new CapturedPost("8203", 3, PostFieldPresence.All, Author: "Anonymous", Html: "<p>Fourth interaction post.</p>"),
             new CapturedPost("8204", 4, PostFieldPresence.All, Author: "Anonymous", Html: "<p>Fifth interaction post.</p>")
         ];

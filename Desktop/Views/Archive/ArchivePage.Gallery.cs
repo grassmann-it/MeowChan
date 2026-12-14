@@ -320,7 +320,16 @@ public partial class ArchivePage
     {
         if (!_available || _ended || _lifetime.IsCancellationRequested || _busy || IsFilenameSearchOpen) return;
         if (_selectedThread is { } selected && OpenGallery != null)
-            await OpenActions.RunAsync(() => OpenThreadGalleryAsync(selected, null, sender as Control), "archive.current.gallery");
+            await OpenActions.RunAsync(() => OpenCurrentThreadGalleryAsync(selected, sender as Control), "archive.current.gallery");
+    }
+
+    private Task OpenCurrentThreadGalleryAsync(ResourceId thread, Control? origin)
+    {
+        if (OpenMediaGallery != null && ActionableSavedMediaSidebarRow is { } saved) return OpenAssetGalleryAsync(saved, origin);
+        GalleryEntryKey? start = !ArchiveMediaTab.IsSelected && _mediaSidebarShown && !_obscuredByGallery
+            && _displayedSidebarMedium is { } shown && ReferenceEquals(shown.Thread, _thread)
+            ? shown.Attachment.DisplayEntry?.EntryKey : null;
+        return OpenThreadGalleryAsync(thread, start, origin);
     }
 
     private async void OnResultsGalleryClick(object? sender, RoutedEventArgs e)

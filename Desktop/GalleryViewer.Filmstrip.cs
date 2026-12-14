@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -9,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -147,6 +149,7 @@ internal sealed partial class GalleryViewer
         _filmstrip.SetDuration(index, duration);
         if (_entry?.EntryKey == entry.EntryKey) RefreshSpread();
         UpdateFilmstripPlacement();
+        QueueEntryFocus();
     }
 
     private void OnVideoDurationChanged(TimeSpan? duration)
@@ -200,6 +203,58 @@ internal sealed partial class GalleryViewer
     private bool FilmstripHolds => _pointerInFilmstrip || _keyboardInteraction && _filmstrip.IsKeyboardFocusWithin;
 
     private bool FilmstripShownNow => FilmstripShownFor(BuildChromePlan());
+
+    private (IInputElement? Origin, NavigationMethod Method, bool WaitForSelection)? _entryFocus;
+    private bool _entryFocusQueued;
+
+    internal void RequestEntryFocus(IInputElement? origin, bool waitForSelection = false)
+    {
+        _entryFocus = (origin, WorkspaceFocusInput.ForTransfer(origin as Control), waitForSelection);
+        QueueEntryFocus();
+    }
+
+    internal void CancelEntryFocus() => _entryFocus = null;
+
+    private void QueueEntryFocus()
+    {
+        if (_entryFocus == null || _entryFocusQueued) return;
+        _entryFocusQueued = true;
+        Dispatcher.UIThread.Post(ApplyEntryFocus, DispatcherPriority.Loaded);
+    }
+
+    private void ApplyEntryFocus()
+    {
+        _entryFocusQueued = false;
+        if (_entryFocus is not { } entry || _terminalRetirement || _viewerInteractionStopped || !IsGalleryWindowActive) return;
+
+        Control surface = _nativeOverlayActive && TopLevel.GetTopLevel(_nativeVideoOverlay) is Window { IsActive: true }
+            ? _nativeVideoOverlay : this;
+        IInputElement? focused = TopLevel.GetTopLevel(surface)?.FocusManager?.GetFocusedElement();
+        if (HasGalleryDialog || HasGalleryPopup
+            || focused is Visual visual && visual.GetSelfAndVisualAncestors().Any(PointerFocusReclaim.IsTextInput)
+            || focused != null && !ReferenceEquals(focused, entry.Origin) && !ReferenceEquals(focused, surface))
+        {
+            CancelEntryFocus();
+            return;
+        }
+
+        bool selected = _filmstrip.CurrentIndex >= 0;
+        if (selected && FilmstripEffective)
+        {
+            RevealControlsForCommand();
+            if (_filmstrip.RevealAndFocusCurrentTile(entry.Method))
+            {
+                _keyboardInteraction = WorkspaceFocusInput.IsKeyboard(entry.Method);
+                CancelEntryFocus();
+                return;
+            }
+        }
+
+        // The surface receives keys while the first entry resolves or the layout hides the strip.
+        // Only the selected tile gets a keyboard cue.
+        if (!surface.IsFocused) surface.Focus(NavigationMethod.Pointer);
+        if (selected || !entry.WaitForSelection) CancelEntryFocus();
+    }
 
     // At the bottom the strip is a part of the footer: it is on the screen exactly when the controls are, a peek never shows it alone.
     private bool FilmstripShownFor(GalleryChromePlan plan) => FilmstripEffectiveFor(plan)

@@ -736,6 +736,7 @@ internal sealed partial class GalleryViewer
     private void OnHostWindowActivated(object? sender, EventArgs e)
     {
         _lastOverlayActivity = Stopwatch.GetTimestamp();
+        QueueEntryFocus();
         RefreshBlurredBackdropEnvironment();
         UpdateViewerInteractionTimer();
     }

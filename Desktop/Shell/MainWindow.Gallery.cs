@@ -373,24 +373,13 @@ public partial class MainWindow
             OpenActions.Start(ShowGalleryEntryAsync, "gallery.saved-version");
         };
         ContentControl host = GalleryHost;
+        IInputElement? originFocus = FocusManager?.GetFocusedElement();
         host.Content = _gallery;
         host.IsVisible = true;
         HideFeedbackForGallery();
         UpdateGalleryPresentation();
-        IInputElement? originFocus = FocusManager?.GetFocusedElement();
-        if (!preferenceOwner.Focus())
-        {
-            // The content presenter can attach the new viewer on the next layout turn.
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (_isClosing || _gallerySuspended || !ReferenceEquals(_gallery, preferenceOwner)
-                    || !host.IsEffectivelyVisible || preferenceOwner.IsKeyboardFocusWithin) return;
-                IInputElement? focused = FocusManager?.GetFocusedElement();
-                if (focused == null || ReferenceEquals(focused, originFocus) || origin?.IsKeyboardFocusWithin == true)
-                    preferenceOwner.Focus();
-            }, DispatcherPriority.Loaded);
-        }
         UpdateGalleryInteractionAvailability();
+        preferenceOwner.RequestEntryFocus(originFocus, waitForSelection: true);
         UpdateGalleryScope();
         if (selectThreads != null)
         {
@@ -793,6 +782,7 @@ public partial class MainWindow
     private void SuspendGallery()
     {
         if (_gallery == null || _gallerySuspended) return;
+        _gallery.CancelEntryFocus();
         _galleryReturnState = _gallery.CaptureState();
         _gallery.RememberVideoPlaybackForReader();
         _gallery.SetInteractionAvailable(false);
@@ -811,6 +801,7 @@ public partial class MainWindow
     {
         if (_archivePage?.IsArchiveCleanupOpen == true) return;
         if (!_gallerySuspended || _gallery == null) return;
+        IInputElement? originFocus = FocusManager?.GetFocusedElement();
         _gallerySuspended = false;
         ArchivePage.ShowGalleryReturn(false);
         GalleryHost.IsVisible = true;
@@ -821,7 +812,7 @@ public partial class MainWindow
         ResumeGalleryMediaAccent();
         UpdateGalleryInteractionAvailability();
         RefreshGalleryFavorite();
-        _gallery.Focus();
+        _gallery.RequestEntryFocus(originFocus);
     }
 
     private void CloseGallery(bool restoreOrigin = true) => CloseGalleryCore(restoreOrigin, cancelPendingOpen: true);
