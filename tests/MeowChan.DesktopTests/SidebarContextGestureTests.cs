@@ -369,19 +369,20 @@ public sealed class SidebarContextGestureTests
         ContextGestures.Settle(window);
         Button activator = slot.Activator;
         Assert.True(activator.IsEffectivelyVisible);
-        Point posterCenter = Assert.IsType<Point>(poster.TranslatePoint(new Rect(poster.Bounds.Size).Center, activator));
-        Point hitPoint = Assert.IsType<Point>(activator.TranslatePoint(posterCenter, window));
-        Assert.Contains(activator, Assert.IsAssignableFrom<Visual>(window.InputHitTest(hitPoint)).GetSelfAndVisualAncestors());
-        Point margin = PointOutsidePicture(activator, poster);
+        Panel frame = sidebar.FrameArea;
+        Point posterCenter = Assert.IsType<Point>(poster.TranslatePoint(new Rect(poster.Bounds.Size).Center, frame));
+        Point hitPoint = Assert.IsType<Point>(frame.TranslatePoint(posterCenter, window));
+        Assert.Contains(frame, Assert.IsAssignableFrom<Visual>(window.InputHitTest(hitPoint)).GetSelfAndVisualAncestors());
+        Point margin = PointOutsidePicture(frame, poster);
 
-        ContextGestures.MiddleClick(activator, margin);
-        ContextGestures.Press(activator, MouseButton.Middle, posterCenter);
-        ContextGestures.Release(activator, MouseButton.Middle, margin);
-        ContextGestures.Press(activator, MouseButton.Middle, margin);
-        ContextGestures.Release(activator, MouseButton.Middle, posterCenter);
+        ContextGestures.MiddleClick(frame, margin);
+        ContextGestures.Press(frame, MouseButton.Middle, posterCenter);
+        ContextGestures.Release(frame, MouseButton.Middle, margin);
+        ContextGestures.Press(frame, MouseButton.Middle, margin);
+        ContextGestures.Release(frame, MouseButton.Middle, posterCenter);
         Assert.Empty(opened);
 
-        ContextGestures.MiddleClick(activator, posterCenter);
+        ContextGestures.MiddleClick(frame, posterCenter);
         await BooruTestSupport.WaitAsync(() => opened.Count != 0, "the file behind the displayed poster to open");
         Assert.Equal(media[0].Path, Assert.Single(opened));
     });

@@ -262,7 +262,7 @@ public sealed class DownloadsPostsLayoutTests
             fixture.Asset, captured, fixture.Attachment, false, false);
 
         string longPostText = string.Join(" ", Enumerable.Repeat("This long post explains every detail of the series.", 5));
-        string longReplyText = string.Join(" ", Enumerable.Repeat("Detailed reply commentary that wraps beyond three preview lines in the reply column.", 5));
+        string longReplyText = string.Join(" ", Enumerable.Repeat("Detailed reply commentary that wraps beyond three preview lines in the reply column.", 18));
         InspectorRecentPost[] posts =
         [
             new("1", "#1", "", "Old Thread: >>22481812", "Old Thread: >>22481812", "") { SummaryNumber = "#1", SummaryAuthor = "Anonymous", SummaryDate = "Nov 7 11:10 AM" },
