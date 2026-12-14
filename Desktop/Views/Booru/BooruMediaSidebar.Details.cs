@@ -743,7 +743,11 @@ internal sealed partial class BooruMediaSidebar
                 ArrangeSectionColumns(split);
 
             if (_sectionChoices != null)
+            {
                 FitSections(detailsWidth, detailsHeight, split);
+                MeasureInfo(split ? DetailOptions.InfoColumnWidth : detailsWidth, detailsHeight
+                    - (!split && _tagsSection.IsVisible ? _tagHeadingLayout.DesiredSize.Height : 0));
+            }
             else MeasureInfo(split ? DetailOptions.InfoColumnWidth : detailsWidth, detailsHeight - MinimumTagsHeight());
             PlaceSectionDisclosures(split);
             _collapsedSections.Measure(new Size(detailsWidth, double.PositiveInfinity));
@@ -762,7 +766,11 @@ internal sealed partial class BooruMediaSidebar
                     : maximum;
             double manualRoom = remaining - minimum;
             double autoRoom = _showPreview ? Math.Max(0, remaining - naturalStage) : remaining;
-            if (_sectionChoices != null) FitSections(width, autoRoom, split: false);
+            if (_sectionChoices != null)
+            {
+                FitSections(width, autoRoom, split: false);
+                MeasureInfo(width, manualRoom - (_tagsSection.IsVisible ? _tagHeadingLayout.DesiredSize.Height : 0));
+            }
             else MeasureInfo(width, remaining - MinimumTagsHeight());
             PlaceSectionDisclosures(split: false);
             Size unconstrained = new(width, double.PositiveInfinity);
@@ -872,7 +880,7 @@ internal sealed partial class BooruMediaSidebar
     private double MeasureInfo(double width, double availableHeight)
     {
         double headingHeight = _isBottomDock ? _bottomInfoHeading.Height : Info.Height;
-        bool wantsInline = (_isBottomDock || Info.IsChecked == true) && CanShowBooruDetails;
+        bool wantsInline = (_isBottomDock && _sectionChoices == null || Info.IsChecked == true) && CanShowBooruDetails;
         if (wantsInline)
         {
             if (Facts.Content is MediaFactGrid facts)
