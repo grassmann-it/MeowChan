@@ -178,8 +178,12 @@ public sealed class FilterSurfaceControllerTests
                 Border results = page.FindControl<Border>("ArchiveResultsSurface")!;
                 // Fix the available size so a change of window or pane size cannot trigger a new measure.
                 const double width = 800;
-                Size available = new(width, layout.ReserveResultsHeight(width) + 160);
+                const double filterHeightWithGap = 200;
+                double largeRows = layout.ReserveResultsHeight(width);
                 page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMinimum;
+                double smallRows = layout.ReserveResultsHeight(width);
+                Assert.True(largeRows > smallRows);
+                Size available = new(width, filterHeightWithGap + (smallRows + largeRows) / 2);
                 page.FindControl<FilterToggleButton>("ArchiveFilters")!.IsChecked = true;
                 Assert.True(filter.IsVisible);
                 Reflow();
