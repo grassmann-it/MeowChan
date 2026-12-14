@@ -166,7 +166,7 @@ internal sealed class MediaStageLayout : Panel
                 Size sectionSlot = new(size.Width, Math.Max(0, detailLimit - dockHeight));
                 sections.FitAutomaticSections(size.Width, autoSectionBodies, sections.IsVisible);
                 sections.Measure(sectionSlot);
-                double sectionHeight = Math.Min(sectionSlot.Height, sections.DesiredSize.Height);
+                double sectionHeight = Math.Min(sectionSlot.Height, sections.MeasureSideContent(size.Width));
                 double picture = Math.Max(0, free - dockHeight - sectionHeight);
                 _verticalBounds = (new Rect(0, 0, size.Width, picture), new Rect(0, picture, size.Width, band),
                     new Rect(0, picture + band, size.Width, sectionHeight),
@@ -179,7 +179,8 @@ internal sealed class MediaStageLayout : Panel
             sections.FitAutomaticSections(size.Width, autoBodiesBeforeDock, sections.IsVisible);
             Size provisionalSlot = new(size.Width, Math.Max(0, detailLimit - header));
             sections.Measure(provisionalSlot);
-            double provisionalSections = Math.Min(provisionalSlot.Height, sections.DesiredSize.Height);
+            double contentHeight = sections.MeasureSideContent(size.Width);
+            double provisionalSections = Math.Min(provisionalSlot.Height, contentHeight);
             double remainingAutoForDock = Math.Max(0, autoDetailLimit - provisionalSections - header);
             bool fitsAfterSections = widthFits && remainingAutoForDock >= threshold;
             if (auto) _tagDockFit = fitsAfterSections;
@@ -199,7 +200,7 @@ internal sealed class MediaStageLayout : Panel
             NotifyTagDockPlan(wasExpanded, expandedAfterSections, expandedAfterSections && shown ? Math.Max(0, dockHeight - header) : 0);
             Size finalSlot = new(size.Width, Math.Max(0, detailLimit - dockHeight));
             if (finalSlot != provisionalSlot) sections.Measure(finalSlot);
-            double finalSections = Math.Min(finalSlot.Height, sections.DesiredSize.Height);
+            double finalSections = Math.Min(finalSlot.Height, contentHeight);
             double finalPicture = PictureHeight(free - dockHeight - finalSections);
             if (FitMediaSideStage) finalSections = Math.Max(0, free - dockHeight - finalPicture);
             _verticalBounds = (new Rect(0, 0, size.Width, finalPicture), new Rect(0, finalPicture, size.Width, band),
@@ -212,7 +213,7 @@ internal sealed class MediaStageLayout : Panel
         Size slot = new(size.Width, detailLimit);
         sections.FitAutomaticSections(size.Width, autoBodies, sections.IsVisible);
         sections.Measure(slot);
-        double usedSections = Math.Min(slot.Height, sections.DesiredSize.Height);
+        double usedSections = Math.Min(slot.Height, sections.MeasureSideContent(size.Width));
         double stageHeight = PictureHeight(free - usedSections);
         if (FitMediaSideStage) usedSections = Math.Max(0, free - stageHeight);
         _verticalBounds = (new Rect(0, 0, size.Width, stageHeight), new Rect(0, stageHeight, size.Width, band),

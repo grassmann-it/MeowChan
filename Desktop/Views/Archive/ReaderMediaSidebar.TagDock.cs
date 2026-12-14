@@ -170,9 +170,9 @@ internal sealed partial class ReaderMediaSidebar
 
     private void SaveTagDockChoice(bool? choice)
     {
+        _sectionLayout?.ResetTagDockFit();
         if (_sectionPreferences.TagDockExpanded == choice) return;
         _sectionPreferences = _sectionPreferences with { TagDockExpanded = choice };
-        _sectionLayout?.ResetTagDockFit();
         _saveSections?.Invoke(_sectionPreferences);
     }
 

@@ -479,6 +479,16 @@ internal sealed class MediaInfoSections : Panel
         return total;
     }
 
+    internal double MeasureSideContent(double width)
+    {
+        if (!IsVisible) return 0;
+        double height = MeasureHeaders(width, out _);
+        foreach (MediaInfoSection section in _sections)
+            if (section.IsVisible && section.Expanded && section.HasContent)
+                height += section.MeasureBody(width);
+        return height;
+    }
+
     internal bool Horizontal
     {
         get => _horizontal;
