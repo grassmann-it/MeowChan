@@ -3052,13 +3052,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.True(recent.TryRevealPost("104"));
         await UntilAsync(downloads, () => window.InspectorSplitCurrent?.Post?.PostId == "104"
             && window.InspectorSplitMedia is { Shown: not null, CanUseMediaActions: true }, "the verified attachment of post 104");
-        AssertNoEditor();
         ReaderMediaSidebar postsPanel = window.InspectorSplitMedia;
         await DockedMediaFlyoutTests.CheckFactsAsync(postsPanel);
         GalleryEntry postEntry = Assert.IsType<GalleryEntry>(window.InspectorSplitCurrent);
         // r87: the Posts ★ sits in the shared stage bar under the picture, not inside the stage itself.
         Button postStar = SidePanelDesignTests.ById<Button>(downloads.Find<Grid>("InspectorSplitPane"), "InspectorSplitRateAndTag");
-        Assert.Same(postStar, Assert.Single(downloads.Find<Grid>("InspectorSplitPane").GetVisualDescendants().OfType<MediaStageBar>()).RateAndTag);
+        MediaStageBar postsBar = StageBarOf(downloads.Find<Grid>("InspectorSplitPane"));
+        Assert.Same(postStar, postsBar.RateAndTag);
+        AssertNoEditor(postsBar);
         await CheckWritesAsync(postEntry, postStar, postsPanel.Frame, "downloads-posts");
 
         downloads.SelectInspectorTab("InspectorMediaTab");
@@ -3068,7 +3069,6 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         media.SelectAndReveal(1);
         await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null }, "the Media stage");
         ReaderMediaSidebar stage = window.InspectorMediaStage!;
-        AssertNoEditor();
         // An automatic bottom dock has the same side-by-side stage as an explicitly bottom-docked panel.
         Assert.Equal(0, Grid.GetRow(media));
         Assert.Equal(0, Grid.GetRow(stageHost));
@@ -3078,6 +3078,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await DockedMediaFlyoutTests.CheckFactsAsync(stage);
         Assert.False(postsPanel.InfoToggle.IsChecked);
         MediaStageBar bar = StageBarOf(stageHost);
+        AssertNoEditor(bar);
         Button stageRate = Assert.IsType<Button>(bar.RateAndTag);
         Grid popupArea = downloads.Find<Grid>("InspectorMediaContent");
         Assert.True(stage.Focus());
@@ -3110,7 +3111,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         if (placement == ThreadPreviewPlacement.Auto)
         {
             Press(window, Key.Escape);
-            AssertNoEditor();
+            AssertNoEditor(bar);
             cycles.AssertNoCycles("Narrow Downloads rating flyout");
             return;
         }
@@ -3123,7 +3124,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         Assert.Same(stageRate, open.Anchor);
         DockedMediaFlyoutTests.AssertDockPopup(open.Frame, stageRate, popupArea, null, 320);
         Press(window, Key.Escape);
-        AssertNoEditor();
+        AssertNoEditor(bar);
         cycles.AssertNoCycles("Downloads Media rating flyout");
 
         Task CheckWritesAsync(GalleryEntry entry, Button star, Control focus, string prefix) =>
@@ -3134,8 +3135,25 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             () => QuickTagPopover.Current is { IsOpen: true, Surface: { IsKeyboardFocusWithin: true } }
                 && QuickTagPopover.Current.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Any(),
             "the shared rating and tag flyout with the color label");
-        void AssertNoEditor() => Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(), control =>
-            control.IsEffectivelyVisible && (control is QuickTagSurface or MediaColorLabelEditor or GalleryDecisionRow));
+        void AssertNoEditor(MediaStageBar? activeBar = null)
+        {
+            Assert.DoesNotContain(inspector.GetVisualDescendants().OfType<Control>(), control =>
+                control.IsEffectivelyVisible && control is QuickTagSurface or GalleryDecisionRow);
+            var colors = inspector.GetVisualDescendants().OfType<MediaColorLabelEditor>()
+                .Where(control => control.IsEffectivelyVisible);
+            if (activeBar == null)
+            {
+                Assert.Empty(colors);
+                return;
+            }
+            MediaColorLabelEditor dot = Assert.Single(colors);
+            Assert.Same(activeBar.DirectColorEditor, dot);
+            Assert.True(OnBar(activeBar, dot));
+            Assert.Equal(new Size(WorkspaceMetrics.InputHeight, WorkspaceMetrics.InputHeight), dot.Bounds.Size);
+            Assert.Equal(new Size(11, 11), Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(dot.Content).Bounds.Size);
+            Assert.True(new Rect(activeBar.Bounds.Size).Contains(StageBoundsIn(dot, activeBar)));
+            Assert.False(dot.Flyout!.IsOpen);
+        }
     }, configure: config =>
     {
         config.ThreadPreviewPlacement = placement;
@@ -3712,9 +3730,22 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 && sidebar.Shown != null && !sidebar.StripVisible && sidebar.StripIndexes.Count == 0
                 && PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit).Leases == 1,
                 "the same post and its re-leased picture after restore");
+            GalleryEntryKey restored = Assert.IsType<GalleryEntry>(window.InspectorSplitCurrent).EntryKey;
             downloads.SelectInspectorTab("InspectorMediaTab");
-            await UntilAsync(downloads, () => PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit).Leases == 0,
-                "all split leases to return on the Media tab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => sidebar.Shown == null && media.PreviewSelection?.EntryKey == restored
+                && window.InspectorMediaStage is { IsEffectivelyVisible: true, Shown: not null, IsShowingStalePicture: false },
+                "the Posts picture to release and the same attachment to appear on Media");
+            Assert.Null(sidebar.Picture.Source);
+            ReaderMediaSidebar mediaStage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
+            var usage = PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit);
+            Assert.Equal(1, usage.Leases);
+            Assert.Equal(MediaTileThumbnails.BitmapBytes(mediaStage.Shown!), usage.PrimaryBytes);
+
+            downloads.Find<Button>("DownloadsDetailsCollapse").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => sidebar.Shown == null && mediaStage.Shown == null,
+                "both stage pictures to release after collapsing Details");
+            Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit).Leases);
         }, configure: config =>
         {
             config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
@@ -3852,9 +3883,10 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         && window.InspectorSplitStacked == !bottom
                         && recent.ItemCount == 6
                         && recent.ContainerFromIndex(Index(recent, "102")) is ListBoxItem { IsEffectivelyVisible: true, IsFocused: true } row
-                        && (split
-                            ? window.InspectorSplitCurrent?.EntryKey == expected.EntryKey
-                            : recent.IsPostExpanded("102") && Media(row).Current?.EntryKey == expected.EntryKey)
+                        && recent.SelectedItem is InspectorRecentPost { Id: "102" }
+                        && recent.IsPostExpanded("102")
+                        && (split ? window.InspectorSplitCurrent?.EntryKey == expected.EntryKey
+                            : !window.InspectorSplitMedia.IsEffectivelyVisible && !Media(row).IsEffectivelyVisible)
                         && IsVisibleInPostViewport(recent, row),
                         "the revealed and focused post 102 in the narrow Posts tab");
                 }
@@ -3865,7 +3897,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                         + $"(expected {split}). Stacked: {window.InspectorSplitStacked}. Post count: {recent.ItemCount}. "
                         + $"Expanded: {recent.IsPostExpanded("102")}. Focus: {window.FocusManager?.GetFocusedElement()}. "
                         + $"Row visible and focused: {row?.IsEffectivelyVisible}/{row?.IsFocused}. In viewport: {row != null && IsVisibleInPostViewport(recent, row)}. "
-                        + $"Current attachment: {(split ? window.InspectorSplitCurrent : row?.GetVisualDescendants().OfType<PostMediaView>().FirstOrDefault()?.Current)?.EntryKey}. "
+                        + $"Posts stage attachment: {window.InspectorSplitCurrent?.EntryKey}. "
                         + $"Expected: {expected.EntryKey}.", error);
                 }
                 Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
@@ -3879,7 +3911,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                     && stageHost.IsEffectivelyVisible
                     && media.SelectedIndex == expectedIndex
                     && media.PreviewIndex == expectedIndex
-                    && ReferenceEquals(media.PreviewSelection, expected)
+                    && media.PreviewSelection is { Attachment.Position: 2 } entry && entry.EntryKey == expected.EntryKey
                     && window.InspectorMediaStage is { IsEffectivelyVisible: true, IsFocused: true, Shown: not null },
                     "Escape returning from Posts to the stage on the same tile");
                 Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
