@@ -252,8 +252,9 @@ public partial class ArchivePage
         _stripJumpPanel.Children.Add(_stripJumpTotal);
         _stripJumpPanel.Children.Add(_stripJumpSuffix);
 
-        _stripPageInput.KeyDown += (_, e) =>
+        _stripPageInput.AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (TextComposition.IsComposing(_stripPageInput)) return;
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
@@ -264,7 +265,7 @@ public partial class ArchivePage
                 e.Handled = true;
                 CloseStripPageJump(restoreFocus: true);
             }
-        };
+        }, RoutingStrategies.Tunnel);
         _stripPageInput.LostFocus += (_, _) =>
         {
             if (_stripJumpEditing) CloseStripPageJump(restoreFocus: false);
