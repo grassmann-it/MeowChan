@@ -270,10 +270,10 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
                 if (_focusedOutsideViewport is int focused && ContainerFromIndex(focused) is { } focusedChild)
                     focusedChild.Arrange(CellRect(focused, layoutScale));
             }
-            if (_mountedResizeTarget is { } target && _scrollAnchors is ScrollContentPresenter presenter)
+            if (_mountedResizeTarget is { } target && _scrollAnchors is ScrollContentPresenter resizePresenter)
             {
                 _mountedResizeTarget = null;
-                ApplyAnchorOffset(presenter, target.Index, target.Offset);
+                ApplyAnchorOffset(resizePresenter, target.Index, target.Offset);
             }
             return finalSize;
         }
