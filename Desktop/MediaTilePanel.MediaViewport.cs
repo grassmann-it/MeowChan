@@ -83,17 +83,26 @@ public sealed partial class MediaTilePanel
         Rect viewport = _viewport.Intersect(new Rect(extent));
         // A column change can shrink the extent past the previous viewport while
         // the ScrollContentPresenter is still clamping its offset.
-        if (viewport.Height <= 0 && _scrollAnchors is ScrollContentPresenter presenter && presenter.Viewport.Height > 0)
+        if (_scrollAnchors is ScrollContentPresenter presenter && presenter.Viewport.Height > 0)
         {
             double height = Math.Min(extent.Height, presenter.Viewport.Height);
-            double top = Math.Clamp(presenter.Offset.Y, 0, extent.Height - height);
-            viewport = new Rect(0, top, extent.Width, height);
+            if (_mountedResizeTarget is { } anchor && ResizeTargetOffset(presenter, anchor.Index, anchor.Offset) is { } target)
+            {
+                double relative = Math.Max(0, target - (this.TranslatePoint(default, presenter)?.Y + presenter.Offset.Y ?? 0));
+                viewport = new Rect(0, Math.Min(relative, extent.Height - height), extent.Width, height);
+            }
+            else if (viewport.Height <= 0)
+            {
+                double top = Math.Clamp(presenter.Offset.Y, 0, extent.Height - height);
+                viewport = new Rect(0, top, extent.Width, height);
+            }
         }
         double buffer = viewport.Height * CacheLength;
         int first = Math.Min(lastRow, Math.Max(0, (int)((viewport.Top - buffer) / cell.Height))) * Columns;
         int bufferedLastRow = (int)((viewport.Bottom + buffer) / cell.Height);
         int last = bufferedLastRow >= lastRow ? count - 1 : (bufferedLastRow + 1) * Columns - 1;
-        bool staging = StageInitialMediaViewport && (!_initialViewportReady || _initialViewportPosted) && !_scrolling;
+        bool staging = StageInitialMediaViewport && (!_initialViewportReady || _initialViewportPosted) && !_scrolling
+            && _mountedResizeTarget == null;
         int bufferedFirst = first, bufferedLast = last;
         if (staging)
         {
