@@ -12,6 +12,7 @@ internal static class SettingsTopicsCatalog
         ("settings.topic.header", "Header", "Kopfzeile"),
         ("settings.topic.background", "Background and media accent", "Hintergrund und Medienakzent"),
         ("settings.topic.video", "Gallery video controls", "Videosteuerung der Galerie"),
+        ("settings.topic.mediaControls", "Media sidebar controls", "Steuerelemente der Medienleiste"),
         ("settings.topic.gallery", "Gallery", "Galerie"),
         ("settings.topic.videoPlayback", "Video", "Video"),
         ("settings.topic.history", "History and fullscreen", "Verlauf und Vollbild"),

@@ -23,6 +23,7 @@ internal sealed class MediaInfoSection : StackPanel
     private readonly string _titleKey;
     private readonly IconGlyph _chevron = WorkspaceIcons.CreateChevron();
     private readonly TextBlock _headerText;
+    private IDisposable? _headerTextForegroundBinding;
     private readonly StackPanel _headerContent;
     private readonly Border _body = new()
     {
@@ -47,9 +48,9 @@ internal sealed class MediaInfoSection : StackPanel
         _headerText = new TextBlock
         {
             [!TextBlock.FontSizeProperty] = new DynamicResourceExtension("Workspace.Type.Small.Size"),
-            Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold,
-            [!TextBlock.ForegroundProperty] = new DynamicResourceExtension("Workspace.Muted")
+            Classes = { "workspace-meta" }, FontWeight = FontWeight.SemiBold
         };
+        SetTabOverlay(false);
         _headerContent = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = WorkspaceMetrics.Space4,
@@ -135,8 +136,12 @@ internal sealed class MediaInfoSection : StackPanel
         Localize();
     }
 
-    internal void SetTabOverlay(bool overlay) =>
-        _headerText[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.Muted");
+    internal void SetTabOverlay(bool overlay)
+    {
+        _headerTextForegroundBinding?.Dispose();
+        _headerTextForegroundBinding = _headerText.Bind(TextBlock.ForegroundProperty,
+            new DynamicResourceExtension(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.Muted"));
+    }
 
     internal double MeasureTab(double width)
     {

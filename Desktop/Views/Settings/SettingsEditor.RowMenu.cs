@@ -426,6 +426,7 @@ public partial class SettingsEditor
         yield return Flag(ReaderMediaSidebarInput, () => ReaderMediaSidebar, value => ReaderMediaSidebar = value, config => config.ReaderMediaSidebar);
         yield return Choice(MediaControlsInput, () => SelectedMediaControls?.Value,
             value => SelectedMediaControls = Choice(MediaControlsChoices, value) ?? SelectedMediaControls, config => config.MediaControls);
+        yield return Flag(MediaSidebarAutoHideInput, () => MediaSidebarAutoHide, value => MediaSidebarAutoHide = value, config => config.MediaSidebarAutoHide);
         yield return Number(MediaControlsHideMsInput, () => MediaControlsHideMs, value => MediaControlsHideMs = value, config => config.MediaControlsHideMs);
         yield return Choice(ReaderMediaSidebarScopeInput, () => SelectedReaderMediaSidebarScope?.Value,
             value => SelectedReaderMediaSidebarScope = Choice(ReaderMediaSidebarScopeChoices, value) ?? SelectedReaderMediaSidebarScope, config => config.ReaderMediaSidebarScope);

@@ -17,6 +17,7 @@ using Avalonia.VisualTree;
 using Avalonia.Threading;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -61,6 +62,8 @@ internal sealed class MediaStageBar : Panel
     private Func<bool>? _canConfigureAutomaticSections;
     private Ellipse? _labelDot;
     private Ellipse? _compactLabelDot;
+    private IDisposable? _labelDotStrokeBinding, _compactLabelDotStrokeBinding;
+    private bool _overlayInk;
     private TextBlock? _tagCount;
     internal bool DistributeActions { get; init; }
     internal MediaColorLabelEditor? DirectColorEditor { get; private set; }
@@ -89,7 +92,6 @@ internal sealed class MediaStageBar : Panel
         _labelDot = new Ellipse
         {
             Name = _part + "ColorLabel", Width = 11, Height = 11, StrokeThickness = 1,
-            [!Ellipse.StrokeProperty] = new DynamicResourceExtension("Workspace.Line.Strong"),
             VerticalAlignment = VerticalAlignment.Center
         };
         if (DirectColorEditor == null)
@@ -117,9 +119,9 @@ internal sealed class MediaStageBar : Panel
         _compactLabelDot = new Ellipse
         {
             Name = _part + "CompactColorLabel", Width = 8, Height = 8, IsVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
-            [!Ellipse.StrokeProperty] = new DynamicResourceExtension("Workspace.Line.Strong")
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom
         };
+        ApplyLabelDotOverlayInk();
         var icon = new Grid
         {
             Width = 24, Height = 24, Children = { CommandBindings.NamedIcon("tag"), _compactLabelDot }
@@ -207,7 +209,30 @@ internal sealed class MediaStageBar : Panel
         AutomationProperties.SetAutomationId(this, name);
         AutomationProperties.SetAutomationId(Position, Position.Name);
         Children.AddRange([Previous, Position, _number, Next]);
+        Classes.CollectionChanged += (_, _) => SyncOverlayInk();
+        ActualThemeVariantChanged += (_, _) => { if (_overlayInk) DrawRating(force: true); };
+        ThemeRuntime.FollowApplied(this, () => { if (_overlayInk) DrawRating(force: true); });
         SetPosition(0, 0, null);
+    }
+
+    private void SyncOverlayInk()
+    {
+        bool overlay = Classes.Contains("dock-controls-overlay");
+        if (_overlayInk == overlay) return;
+        _overlayInk = overlay;
+        if (Favorite is ArchiveFavoriteButton favorite) favorite.UseOverlayTint = overlay;
+        if (this[MediaStageSlot.ColorLabel] is MediaColorLabelEditor colorEditor) colorEditor.SetOverlayInk(overlay);
+        ApplyLabelDotOverlayInk();
+        DrawRating(force: true);
+    }
+
+    private void ApplyLabelDotOverlayInk()
+    {
+        string key = _overlayInk ? "Workspace.OnMediaOverlayScrim" : "Workspace.Line.Strong";
+        _labelDotStrokeBinding?.Dispose();
+        _labelDotStrokeBinding = _labelDot?.Bind(Ellipse.StrokeProperty, new DynamicResourceExtension(key));
+        _compactLabelDotStrokeBinding?.Dispose();
+        _compactLabelDotStrokeBinding = _compactLabelDot?.Bind(Ellipse.StrokeProperty, new DynamicResourceExtension(key));
     }
 
     private bool _resumeTags;
@@ -266,6 +291,8 @@ internal sealed class MediaStageBar : Panel
             old.Opacity = 1;
             old.IsHitTestVisible = true;
             if (old is Button oldButton) oldButton.IsTabStop = true;
+            if (old is ArchiveFavoriteButton oldFavorite) oldFavorite.UseOverlayTint = false;
+            if (old is MediaColorLabelEditor oldColor) oldColor.SetOverlayInk(false);
         }
         if (control == null) { InvalidateMeasure(); return; }
         (control.Parent as Panel)?.Children.Remove(control);
@@ -300,6 +327,8 @@ internal sealed class MediaStageBar : Panel
             }
         }
         _slots[slot] = control;
+        if (control is ArchiveFavoriteButton attachedFavorite) attachedFavorite.UseOverlayTint = _overlayInk;
+        if (control is MediaColorLabelEditor attachedColor) attachedColor.SetOverlayInk(_overlayInk);
         if (slot == MediaStageSlot.Rate && _details != null && control is Button tagButton) AddTagIndicator(tagButton);
         Children.Insert(NavigationParts + Order.TakeWhile(candidate => candidate != slot).Count(_slots.ContainsKey), control);
         InvalidateMeasure();
@@ -540,14 +569,14 @@ internal sealed class MediaStageBar : Panel
         DrawRating();
     }
 
-    private void DrawRating()
+    private void DrawRating(bool force = false)
     {
         for (int i = 0; i < _stars.Length; i++)
         {
             ToggleButton star = _stars[i];
             int value = i + 1;
             bool filled = value <= (_hoverRating ?? _rating ?? 0);
-            if (RatingStar.FilledOf(star.Content) != filled) star.Content = RatingStar.Create(filled);
+            if (force || RatingStar.FilledOf(star.Content) != filled) star.Content = RatingStar.Create(filled, overlay: _overlayInk);
             star.IsChecked = _rating == value;
             star.IsEnabled = _writeRating != null;
             AutomationProperties.SetName(star, CommandCatalog.Label(RatingCommand(value)));

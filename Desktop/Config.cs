@@ -133,12 +133,13 @@ namespace MeowChan
         public int SchemaVersion { get; set; } = 1;
         /// <summary>
         /// Revision of the one-shot preference-default migrations (1: archive list width 270 to 330,
-        /// 2: Booru tag count 12 to automatic, 3: media verification interval 24 to 72 hours).
+        /// 2: Booru tag count 12 to automatic, 3: media verification interval 24 to 72 hours,
+        /// 11: media sidebar overlay auto-hide default on).
         /// A new profile starts at the current value; a file without the field is read as 0 (see OnDeserializing), so an old value is
         /// migrated exactly once and values the person chooses after the migration are kept.
         /// </summary>
         public int PreferenceDefaultsRevision { get; set; } = CurrentPreferenceDefaultsRevision;
-        internal const int CurrentPreferenceDefaultsRevision = 10;
+        internal const int CurrentPreferenceDefaultsRevision = 11;
         public bool FirstRunSetupPending { get; set; }
         public int FirstRunSetupVersion { get; set; }
         public Dictionary<string, SourceMediaIntegrityPermission> SourceMediaIntegrityPermissions { get; set; } = new(StringComparer.Ordinal);
@@ -1087,7 +1088,7 @@ namespace MeowChan
             "OFF" => "Off", "OVERLAY" => "Overlay", "ALWAYS" => "Always", _ => "Auto"
         };
         private string _mediaSidebarInfo = "Auto";
-        public bool MediaSidebarAutoHide { get; set; }
+        public bool MediaSidebarAutoHide { get; set; } = true;
         internal const string MediaControlsOverlay = "Overlay", MediaControlsFixed = "Fixed";
         private string _mediaControls = MediaControlsOverlay;
         public string MediaControls
@@ -1821,6 +1822,8 @@ namespace MeowChan
                 if (InspectorStageRightPercent is not (55 or InspectorStageRightPercentDefault))
                     InspectorStageStackedPercent = InspectorStageRightPercent;
             }
+            if (PreferenceDefaultsRevision < 11)
+                MediaSidebarAutoHide = true;
             // Dock disclosure defaults are evaluated per surface so an older explicit choice stays effective.
             PreferenceDefaultsRevision = CurrentPreferenceDefaultsRevision;
         }

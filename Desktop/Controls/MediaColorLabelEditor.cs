@@ -29,7 +29,8 @@ internal sealed class MediaColorLabelEditor : Button
         TextTrimming = TextTrimming.CharacterEllipsis,
         VerticalAlignment = VerticalAlignment.Center
     };
-    private readonly Ellipse _swatch = CreateSwatch();
+    private readonly Ellipse _swatch = CreateSwatch(bindStroke: false);
+    private IDisposable? _swatchStrokeBinding;
     private readonly IconLabel _label;
     private Func<bool>? _available;
     private Func<string?, Task>? _write;
@@ -56,6 +57,7 @@ internal sealed class MediaColorLabelEditor : Button
         var chevron = WorkspaceIcons.CreateChevron();
         Content = _label = new IconLabel(_swatch, _caption, trailingIcon: chevron) { SlotThenCenter = true };
         _caption.TextAlignment = TextAlignment.Left;
+        SetOverlayInk(false);
         Flyout = _menu;
         _menu.Opened += (_, _) => chevron.Role = WorkspaceIcons.ChevronUp;
         _menu.Closed += (_, _) => chevron.Role = WorkspaceIcons.ChevronDown;
@@ -83,14 +85,25 @@ internal sealed class MediaColorLabelEditor : Button
         IsVisible = false;
     }
 
-    private static Ellipse CreateSwatch() => new()
+    internal void SetOverlayInk(bool overlay)
     {
-        Width = WorkspaceMetrics.Space8,
-        Height = WorkspaceMetrics.Space8,
-        VerticalAlignment = VerticalAlignment.Center,
-        StrokeThickness = 1,
-        [!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.DividerStrong")
-    };
+        _swatchStrokeBinding?.Dispose();
+        _swatchStrokeBinding = _swatch.Bind(Shape.StrokeProperty,
+            new DynamicResourceExtension(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.DividerStrong"));
+    }
+
+    private static Ellipse CreateSwatch(bool bindStroke = true)
+    {
+        Ellipse swatch = new()
+        {
+            Width = WorkspaceMetrics.Space8,
+            Height = WorkspaceMetrics.Space8,
+            VerticalAlignment = VerticalAlignment.Center,
+            StrokeThickness = 1
+        };
+        if (bindStroke) swatch[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.DividerStrong");
+        return swatch;
+    }
 
     // Fills the editor's swatch and every menu swatch with its label colour as the resources resolve it now.
     private void RefreshSwatches()

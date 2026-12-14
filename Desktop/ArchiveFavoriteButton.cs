@@ -36,6 +36,18 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
     internal const string StarClass = "favorite-star";
     internal string TintToken { get; init; } = MeowChan.Desktop.Controls.FavoriteStar.Token;
     internal bool UseStarGlyph { get; init; }
+    private bool _useOverlayTint;
+
+    internal bool UseOverlayTint
+    {
+        get => _useOverlayTint;
+        set
+        {
+            if (_useOverlayTint == value) return;
+            _useOverlayTint = value;
+            Refresh();
+        }
+    }
 
     /// <summary>
     /// Styled as a ToggleButton: a style selector names the exact style key, so without this neither "ToggleButton.favorite-star" nor the tiles'
@@ -82,6 +94,7 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
         // One tooltip source (Refresh): a rebinding re-runs Refresh instead of the catalog's "Add / remove favorite · F", which used to replace the
         // star's own tip (and its name) until the next refresh.
         CommandBindings.ObservePresentation(this, Refresh);
+        Theming.ThemeRuntime.FollowApplied(this, () => { if (_useOverlayTint) Refresh(); });
         Classes.Add(StarClass);
         AutomationProperties.SetLiveSetting(this, AutomationLiveSetting.Assertive);
         Click += async (_, e) =>
@@ -169,7 +182,9 @@ internal sealed class ArchiveFavoriteButton : ToggleButton
         if (!state.Available || _errorSource != null) _error = state.Error;
         IsEnabled = !Saving && state.Available;
         IsChecked = marked;
-        Border star = MeowChan.Desktop.Controls.FavoriteStar.Create(marked, tinted: _error == null, token: TintToken, starGlyph: UseStarGlyph);
+        Border star = MeowChan.Desktop.Controls.FavoriteStar.Create(marked, tinted: _error == null, token: TintToken, starGlyph: UseStarGlyph,
+            overlayColor: _useOverlayTint && _error == null
+                ? (UseStarGlyph ? VideoPlayMark.CurrentRatingColor : VideoPlayMark.CurrentFavoriteColor) : null);
         // Dimmed while the saved copy is still being looked up, as the thread star is while its state loads.
         if (hold == FavoriteStarHold.Loading) star.Opacity = 0.5;
         Content = _caption == null ? star : new StackPanel

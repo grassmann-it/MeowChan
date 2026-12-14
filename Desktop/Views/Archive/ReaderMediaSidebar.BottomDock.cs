@@ -185,7 +185,7 @@ internal sealed partial class ReaderMediaSidebar
         SettingsButton.Content = CommandBindings.NamedIcon("more-horizontal");
         _dockStageHeader = true;
         UseLayoutOnlySettingsMenu();
-        _headBar[!BackgroundProperty] = new Avalonia.Markup.Xaml.MarkupExtensions.DynamicResourceExtension("Workspace.Panel");
+        SetHeadBarBackground("Workspace.Panel");
         PositionBars();
         UpdateInfoLayout();
     }

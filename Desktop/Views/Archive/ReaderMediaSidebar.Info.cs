@@ -57,7 +57,8 @@ internal sealed partial class ReaderMediaSidebar
 
     private readonly ArchiveFavoriteButton _headerFavorite = new() { Name = "ReaderMediaSidebarFavorite" };
     internal ToggleButton InfoToggle { get; } = new() { Name = "ReaderMediaSidebarInfoToggle" };
-    private readonly Border _headBar = OverlayBar("ReaderMediaSidebarHeadOverlay", VerticalAlignment.Top, "Workspace.Shape.Radius.ControlTop");
+    private readonly Border _headBar = OverlayBar("ReaderMediaSidebarHeadOverlay", VerticalAlignment.Top, "Workspace.Shape.Radius.ControlTop", bindBackground: false);
+    private IDisposable? _headBarBackgroundBinding;
     private readonly Border _details = OverlayBar("ReaderMediaSidebarOverlay", VerticalAlignment.Bottom, "Workspace.Shape.Radius.ControlBottom");
     private readonly Border _closeFace = new()
     {
@@ -187,12 +188,25 @@ internal sealed partial class ReaderMediaSidebar
         RevealBars();
     }
 
-    private static Border OverlayBar(string name, VerticalAlignment alignment, string cornersKey) => new()
+    private static Border OverlayBar(string name, VerticalAlignment alignment, string cornersKey, bool bindBackground = true)
     {
-        Name = name, VerticalAlignment = alignment, Classes = { "media-sidebar-overlay" },
-        [!BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaBarScrim"),
-        [!CornerRadiusProperty] = new DynamicResourceExtension(cornersKey)
-    };
+        Border bar = new()
+        {
+            Name = name, VerticalAlignment = alignment, Classes = { "media-sidebar-overlay" },
+            [!CornerRadiusProperty] = new DynamicResourceExtension(cornersKey)
+        };
+        if (bindBackground) bar[!BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaBarScrim");
+        return bar;
+    }
+
+    private void SetHeadBarBackground(string? resourceKey)
+    {
+        _headBarBackgroundBinding?.Dispose();
+        _headBarBackgroundBinding = null;
+        _headBar.ClearValue(BackgroundProperty);
+        if (resourceKey != null)
+            _headBarBackgroundBinding = _headBar.Bind(BackgroundProperty, new DynamicResourceExtension(resourceKey));
+    }
 
     internal void ConfigureInfo(ReaderMediaPreferences preferences)
     {
@@ -273,6 +287,7 @@ internal sealed partial class ReaderMediaSidebar
     private void ToggleAutoHide()
     {
         bool hide = !_infoPreferences.MediaSidebarAutoHide;
+        if (UsesCompactStage) _settingsMenu.Hide();
         ConfigureInfo(_infoPreferences with { MediaSidebarAutoHide = hide });
         SaveSidebarSetting?.Invoke(config => config.MediaSidebarAutoHide = hide);
     }
@@ -307,7 +322,8 @@ internal sealed partial class ReaderMediaSidebar
             mediaControls.Header = Texts.T("settings.mediaControls.overlay");
             mediaControls.IsChecked = _infoPreferences.UseMediaControlsOverlay;
             mediaControls.Icon ??= CommandBindings.NamedIcon("eye");
-            autoHide.IsVisible = !_dockStageHeader;
+            autoHide.IsVisible = !_dockStageHeader || (UsesCompactStage && SaveSidebarSetting != null);
+            autoHide.IsEnabled = !UsesCompactStage || _infoPreferences.UseMediaControlsOverlay;
             string label = Texts.T("command.media.sidebar.autohide");
             autoHide.Header = label;
             autoHide.Icon ??= CommandBindings.NamedIcon("eye-off");
@@ -376,7 +392,7 @@ internal sealed partial class ReaderMediaSidebar
             layoutItems.AddRange(ContextMenuBuilder.BuildItems(LayoutMenuBuilder.ToContextMenu(model(), apply).ToModel()));
             if (readerPlacementNames)
                 foreach (MenuItem item in layoutItems.OfType<MenuItem>()) SetPlacementName(item);
-            if (!_dockStageHeader) layoutItems.Add(new Separator());
+            if (!_dockStageHeader || (UsesCompactStage && SaveSidebarSetting != null)) layoutItems.Add(new Separator());
             for (int index = 0; index < layoutItems.Count; index++)
                 _settingsMenu.Items.Insert(index, layoutItems[index]);
         }
@@ -417,7 +433,7 @@ internal sealed partial class ReaderMediaSidebar
     private void UseLayoutOnlySettingsMenu()
     {
         foreach (MenuItem item in _settingsMenu.Items.OfType<MenuItem>().Where(item =>
-            item.Tag is "autoHide" or "videoAutoplay" or "videoLoop" or "videoMuted").ToArray())
+            item.Tag is "videoAutoplay" or "videoLoop" or "videoMuted").ToArray())
             _settingsMenu.Items.Remove(item);
         string label = Texts.T("media.layout.name");
         ToolTip.SetTip(SettingsButton, label);
@@ -549,6 +565,7 @@ internal sealed partial class ReaderMediaSidebar
     {
         if (_overlayChromeInitialized) return;
         _overlayChromeInitialized = true;
+        SetHeadBarBackground("Workspace.MediaBarScrim");
         _headBar.Child = BarScope(_header);
         _layout.Children.Add(_dockedHead);
         InitializeSettingsMenu();
@@ -960,8 +977,9 @@ internal sealed partial class ReaderMediaSidebar
             (_closeFace.Parent as Panel)?.Children.Remove(_closeFace);
             head.Children.Add(_headBar);
             if (!_usesSectionPostDock && !_stageSurfaceOnly) head.Children.Add(_closeFace);
-            _headBar.Classes.Set("media-sidebar-overlay", overlay);
-            _headBar[!BackgroundProperty] = new DynamicResourceExtension(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
+            _headBar.Classes.Set("media-sidebar-overlay", overlay && !UsesCompactStage);
+            if (!UsesCompactStage)
+                SetHeadBarBackground(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
             // r87: a dock stage starts directly under its header (design 2.3, no inset).
             _card.Margin = overlay || _frameOnly || _dockStage ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
         }
@@ -1021,16 +1039,18 @@ internal sealed partial class ReaderMediaSidebar
         _headBar.Opacity = _details.Opacity = 1;
         SetCompactStageControls(shown: true, hitTest: true);
         UpdateInfoLayout();
-        bool autoHide = UsesCompactStage ? _infoPreferences.MediaControlsHideMs > 0 : _infoPreferences.MediaSidebarAutoHide;
+        bool autoHide = _infoPreferences.MediaSidebarAutoHide && (!UsesCompactStage || _infoPreferences.MediaControlsHideMs > 0);
         if (UseOverlayBars && autoHide && IsEffectivelyVisible && this.IsAttachedToVisualTree()) _hideOverlay.Start();
         else _hideOverlay.Stop();
     }
 
     internal void ObserveIdle(long now)
     {
-        if (!UseOverlayBars || !IsEffectivelyVisible || !this.IsAttachedToVisualTree())
+        bool autoHide = _infoPreferences.MediaSidebarAutoHide && (!UsesCompactStage || _infoPreferences.MediaControlsHideMs > 0);
+        if (!UseOverlayBars || !autoHide || !IsEffectivelyVisible || !this.IsAttachedToVisualTree())
         {
-            _hideOverlay.Stop();
+            if (_overlayHidden || _fadeStarted.HasValue) RevealBars();
+            else _hideOverlay.Stop();
             return;
         }
         bool compact = UsesCompactStage;

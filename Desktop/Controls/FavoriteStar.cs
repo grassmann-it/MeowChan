@@ -1,6 +1,8 @@
 using Avalonia.Controls;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
 
 namespace MeowChan.Desktop.Controls;
 
@@ -23,16 +25,20 @@ internal static class FavoriteStar
     /// filled shape but follows the foreground too when <paramref name="tinted"/> is false (a failed write shows the error edge, not red).
     /// </summary>
     internal static Border Create(bool marked, int size = 16, bool tinted = true, bool mixed = false, string token = Token,
-        bool starGlyph = false) =>
+        bool starGlyph = false, Color? overlayColor = null) =>
         Draw(starGlyph ? (marked ? WorkspaceIcons.StarFilled : WorkspaceIcons.Star) : (marked ? WorkspaceIcons.HeartFilled : WorkspaceIcons.Heart),
-            marked, size, tinted, mixed, MarkedTag, UnmarkedTag, token);
+            marked, size, tinted, mixed, MarkedTag, UnmarkedTag, token, overlayColor);
 
     /// <summary>Renders the shared heart or rating glyph in its full raster, with the current state tint.</summary>
-    internal static Border Draw(string key, bool marked, int size, bool tinted, bool mixed, string markedTag, string unmarkedTag, string token)
+    internal static Border Draw(string key, bool marked, int size, bool tinted, bool mixed, string markedTag, string unmarkedTag, string token,
+        Color? overlayColor = null)
     {
         IconGlyph glyph = new() { Role = key, SlotSize = size };
         if (mixed || marked && tinted)
-            glyph[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(token);
+        {
+            if (overlayColor is { } color) glyph.Foreground = new ImmutableSolidColorBrush(color);
+            else glyph[!IconGlyph.ForegroundProperty] = new DynamicResourceExtension(token);
+        }
         return new Border
         {
             Width = size, Height = size, Tag = marked ? markedTag : unmarkedTag, Child = glyph, IsHitTestVisible = false,

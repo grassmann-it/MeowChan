@@ -16,14 +16,26 @@ namespace MeowChan.Desktop.Controls;
 
 internal sealed class SavedMediaIntegrityBadge : Border
 {
+    private readonly string _defaultForeground;
+    private IDisposable? _foregroundBinding;
+
     internal SavedMediaIntegrityBadge(string name, string foreground = "Workspace.Muted")
     {
+        _defaultForeground = foreground;
         Name = name;
         Background = Brushes.Transparent;
         VerticalAlignment = VerticalAlignment.Center;
         IsVisible = false;
         Child = CommandBindings.IconFromKey("shield", size: 12, deferMask: true);
-        this[!TextElement.ForegroundProperty] = new DynamicResourceExtension(foreground);
+        BindForeground(foreground);
+    }
+
+    internal void SetOverlayInk(bool overlay) => BindForeground(overlay ? "Workspace.OnMediaOverlayScrim" : _defaultForeground);
+
+    private void BindForeground(string resourceKey)
+    {
+        _foregroundBinding?.Dispose();
+        _foregroundBinding = this.Bind(TextElement.ForegroundProperty, new DynamicResourceExtension(resourceKey));
     }
 
     internal void Describe(bool differentVersion, string? providerWarning = null)

@@ -517,8 +517,13 @@ public partial class MainWindow
         sidebar.ConfigureInfo(ReaderMediaPreferences.From(_config));
         sidebar.SaveSidebarSetting ??= update => OpenActions.Start(async () =>
         {
+            string previousControls = _config.MediaControls;
+            bool previousAutoHide = _config.MediaSidebarAutoHide;
             await SaveQuickSettingsAsync(update);
-            _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaControls]);
+            if (previousControls != _config.MediaControls)
+                _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaControls]);
+            if (previousAutoHide != _config.MediaSidebarAutoHide)
+                _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarAutoHide]);
         }, "downloads.media.controls");
     }
 

@@ -2314,53 +2314,10 @@
     <Style Selector="Border.media-section-tabs-surface">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
     </Style>
-    <Style Selector=":is(Panel).dock-controls-overlay Border.media-section-tabs-surface">
-        <Setter Property="Background" Value="Transparent" />
-    </Style>
     <Style Selector="Border.media-section-drawer-surface">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
         <Setter Property="BorderThickness" Value="0,1,0,0" />
-    </Style>
-    <Style Selector=":is(Panel).dock-controls-overlay Border.media-section-drawer-surface">
-        <Setter Property="Background" Value="{DynamicResource Workspace.MediaBarScrim}" />
-    </Style>
-    <Style Selector="ToggleButton.media-section-tab:checked /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
-        <Setter Property="BorderThickness" Value="0,2,0,0" />
-    </Style>
-    <Style Selector=":is(Panel).dock-controls-overlay ToggleButton.media-section-tab:checked /template/ ContentPresenter#PART_ContentPresenter,
-                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
-    </Style>
-    <Style Selector=":is(Border).dock-controls-overlay TextBlock.media-post-file-title,
-                     Border.dock-controls-overlay TextBlock.workspace-meta,
-                     controls|MediaStageBar.dock-controls-overlay TextBlock.media-stage-position,
-                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
-    </Style>
-    <Style Selector="Border.dock-controls-overlay Button /template/ ContentPresenter#PART_ContentPresenter,
-                     Border.dock-controls-overlay ToggleButton /template/ ContentPresenter#PART_ContentPresenter,
-                     controls|MediaStageBar.dock-controls-overlay Button /template/ ContentPresenter#PART_ContentPresenter,
-                     controls|MediaStageBar.dock-controls-overlay ToggleButton /template/ ContentPresenter#PART_ContentPresenter,
-                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
-    </Style>
-    <Style Selector="Border.dock-controls-overlay Button:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     Border.dock-controls-overlay ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     controls|MediaStageBar.dock-controls-overlay Button:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     controls|MediaStageBar.dock-controls-overlay ToggleButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
-    </Style>
-    <Style Selector="Border.dock-controls-scrim">
-        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
-    </Style>
-    <Style Selector=":is(TopLevel).high-contrast Border.dock-controls-scrim">
-        <Setter Property="Background" Value="#F016181D" />
-    </Style>
-    <Style Selector=":is(TopLevel).high-contrast :is(Panel).dock-controls-overlay Border.media-section-drawer-surface">
-        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
     </Style>
     <Style Selector="ToggleButton.media-post-stage-button:checked">
         <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
@@ -4853,6 +4810,153 @@
     <Style Selector="Border.panel-drag-notice">
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Overlay}" />
         <Setter Property="Padding" Value="{DynamicResource Workspace.Inset.DockLockNotice}" />
+    </Style>
+    <!-- Compact media stage overlay (header, bottom bar, section tabs): dark scrim + high-contrast white foreground in every theme.
+         Placed after button, disclosure, chevron, favorite-star, media-header-action and lock rules so overlay ink stays consistent. -->
+    <Style Selector="ToggleButton.media-section-tab:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.AccentSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
+        <Setter Property="BorderThickness" Value="0,2,0,0" />
+    </Style>
+    <Style Selector="Border.dock-controls-scrim">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Border.dock-controls-scrim">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
+    </Style>
+    <Style Selector=":is(Panel).dock-controls-overlay Border.media-section-tabs-surface">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector=":is(Panel).dock-controls-overlay Border.media-section-drawer-surface">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaBarScrim}" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast :is(Panel).dock-controls-overlay Border.media-section-drawer-surface">
+        <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
+    </Style>
+    <Style Selector=":is(Border).dock-controls-overlay TextBlock.media-post-file-title,
+                     Border.dock-controls-overlay TextBlock.workspace-meta,
+                     Border.dock-controls-overlay TextBlock.workspace-loading-status,
+                     Border.dock-controls-overlay :is(TextBlock).workspace-inline-link,
+                     Border.dock-controls-overlay :is(TextBlock).workspace-inline-link:pointerover,
+                     Border.dock-controls-overlay :is(TextBlock).workspace-inline-link:focus-visible,
+                     controls|MediaStageBar.dock-controls-overlay TextBlock.media-stage-position,
+                     controls|MediaStageBar.dock-controls-overlay :is(TextBlock).workspace-inline-link,
+                     controls|MediaStageBar.dock-controls-overlay :is(TextBlock).workspace-inline-link:pointerover,
+                     controls|MediaStageBar.dock-controls-overlay :is(TextBlock).workspace-inline-link:focus-visible,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button,
+                     Border.dock-controls-overlay ToggleButton,
+                     controls|MediaStageBar.dock-controls-overlay Button,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button:disabled,
+                     Border.dock-controls-overlay ToggleButton:disabled,
+                     controls|MediaStageBar.dock-controls-overlay Button:disabled,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:disabled,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:disabled">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay Button:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay Button:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:checked:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:checked:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:checked:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:checked:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:checked:disabled /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:checked:disabled:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay ToggleButton:checked">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay ToggleButton:checked /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button:pointerover:not(:disabled),
+                     Border.dock-controls-overlay ToggleButton:pointerover:not(:disabled),
+                     Border.dock-controls-overlay ToggleButton:checked:pointerover:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:checked:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:checked:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimHover}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button:pressed:not(:disabled),
+                     Border.dock-controls-overlay ToggleButton:pressed:not(:disabled),
+                     Border.dock-controls-overlay ToggleButton:checked:pressed:not(:disabled)">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay Button:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Border.dock-controls-overlay ToggleButton:checked:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay ToggleButton:checked:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button.dock-stage-button.dock-stage-active /template/ ContentPresenter#PART_ContentPresenter,
+                     controls|MediaStageBar.dock-controls-overlay Button.dock-stage-button.dock-stage-active:pointerover /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector=":is(Panel).dock-controls-overlay ToggleButton.media-section-tab:checked /template/ ContentPresenter#PART_ContentPresenter,
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Workspace.MediaOverlayBorder}" />
+        <Setter Property="BorderThickness" Value="0,2,0,0" />
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
+    </Style>
+    <Style Selector="Border.dock-controls-overlay controls|IconGlyph.chevron:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     Border.dock-controls-overlay :is(Button):pointerover:not(:disabled) controls|IconGlyph.chevron:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     Border.dock-controls-overlay controls|IconGlyph.chevron:disabled:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     Border.dock-controls-overlay controls|IconGlyph.panel-layout-lock,
+                     controls|MediaStageBar.dock-controls-overlay controls|IconGlyph.chevron:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     controls|MediaStageBar.dock-controls-overlay :is(Button):pointerover:not(:disabled) controls|IconGlyph.chevron:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     controls|MediaStageBar.dock-controls-overlay controls|IconGlyph.chevron:disabled:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     controls|MediaStageBar.dock-controls-overlay Button.dock-stage-navigation:disabled controls|IconGlyph.chevron:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab controls|IconGlyph.chevron:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab:pointerover:not(:disabled) controls|IconGlyph.chevron:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron),
+                     :is(Panel).dock-controls-overlay ToggleButton.media-section-tab controls|IconGlyph.chevron:disabled:not(#PART_ExpandIcon):not(#WorkspaceExpanderChevron)">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
     </Style>
     <Style Selector="FlyoutPresenter.workspace-view-flyout">
         <Setter Property="Width" Value="320" />
