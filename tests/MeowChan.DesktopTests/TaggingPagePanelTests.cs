@@ -39,7 +39,7 @@ public sealed class TaggingPagePanelTests
     private const string ToggleId = "TaggingPanelToggle";
     private const string HandleId = "TaggingPanelHandle";
     private const string FavoriteId = "ReaderMediaSidebarFavorite";
-    private const string ThirdStarId = "ReaderMediaSidebarDecisionRating3";
+    private const string ThirdStarId = "TaggingStageBarRating3";
     private static readonly ResourceId ThreadId = new("4chan", "g", "123");
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(5);
 
@@ -551,6 +551,9 @@ public sealed class TaggingPagePanelTests
     [InlineData(true)]
     public void RatingAloneFromTheTaggingRateAndTagPopoverRefreshesTheQueueRow(bool closeDuringWrite) => WithPage(false, async fixture =>
     {
+        fixture.Page.TogglePanel();
+        fixture.Pump();
+        Assert.False(fixture.Page.IsPanelShown);
         Control entry = fixture.Entry(1);
         fixture.Click(entry);
         FavoriteAssetKey key = AssetKey(fixture.Items[0]);
@@ -696,17 +699,18 @@ public sealed class TaggingPagePanelTests
         BooruReviewTestPlatform.Resize(fixture.Window, width);
         Control listArea = fixture.Find<Control>(fixture.Window, "TaggingListArea");
         Rect list = BoundsIn(listArea, fixture.Window), panel = BoundsIn(fixture.Panel, fixture.Window);
-        double expectedWidth = Math.Min(panelWidth, fixture.Page.Bounds.Width - 640 - MediaPage.HandleWidth);
+        const double pageInset = 12;
+        double expectedWidth = Math.Min(panelWidth, fixture.Page.Bounds.Width - 640 - MediaPage.HandleWidth) - pageInset;
         Assert.InRange(panel.Width, expectedWidth - .5, expectedWidth + .5);
-        Assert.InRange(panel.Top, -.5, .5);
+        Assert.InRange(panel.Top, pageInset - .5, pageInset + .5);
         Assert.True(panel.Top < list.Top);
         Control handleTop = fixture.Find<Control>(fixture.Window, HandleId);
-        Assert.InRange(BoundsIn(handleTop, fixture.Window).Top - panel.Top, -.5, .5);
+        Assert.InRange(panel.Top - BoundsIn(handleTop, fixture.Window).Top, pageInset - .5, pageInset + .5);
         // r93: the shared stage header starts at the pane's top (no inset), as on the Media page.
         Rect sidebarHeading = BoundsIn(fixture.Panel.HeaderRow, fixture.Window);
         Assert.InRange(sidebarHeading.Top - panel.Top, -.5, .5);
         Assert.Equal(DockStageMetrics.HeaderHeight, sidebarHeading.Height, 0);
-        Assert.InRange(panel.Bottom - fixture.Page.Bounds.Height, -.5, .5);
+        Assert.InRange(fixture.Page.Bounds.Height - panel.Bottom, pageInset - .5, pageInset + .5);
         Assert.True(left ? panel.Right < list.Left : panel.Left > list.Right);
         Control state = fixture.Find<Control>(fixture.Entry(1), "TaggingQueueRowState");
         Control columns = fixture.Find<Control>(fixture.Window, "TaggingColumns");

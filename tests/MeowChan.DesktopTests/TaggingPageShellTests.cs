@@ -54,11 +54,10 @@ public sealed class TaggingPageShellTests
             """u8.ToArray());
         Assert.True(parsed.Success, string.Join(", ", parsed.Diagnostics));
         PersonalDesignOverrides larger = new(TypePersonalScale: 1.25, ShapeScale: 1.5);
-        CornerRadius before = bar.CornerRadius;
         double beforeHeaderHeight = header.MinHeight;
         Apply(parsed.Document, larger, SystemDesignSignals.None);
         Check(ThemeVariant.Light);
-        Assert.NotEqual(before, bar.CornerRadius);
+        Assert.Equal(default, bar.CornerRadius);
         Assert.True(header.MinHeight > beforeHeaderHeight);
 
         Apply(parsed.Document, larger, new(HighContrast: true));
@@ -80,7 +79,7 @@ public sealed class TaggingPageShellTests
             Assert.Equal(Assert.IsType<Thickness>(thickness), bar.BorderThickness);
             Assert.True(bar.TryFindResource("Workspace.Shape.Radius.Control", out object? radius));
             Assert.Equal(Assert.IsType<CornerRadius>(radius), bar.CornerRadius);
-            Assert.Equal(new Thickness(12, 4), bar.Padding);
+            Assert.Equal(new Thickness(12, 0), bar.Padding);
             Assert.Equal(palette.Colors["Workspace.Raised"], Assert.IsAssignableFrom<ISolidColorBrush>(header.Background).Color);
             Assert.Equal(palette.Colors["Workspace.Border"], Assert.IsAssignableFrom<ISolidColorBrush>(header.BorderBrush).Color);
             Assert.True(header.TryFindResource("Workspace.Size.TableHeader", out object? height));
@@ -252,11 +251,12 @@ public sealed class TaggingPageShellTests
             "the Tagging stage with its queued medium");
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
         Assert.False(sidebar.IsTabStop);
-        Assert.True(page.ListPaneFocusTarget.Focus());
+        page.FocusContent();
+        Assert.True(page.ListPaneFocusTarget.IsKeyboardFocusWithin);
         Press(window, PhysicalKey.F6);
         Assert.True(sidebar.IsFocused);
         Press(window, PhysicalKey.F6, RawInputModifiers.Shift);
-        Assert.True(page.ListPaneFocusTarget.IsFocused);
+        Assert.True(page.ListPaneFocusTarget.IsKeyboardFocusWithin);
         Press(window, PhysicalKey.F6, RawInputModifiers.Shift);
         Assert.True(sidebar.IsFocused);
 
@@ -297,11 +297,12 @@ public sealed class TaggingPageShellTests
         await WaitAsync(window, () => page.PanelForTests is { IsEffectivelyVisible: true, CanUseMediaActions: true } panel
             && panel.HeaderLine.Contains(queued.Name, StringComparison.Ordinal)
             && panel.FavoriteButton.IsEffectivelyEnabled
-            && panel.DecisionRow.StarButtons[2] is { IsEffectivelyEnabled: true, IsEffectivelyVisible: true },
+            && panel.StageBar?.VisibleControls().OfType<ToggleButton>()
+                .Any(star => star.Name == "TaggingStageBarRating3" && star.IsEffectivelyEnabled && star.IsEffectivelyVisible) == true,
             "the sidebar decisions for the verified queued picture after recapture");
         ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.PanelForTests);
         ToggleButton favorite = sidebar.FavoriteButton;
-        ToggleButton thirdStar = sidebar.DecisionRow.StarButtons[2];
+        ToggleButton thirdStar = Find<ToggleButton>(window, "TaggingStageBarRating3");
         AssertFavoriteHelp(favorite, "viewer.favorite.add");
 
         Point starCenter = thirdStar.TranslatePoint(new Rect(thirdStar.Bounds.Size).Center, window)!.Value;
@@ -513,7 +514,7 @@ public sealed class TaggingPageShellTests
 
     [Fact]
     public void TheQueuePopoverKeepsItsDigitsAndLettersAndReturnsTheThreadShortcutToTheRow() =>
-        WithTaggingPage(true, async (window, session, key) =>
+        WithTaggingPage(false, async (window, session, key) =>
         {
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
             ListBoxItem row = Find<ListBoxItem>(window, "TaggingListEntry1");
@@ -1103,7 +1104,7 @@ public sealed class TaggingPageShellTests
         }, includeSecondImage: true, extraDecidedState: TagQueueState.Done);
 
     [Theory]
-    [InlineData(Config.MediaPanelMinimumPageWidthMinimum, 888)] // 640 DIP for the list, 8 for the splitter, 240 for the sidebar.
+    [InlineData(Config.MediaPanelMinimumPageWidthMinimum, 898)] // 640 DIP for the list, 18 for the splitter, 240 for the sidebar.
     [InlineData(Config.MediaPanelMinimumPageWidthDefault, Config.MediaPanelMinimumPageWidthDefault)]
     public void SidebarShortcutsWorkWhileTheTaggingSidebarIsClosed(int minimumPageWidth, int effectiveMinimumWidth) => WithTaggingPage(false, async (window, session, _) =>
     {
@@ -1190,25 +1191,30 @@ public sealed class TaggingPageShellTests
             reader.ApplyReaderMediaPreferences(reader.ReaderMedia with { Sidebar = true, SidebarAlways = true });
             window.Width = 1920;
             window.UpdateLayout();
-            waitingFor = "the reader sidebar playback menu";
-            ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(reader.MediaSidebar);
-            MenuFlyout menu = Assert.IsType<MenuFlyout>(sidebar.SettingsButton.Flyout);
+            waitingFor = "the sidebar playback options in Settings";
+            ContentControl settings = window.FindControl<ContentControl>("SettingsPageHost")!;
+            ShowPage("SettingsNavigationButton");
+            await WaitAsync(window, () => settings.Content is SettingsEditor { IsEffectivelyVisible: true, CanCommit: true },
+                "the editable Settings page");
+            var editor = Assert.IsType<SettingsEditor>(settings.Content);
 
-            foreach ((string field, Func<Config, bool> confirmed) in new (string, Func<Config, bool>)[]
+            foreach ((string field, bool value) in new (string, bool)[]
             {
-                (SettingsFieldId.ReaderSidebarVideoAutoplay, c => !c.ReaderSidebarVideoAutoplay),
-                (SettingsFieldId.ReaderSidebarVideoLoop, c => !c.ReaderSidebarVideoLoop),
-                (SettingsFieldId.ReaderSidebarVideoStartMuted, c => c.ReaderSidebarVideoStartMuted)
+                (SettingsFieldId.ReaderSidebarVideoAutoplay, false),
+                (SettingsFieldId.ReaderSidebarVideoLoop, false),
+                (SettingsFieldId.ReaderSidebarVideoStartMuted, true)
             })
             {
-                menu.ShowAt(sidebar.SettingsButton);
-                MenuItem item = Assert.Single(menu.Items.OfType<MenuItem>(), row =>
-                    AutomationProperties.GetAutomationId(row) == "ReaderMediaSidebarSettings" + field);
-                Assert.True(item.IsVisible && item.IsEnabled);
-                item.Command!.Execute(null);
-                menu.Hide();
-                await WaitAsync(window, () => confirmed(session.Config), field);
+                Assert.True(editor.RevealSetting(field));
+                ContextGestures.Settle(window);
+                ToggleSwitch input = Assert.IsType<ToggleSwitch>(editor.FindControl<ToggleSwitch>(field + "Input"));
+                Assert.True(input.IsEffectivelyVisible && input.IsEffectivelyEnabled);
+                Assert.Equal(!value, input.IsChecked);
+                ContextGestures.Click(input);
+                Assert.Equal(value, input.IsChecked);
             }
+            Assert.True(editor.HasUnsavedChanges);
+            Assert.IsType<Button>(editor.FindControl<Button>("SaveSettingsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await WaitAsync(window, () => SidebarOptions(tagging.PanelVideoController) == (false, false, true)
                 && SidebarOptions(media.PanelVideoController) == (false, false, true), "sidebar playback preferences");
 
