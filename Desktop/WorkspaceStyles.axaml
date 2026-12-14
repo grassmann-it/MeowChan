@@ -5789,13 +5789,13 @@
     </Style>
     <Style Selector="TextBlock.thread-strip-title">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Small.Size}" />
-        <Setter Property="LineHeight" Value="15.5" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Small.LineHeight}" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
     <Style Selector="TextBlock.thread-strip-meta">
         <Setter Property="FontSize" Value="{DynamicResource Workspace.Type.Caption.Size}" />
-        <Setter Property="LineHeight" Value="14.5" />
+        <Setter Property="LineHeight" Value="{DynamicResource Workspace.Type.Caption.LineHeight}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
         <Setter Property="FontFeatures" Value="tnum" />
     </Style>

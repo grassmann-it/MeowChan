@@ -153,8 +153,10 @@ public sealed partial class MediaPage
         Button[] available = (single ? tools.AsEnumerable()
                 : new[] { _selQueue, _selTrash, _selGallery, _selTag }.Concat(tools.Skip(4)))
             .Where(OffersSelectionAction).ToArray();
-        Button[] candidates = available.Intersect(tools.Take(6)).Where(button => Required(button)
-                || !ToolbarCustomization.IsForcedMenu(ToolbarCustomization.Current, Id(button)))
+        ToolbarLayoutSet layout = ToolbarCustomization.Current;
+        Button[] candidates = available.Where(button => Required(button)
+                || !ToolbarCustomization.IsForcedMenu(layout, Id(button))
+                    && (Array.IndexOf(tools, button) < 6 || layout.ChoiceOf(Id(button))?.Placement == ToolbarPlacement.Bar))
             .OrderBy(button => Required(button) ? 0 : WorkViewGate.Visible(button, _workView) ? 1 : 2)
             .ThenBy(button => Required(button) ? 0 : ToolbarCustomization.Priority(Id(button), Array.IndexOf(available, button)))
             .ToArray();
