@@ -29,20 +29,20 @@ internal static class PhotoHashDecoder
         if (ApngAnimation.HasAnimationControl(source, token, includeSingleFrame: true))
             return new(null, "apng");
         source.CheckRead();
-        SKCodec? codec;
+        SKCodec? codec = null;
         try
         {
-            codec = ImageOrientation.CreateCodec(source, token);
-            source.CheckRead();
-        }
-        catch (Exception error) when (error is ArgumentException or NotSupportedException or FormatException or OverflowException or OutOfMemoryException or InvalidDataException or InvalidOperationException)
-        {
-            token.ThrowIfCancellationRequested();
-            source.CheckRead();
-            return new(null, $"codec-error({error.GetType().Name})");
-        }
-        using (codec)
-        {
+            try
+            {
+                codec = ImageOrientation.CreateCodec(source, token);
+                source.CheckRead();
+            }
+            catch (Exception error) when (error is ArgumentException or NotSupportedException or FormatException or OverflowException or OutOfMemoryException or InvalidDataException or InvalidOperationException)
+            {
+                token.ThrowIfCancellationRequested();
+                source.CheckRead();
+                return new(null, $"codec-error({error.GetType().Name})");
+            }
             if (codec == null) return new(null, "unsupported-codec");
             if (codec.Info.Width <= 0 || codec.Info.Height <= 0)
                 return new(null, "invalid-dimensions");
@@ -98,6 +98,10 @@ internal static class PhotoHashDecoder
                 ? new(value, null)
                 : new(null, string.Create(CultureInfo.InvariantCulture,
                     $"decode-failed({codec.EncodedFormat},{codec.Info.Width}x{codec.Info.Height})"));
+        }
+        finally
+        {
+            codec?.Dispose();
         }
     }
 
