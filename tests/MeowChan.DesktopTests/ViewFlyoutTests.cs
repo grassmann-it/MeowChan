@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Theming;
 
@@ -14,6 +15,42 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ViewFlyoutTests
 {
+    [Fact]
+    public void HidingTheAnchorPageReleasesLightDismissBeforeTheNextClick()
+        => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TransientPopupPolicy.Install();
+        Button anchor = new() { Content = "View" };
+        Border page = new() { Child = anchor };
+        Button nextPage = new() { Content = "Next page", IsVisible = false };
+        Window window = new() { Width = 640, Height = 480, Content = new StackPanel { Children = { page, nextPage } } };
+        ViewFlyout view = new("TestView", () => new([], new(LayoutMenuRowKind.Action, "reset", "")),
+            _ => { }, ViewFlyout.MoreId, () => { });
+        int clicks = 0;
+        nextPage.Click += (_, _) => clicks++;
+        try
+        {
+            window.Show();
+            view.Show(anchor);
+            ContextGestures.Settle(window);
+            Assert.True(view.IsOpen);
+            page.IsVisible = false;
+            nextPage.IsVisible = true;
+            ContextGestures.Settle(window);
+            Assert.False(view.IsOpen);
+            Point click = nextPage.TranslatePoint(new Point(nextPage.Bounds.Width / 2, nextPage.Bounds.Height / 2), window)!.Value;
+            window.MouseDown(click, MouseButton.Left);
+            window.MouseUp(click, MouseButton.Left);
+            Assert.Equal(1, clicks);
+        }
+        finally
+        {
+            view.Dispose();
+            window.Close();
+        }
+    });
+
     [Fact]
     public void RefreshRebuildsChangedRowsAndRestoresFocusToTheSurvivingOption()
         => BooruComponentDispatcher.Run(() =>

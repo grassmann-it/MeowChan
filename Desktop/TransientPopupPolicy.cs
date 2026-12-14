@@ -145,6 +145,7 @@ internal static class TransientPopupPolicy
     {
         private readonly Popup _popup;
         private readonly Control _anchor;
+        private readonly Visual[] _visibilityPath;
         private readonly Window? _window;
         internal PopupLease(Popup popup, Control anchor)
         {
@@ -152,7 +153,10 @@ internal static class TransientPopupPolicy
             _window = TopLevel.GetTopLevel(anchor) as Window;
             anchor.DetachedFromVisualTree += Detached;
             anchor.DataContextChanged += Retired;
-            anchor.PropertyChanged += AnchorChanged;
+            // A page switch hides an ancestor; the anchor's own IsVisible never changes.
+            // Close the popup before its light-dismiss layer can intercept the new page.
+            _visibilityPath = anchor.GetSelfAndVisualAncestors().ToArray();
+            foreach (Visual visual in _visibilityPath) visual.PropertyChanged += VisibilityChanged;
             if (_window == null) return;
             _window.Deactivated += Retired;
             _window.PropertyChanged += WindowChanged;
@@ -169,9 +173,9 @@ internal static class TransientPopupPolicy
             if ((scrolledHorizontally || scrolledVertically) && e.Source is Visual source
                 && (ReferenceEquals(source, _anchor) || source.IsVisualAncestorOf(_anchor))) _popup.Close();
         }
-        private void AnchorChanged(object? s, AvaloniaPropertyChangedEventArgs e)
+        private void VisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
         {
-            if (e.Property == Visual.IsVisibleProperty && !_anchor.IsEffectivelyVisible) _popup.Close();
+            if (e.Property == Visual.IsVisibleProperty && sender is Visual { IsVisible: false }) _popup.Close();
         }
         private void WindowChanged(object? s, AvaloniaPropertyChangedEventArgs e)
         {
@@ -181,7 +185,7 @@ internal static class TransientPopupPolicy
         {
             _anchor.DetachedFromVisualTree -= Detached;
             _anchor.DataContextChanged -= Retired;
-            _anchor.PropertyChanged -= AnchorChanged;
+            foreach (Visual visual in _visibilityPath) visual.PropertyChanged -= VisibilityChanged;
             if (_window == null) return;
             _window.Deactivated -= Retired;
             _window.PropertyChanged -= WindowChanged;
