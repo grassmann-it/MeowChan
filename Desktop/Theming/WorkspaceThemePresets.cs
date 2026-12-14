@@ -21,6 +21,9 @@ internal static class WorkspaceThemePresets
         return ThemePalette.Build(basis, Seeds(preset));
     }
 
+    internal static Color DarkSoftCanvas { get; } =
+        ThemeCustomization.ParseHex(ThemePresetColors.For(ThemePreference.DarkSoft)["Canvas"]);
+
     internal static ThemePalette BuildDarkSoft(ThemePaletteBase dark)
     {
         ThemePalette palette = ThemePalette.Build(dark, Seeds(ThemePreference.DarkSoft));
@@ -67,7 +70,7 @@ internal static class WorkspaceThemePresets
     {
         var colors = new Dictionary<string, Color>(StringComparer.Ordinal);
         foreach (var (role, hex) in ThemePresetColors.For(preference))
-            if (preference != ThemePreference.DarkSoft || role != "ToolbarToggleSurface")
+            if (preference != ThemePreference.DarkSoft || role is not ("ToolbarToggleSurface" or "Canvas"))
                 colors.Add("Workspace." + role, ThemeCustomization.ParseHex(hex));
         return colors;
     }

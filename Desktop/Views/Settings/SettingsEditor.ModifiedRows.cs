@@ -279,7 +279,7 @@ public partial class SettingsEditor
             var mark = new Border
             {
                 Name = "SettingModifiedDot", Classes = { "settings-modified-dot" },
-                Width = 2, Margin = new Thickness(-8, -4, 0, -4), HorizontalAlignment = HorizontalAlignment.Left,
+                Width = 2, Margin = new Thickness(-WorkspaceMetrics.Space8, -WorkspaceMetrics.Space4, 0, -WorkspaceMetrics.Space4), HorizontalAlignment = HorizontalAlignment.Left,
                 IsHitTestVisible = false, IsVisible = false
             };
             // Overlay the existing grid so the marker never changes the label or action columns.
@@ -293,7 +293,7 @@ public partial class SettingsEditor
         var reset = new Button
         {
             Name = "SettingModifiedResetButton", Classes = { "settings-reset-icon", "ghost" },
-            Width = 28, Height = 28, MinHeight = 28,
+            Width = DockStageMetrics.CompactControl, Height = DockStageMetrics.CompactControl, MinHeight = DockStageMetrics.CompactControl,
             VerticalAlignment = VerticalAlignment.Center, IsVisible = false
         };
         IconButtons.Apply(reset, "rotate-ccw", string.Empty);

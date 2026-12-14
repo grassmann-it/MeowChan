@@ -766,9 +766,9 @@
                                 <Setter Property="Padding" Value="0,2" />
                             </Style>
                             <Style Selector="Button.inspector-info-card-action">
-                                <Setter Property="Height" Value="28" />
-                                <Setter Property="MinHeight" Value="28" />
-                                <Setter Property="MinWidth" Value="28" />
+                                <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+                                <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+                                <Setter Property="MinWidth" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
                                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                                 <Setter Property="Padding" Value="4,0" />
                             </Style>
@@ -1104,14 +1104,14 @@
                                                                             IsVisible="False" VerticalContentAlignment="Stretch" HorizontalContentAlignment="Stretch" />
                                                             <TextBlock x:Name="InspectorInfoOpeningFile" Classes="workspace-meta" TextWrapping="Wrap" />
                                                             <Button x:Name="InspectorInfoOpeningGallery" Classes="localized ghost link" Tag="detail.infoOpenOpeningGallery"
-                                                                    MinHeight="28" IsVisible="False"
+                                                                    MinHeight="{DynamicResource Workspace.Layout.ControlHeight.Compact}" IsVisible="False"
                                                                     Click="OnInspectorOpeningGalleryClick" />
                                                         </StackPanel>
                                                         <Grid x:Name="InspectorInfoOpeningText" Grid.Column="1" Grid.Row="1" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
                                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                                 <TextBlock x:Name="InspectorInfoOpeningByline" Classes="workspace-meta" TextWrapping="Wrap" VerticalAlignment="Center" />
                                                                 <Button x:Name="InspectorInfoOpenPost" Grid.Column="1" Classes="subtle inspector-info-button"
-                                                                        VerticalAlignment="Center" MinHeight="28" Click="OnInspectorInfoOpenPostClick" />
+                                                                        VerticalAlignment="Center" MinHeight="{DynamicResource Workspace.Layout.ControlHeight.Compact}" Click="OnInspectorInfoOpenPostClick" />
                                                             </Grid>
                                                             <ScrollViewer Grid.Row="1" x:Name="InspectorInfoOpeningExcerptScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                                                 <SelectableTextBlock x:Name="InspectorInfoExcerpt" TextWrapping="Wrap"
@@ -1120,7 +1120,7 @@
                                                             <TextBlock Grid.Row="2" x:Name="InspectorInfoOpeningCounts" Classes="workspace-meta" TextWrapping="Wrap" />
                                                             <Border x:Name="InspectorInfoOpeningReplyHost" Grid.Row="3" IsVisible="False"
                                                                     BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Workspace.Line.Subtle}" Padding="0,8,0,0">
-                                                                <StackPanel Spacing="6">
+                                                                <StackPanel Spacing="{StaticResource Workspace.Space.8}">
                                                                     <TextBlock Classes="localized card-title" Tag="detail.repliesLabel" />
                                                                     <StackPanel x:Name="InspectorInfoOpeningReplies" Spacing="8" />
                                                                     <Button x:Name="InspectorInfoAllPosts" Classes="localized ghost link"
@@ -1155,13 +1155,13 @@
                                                                            LineSpacing="{StaticResource Workspace.Space.4}" IsVisible="False">
                                                     <Button x:Name="InspectorInfoPostsTile" Classes="ghost link inspector-metric-jump"
                                                             IsVisible="False" Click="OnInspectorInfoTileClick">
-                                                        <TextBlock x:Name="InspectorInfoPosts" FontSize="12" Classes="tnum" TextWrapping="Wrap" />
+                                                        <TextBlock x:Name="InspectorInfoPosts" FontSize="{DynamicResource Workspace.Type.Small.Size}" Classes="tnum" TextWrapping="Wrap" />
                                                     </Button>
                                                     <Button x:Name="InspectorInfoMediaTile" Classes="ghost link inspector-metric-jump"
                                                             IsVisible="False" Click="OnInspectorInfoTileClick">
-                                                        <TextBlock x:Name="InspectorInfoMedia" FontSize="12" Classes="tnum" TextWrapping="Wrap" />
+                                                        <TextBlock x:Name="InspectorInfoMedia" FontSize="{DynamicResource Workspace.Type.Small.Size}" Classes="tnum" TextWrapping="Wrap" />
                                                     </Button>
-                                                    <TextBlock x:Name="InspectorInfoStorage" FontSize="12" Classes="tnum" IsVisible="False"
+                                                    <TextBlock x:Name="InspectorInfoStorage" FontSize="{DynamicResource Workspace.Type.Small.Size}" Classes="tnum" IsVisible="False"
                                                                TextWrapping="Wrap" VerticalAlignment="Center" />
                                                 </controls:MinLineWrapPanel>
                                                 <TextBlock x:Name="InspectorInfoFiltered" Classes="localized workspace-meta" Tag="detail.infoPostFilter"
@@ -1258,9 +1258,9 @@
                                                                 <SelectableTextBlock x:Name="InspectorUrl" Classes="media-fact-value"
                                                                                      TextWrapping="NoWrap" MaxLines="1" TextTrimming="PathSegmentEllipsis" VerticalAlignment="Center"
                                                                                      AutomationProperties.LabeledBy="{Binding ElementName=InspectorUrlLabel}" />
-                                                                <Button x:Name="InspectorCopyUrlButton" Width="22" Height="22" MinWidth="22" MinHeight="22" Padding="0" Grid.Column="1" Classes="ghost icon-square" Click="OnInspectorCopyUrlClick" />
-                                                                <Button x:Name="InspectorInfoOpenBrowser" Grid.Column="2" Width="22" Height="22"
-                                                                        MinWidth="22" MinHeight="22" Padding="0" Classes="ghost icon-square"
+                                                                <Button x:Name="InspectorCopyUrlButton" Width="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" Height="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" MinWidth="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" MinHeight="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" Padding="0" Grid.Column="1" Classes="ghost icon-square" Click="OnInspectorCopyUrlClick" />
+                                                                <Button x:Name="InspectorInfoOpenBrowser" Grid.Column="2" Width="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" Height="{x:Static desktop:WorkspaceMetrics.InlineActionSize}"
+                                                                        MinWidth="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" MinHeight="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" Padding="0" Classes="ghost icon-square"
                                                                         IsEnabled="{Binding #InspectorBrowserAction.IsEnabled}" Click="OnInspectorLocationClick" />
                                                             </Grid>
                                                         </Grid>
@@ -1275,9 +1275,9 @@
                                                                 <SelectableTextBlock x:Name="InspectorDirectory" Classes="media-fact-value"
                                                                                      TextWrapping="NoWrap" MaxLines="1" TextTrimming="PathSegmentEllipsis" VerticalAlignment="Center"
                                                                                      AutomationProperties.LabeledBy="{Binding ElementName=InspectorDirectoryLabel}" />
-                                                                <Button x:Name="InspectorCopyDirectoryButton" Width="22" Height="22" MinWidth="22" MinHeight="22" Padding="0" Grid.Column="1" Classes="ghost icon-square" Click="OnInspectorCopyDirectoryClick" />
-                                                                <Button x:Name="InspectorInfoOpenFolder" Grid.Column="2" Width="22" Height="22"
-                                                                        MinWidth="22" MinHeight="22" Padding="0" Classes="ghost icon-square"
+                                                                <Button x:Name="InspectorCopyDirectoryButton" Width="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" Height="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" MinWidth="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" MinHeight="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" Padding="0" Grid.Column="1" Classes="ghost icon-square" Click="OnInspectorCopyDirectoryClick" />
+                                                                <Button x:Name="InspectorInfoOpenFolder" Grid.Column="2" Width="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" Height="{x:Static desktop:WorkspaceMetrics.InlineActionSize}"
+                                                                        MinWidth="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" MinHeight="{x:Static desktop:WorkspaceMetrics.InlineActionSize}" Padding="0" Classes="ghost icon-square"
                                                                         IsEnabled="{Binding #InspectorFolderAction.IsEnabled}" Click="OnInspectorLocationClick" />
                                                             </Grid>
                                                         </Grid>
@@ -1302,7 +1302,7 @@
                                                         <ToggleButton x:Name="InspectorPostsAll" Classes="posts-filter-segment" />
                                                         <ToggleButton x:Name="InspectorPostsWithMedia" Classes="posts-filter-segment" />
                                                     </StackPanel>
-                                                    <controls:SearchBox x:Name="InspectorPostsSearch" MinWidth="0" Height="32" />
+                                                    <controls:SearchBox x:Name="InspectorPostsSearch" MinWidth="0" Height="{DynamicResource Workspace.Size.Input}" />
                                                     <StackPanel x:Name="InspectorPostsActions" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                                         <Button x:Name="InspectorPostsReader" Classes="ghost posts-toolbar-action" />
                                                         <Button x:Name="InspectorPostsGallery" Classes="ghost posts-toolbar-action" />

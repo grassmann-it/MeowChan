@@ -322,7 +322,7 @@ internal sealed class ThemeRuntimeHost
             ResolvedDesignTokens effectiveTokens = _system.HighContrast
                 ? SynchronizeHighContrastTokens(tokens, effective)
                 : (_document == null || ReferenceEquals(palette, _sepia) || ReferenceEquals(palette, _darkSoft))
-                    ? SynchronizePaletteTokens(tokens, effective, ReferenceEquals(palette, _darkSoft) ? Color.Parse("#131315") : null)
+                    ? SynchronizePaletteTokens(tokens, effective, ReferenceEquals(palette, _darkSoft) ? WorkspaceThemePresets.DarkSoftCanvas : null)
                     : tokens;
             DesignTokenRuntime.WriteResources(resources, effectiveTokens);
             ThemeRuntime.WriteOverlayShadows(resources, effective, effectiveTokens.Elevation);

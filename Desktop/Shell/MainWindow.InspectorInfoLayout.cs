@@ -180,7 +180,9 @@ public partial class MainWindow
         MoveInspectorControl(InspectorInfoOpeningReplyHost, repliesBeside ? InspectorInfoOpeningBody : InspectorInfoOpeningText);
         Grid.SetColumn(InspectorInfoOpeningReplyHost, repliesBeside ? 2 : 0);
         Grid.SetRow(InspectorInfoOpeningReplyHost, repliesBeside ? 0 : 3);
-        InspectorInfoOpeningReplyHost.BorderThickness = repliesBeside ? new Thickness(1, 0, 0, 0) : new Thickness(0, 1, 0, 0);
+        const double replyDivider = 1;
+        InspectorInfoOpeningReplyHost.BorderThickness = repliesBeside
+            ? new Thickness(replyDivider, 0, 0, 0) : new Thickness(0, replyDivider, 0, 0);
         InspectorInfoOpeningReplyHost.Padding = repliesBeside ? new Thickness(12, 0, 0, 0) : new Thickness(0, 8, 0, 0);
     }
 

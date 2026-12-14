@@ -34,7 +34,7 @@ internal sealed class MediaTagDock : Panel
         new(LayoutMenuRowKind.Toggle, FillKey, Texts.T(FillKey)) { Checked = enabled, IconKey = "chevrons-down" };
 
     private readonly StackPanel _head = new() { Spacing = WorkspaceMetrics.Space4 };
-    private readonly TextBlock _keys = new() { Classes = { "workspace-meta" }, FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _keys = new() { Classes = { "workspace-meta" }, [!TextBlock.FontSizeProperty] = new DynamicResourceExtension(WorkspaceTokens.TextCaption), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _caption = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly WrapPanel _summary = new()
     {

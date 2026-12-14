@@ -140,6 +140,7 @@
                 </ResourceDictionary>
                 <!-- Dark (soft) preserves the r225 surface ladder and its original brush values. -->
                 <ResourceDictionary x:Key="DarkSoft">
+                    <Color x:Key="Canvas">#131315</Color>
                     <Color x:Key="Background">#1A1A1D</Color>
                     <Color x:Key="Panel">#212125</Color>
                     <Color x:Key="Raised">#2A2A2F</Color>

@@ -506,7 +506,12 @@ internal sealed partial class ReaderMediaSidebar
             var value = MediaFactGrid.CreateValue(caption, path, wrapFully: true);
             value.TextWrapping = TextWrapping.NoWrap;
             value.TextTrimming = TextTrimming.PathSegmentEllipsis;
-            var copy = new Button { Classes = { "ghost", "icon-square" }, Width = 22, Height = 22, MinWidth = 22, MinHeight = 22, Padding = default };
+            var copy = new Button
+            {
+                Classes = { "ghost", "icon-square" }, Padding = default,
+                Width = WorkspaceMetrics.InlineActionSize, Height = WorkspaceMetrics.InlineActionSize,
+                MinWidth = WorkspaceMetrics.InlineActionSize, MinHeight = WorkspaceMetrics.InlineActionSize
+            };
             CommandBindings.Apply(copy, "diagnostics.copy", iconOnly: true);
             copy.Click += (_, _) => OpenActions.Start(() => MenuClipboard.CopyAsync(copy, path), "diagnostics.copy");
             var pair = new Grid { ColumnDefinitions = new("*,Auto"), ColumnSpacing = 4, Children = { value, copy } };

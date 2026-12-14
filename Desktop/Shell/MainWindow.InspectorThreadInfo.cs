@@ -360,7 +360,11 @@ public partial class MainWindow
                 value.Inlines = new Avalonia.Controls.Documents.InlineCollection
                 {
                     new Avalonia.Controls.Documents.Run(text![..offset]),
-                    new Avalonia.Controls.Documents.Run(number!) { FontSize = 15, FontWeight = Avalonia.Media.FontWeight.SemiBold },
+                    new Run(number!)
+                    {
+                        [!Run.FontSizeProperty] = new DynamicResourceExtension(WorkspaceTokens.TextSubtitle),
+                        FontWeight = FontWeight.SemiBold
+                    },
                     new Avalonia.Controls.Documents.Run(text[(offset + number!.Length)..])
                 };
             }

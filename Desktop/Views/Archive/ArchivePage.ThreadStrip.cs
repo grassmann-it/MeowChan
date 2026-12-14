@@ -70,7 +70,7 @@ public partial class ArchivePage
     private readonly Grid _stripHeaderContext = new()
     {
         ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto,Auto"),
-        ColumnSpacing = 6,
+        ColumnSpacing = WorkspaceMetrics.Space4,
         HorizontalAlignment = HorizontalAlignment.Left,
         VerticalAlignment = VerticalAlignment.Center
     };
@@ -82,7 +82,7 @@ public partial class ArchivePage
     private readonly StackPanel _stripHeaderStatus = new()
     {
         Orientation = Orientation.Horizontal,
-        Spacing = 6,
+        Spacing = WorkspaceMetrics.Space4,
         HorizontalAlignment = HorizontalAlignment.Right,
         VerticalAlignment = VerticalAlignment.Center,
         Margin = new Thickness(12, 0, 0, 0)

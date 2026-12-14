@@ -701,7 +701,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     internal Control BuildMediaAssignments(Func<bool> current)
     {
-        WrapPanel row = new() { ItemSpacing = 6, LineSpacing = 6 };
+        WrapPanel row = new() { ItemSpacing = WorkspaceMetrics.Space8, LineSpacing = WorkspaceMetrics.Space8 };
         foreach (QuickTagAssignment assignment in _session.Assignments().Where(item => item.State != TagToggleState.None))
         {
             AssignedChip chip = AssignedChip.Create(_name + "SectionTag" + row.Children.Count, assignment, _session.IsSelection);
@@ -1644,7 +1644,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         AutomationProperties.SetName(_markedClear, Texts.T("tags.quick.marked.clearName"));
         ToolTip.SetTip(_markedClear, Texts.T("tags.quick.marked.clearName"));
         WorkspaceIcons.MakeSquare(_more, WorkspaceIcons.More, Texts.T("tags.quick.moreActions"));
-        _more.Content = new TextBlock { Text = "⋮", FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
+        if (_more.Content is Control icon) icon.RenderTransform = new RotateTransform(90);
         _more.Width = _more.MinWidth = 28;
         _more.Padding = default;
         AutomationProperties.SetHelpText(_more, Texts.T("tags.quick.more"));
