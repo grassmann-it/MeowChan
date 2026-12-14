@@ -12,7 +12,7 @@ namespace MeowChan.DesktopTests;
 public sealed class MediaTagFocusTests
 {
     [Fact]
-    public void CompactDockChipsReturnToTheVisibleField() => BooruComponentDispatcher.Run(() =>
+    public void CompactDockChipsReturnToTheVisibleField() => BooruComponentDispatcher.Run(async () =>
     {
         using var platform = BooruReviewTestPlatform.Enter();
         using TempDirectory temp = new();
@@ -45,10 +45,16 @@ public sealed class MediaTagFocusTests
             Assert.True(surface.Input.IsKeyboardFocusWithin);
 
             ContextGestures.KeyStroke(suggestion, Key.Enter, PhysicalKey.Enter);
-            Assert.True(surface.Input.IsKeyboardFocusWithin);
+            await BooruTestSupport.WaitAsync(() => surface.AssignedButtons.Count == 1, "the assigned tag after Enter");
+            // The numbered suggestion keeps its place and remains keyboard-operable after the write.
+            Button retained = Assert.Single(surface.SuggestionButtons);
+            Assert.Equal(suggestion.Name, retained.Name);
+            Assert.Contains(WorkspaceChips.TagPillAssigned, retained.Classes);
+            Assert.True(retained.IsKeyboardFocusWithin);
             Button assigned = Assert.Single(surface.AssignedButtons).Chip;
             Assert.True(assigned.Focus(NavigationMethod.Tab));
             ContextGestures.KeyStroke(assigned, Key.Delete, PhysicalKey.Delete);
+            await BooruTestSupport.WaitAsync(() => surface.AssignedButtons.Count == 0, "the removed tag after Delete");
             Assert.Empty(session.Assignments());
             Assert.Empty(surface.AssignedButtons);
             Assert.True(surface.Input.IsKeyboardFocusWithin);

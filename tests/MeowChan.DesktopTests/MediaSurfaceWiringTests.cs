@@ -65,7 +65,11 @@ public sealed class MediaSurfaceWiringTests
     {
         string dock = Source("Views/Media/MediaPage.PostDock.cs");
         Assert.DoesNotContain("bar.Attach(MediaStageSlot.Post", dock, StringComparison.Ordinal);
-        Assert.Contains("ToggleRequested = TogglePanelPost", dock, StringComparison.Ordinal);
+        Assert.Contains("dock.Disclosure.IsChecked = !dock.IsExpanded", dock, StringComparison.Ordinal);
+        Assert.Contains("_panel.ToggleInfoPanel()", dock, StringComparison.Ordinal);
+        string section = Source("Controls/MediaStagePostSection.cs");
+        Assert.Contains("_post = sidebar.CreatePostSection()", section, StringComparison.Ordinal);
+        Assert.Contains("_post.Header.Name = \"MediaPostDisclosure\"", section, StringComparison.Ordinal);
         Assert.Contains("ReaderPlaybackMenu.AddStageVideoMenu(leading, playback", Source("Views/Media/MediaPage.cs"));
         Assert.Contains("ReaderPlaybackMenu.AddStageVideoMenu(leading, playback", Source("Views/Archive/ArchivePage.MediaCommands.cs"));
     }

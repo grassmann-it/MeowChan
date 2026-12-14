@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -27,6 +28,7 @@ public sealed class MediaTileInsetTests
         MediaLibraryTileView media = new(MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All), stretchToCell: true);
         TaggingQueueTileView tagging = new(new TaggingThumbnails(), MediaTileMetrics.Standard, _ => default, 16);
         Window window = new() { Width = width, Height = 750, Content = new StackPanel { Children = { media, tagging } } };
+        window.SetValue(SlotImage.CropProperty, false);
         try
         {
             window.Show();
@@ -125,10 +127,14 @@ public sealed class MediaTileInsetTests
             Rect belowBlock = InSurface(BlockOf(below));
             Rect rowEndBlock = InSurface(BlockOf(rowEnd));
 
-            // Symmetric WorkspaceMetrics.Space8 outer inset from MediaGridSurface at default TileGap = 8.
+            // Both sides of the viewport have the same inset. The scroll track reserves its own space.
             Assert.Equal(WorkspaceMetrics.Space8, firstBlock.Left - frameLeft, 0.5);
             Assert.Equal(WorkspaceMetrics.Space8, firstBlock.Top - frameTop, 0.5);
-            Assert.Equal(WorkspaceMetrics.Space8, surface.Bounds.Width - frameRight - rowEndBlock.Right, 0.5);
+            var scroll = Assert.IsType<ScrollViewer>(page.Grid.Scroll);
+            var viewport = Assert.IsType<ScrollContentPresenter>(scroll.Presenter);
+            var gutter = Assert.IsType<Thickness>(page.FindResource("Workspace.Scroll.VerticalGutter"));
+            Assert.Equal(gutter, viewport.Margin);
+            Assert.Equal(WorkspaceMetrics.Space8 + gutter.Right, surface.Bounds.Width - frameRight - rowEndBlock.Right, 0.5);
 
             // Half the gap on every side of the flush cell; identical horizontal and vertical TileGap between neighbors.
             Assert.Equal(defaultGap / 2d, firstBlock.Left - firstCard.Left, 0.5);

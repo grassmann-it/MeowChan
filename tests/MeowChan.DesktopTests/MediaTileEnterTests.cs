@@ -184,14 +184,20 @@ public sealed class MediaTileEnterTests
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         using Fixture fixture = new();
-        fixture.Grid.SelectedIndex = -1;
-        MediaPage page = fixture.Page;
+        MediaPage page = new(_ => throw new InvalidOperationException("The tile Enter fixture must not open archive data."))
+        {
+            IsAvailable = true,
+            TileThumbnailDecoder = (_, _) => Task.FromResult<Bitmap?>(null)
+        };
         page.RestoreLayout(page.PageLayout with { Panel = true });
-        Window window = new() { Content = fixture.RootControl, Width = 1600, Height = 800 };
+        Window window = new() { Content = page, Width = 1600, Height = 800 };
         try
         {
             window.Show();
+            page.ShowSnapshotForTests(new MediaLibrarySnapshot(fixture.Entries, [], [], complete: true));
+            page.Grid.SelectedIndex = -1;
             ContextGestures.Settle(window);
+            Assert.Equal(-1, page.Grid.SelectedIndex);
             ReaderMediaSidebar panel = Assert.IsType<ReaderMediaSidebar>(page.Panel);
             WorkspaceEmptyState empty = Assert.Single(panel.GetVisualDescendants().OfType<WorkspaceEmptyState>());
             Assert.True(empty.IsEffectivelyVisible);
@@ -201,11 +207,11 @@ public sealed class MediaTileEnterTests
             Assert.Equal(Texts.T("emptyState.media.noPicture"), empty.Title);
             Assert.Equal(Texts.T("emptyState.media.description"), empty.Sentence!.Text);
             Assert.Null(empty.Action);
-            fixture.Grid.SelectedIndex = 0;
+            page.Grid.SelectedIndex = 0;
             ContextGestures.Settle(window);
             Assert.False(empty.IsEffectivelyVisible);
         }
-        finally { window.Close(); }
+        finally { page.EndLifetime(); window.Close(); }
     });
 
     [Fact]

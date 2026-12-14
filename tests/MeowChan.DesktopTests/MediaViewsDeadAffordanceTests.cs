@@ -356,10 +356,8 @@ public sealed class MediaViewsDeadAffordanceTests : IDisposable
             ContextGestures.Settle(window);
 
             var sidebar = Assert.IsType<ReaderMediaSidebar>(page.MediaSidebar);
-            // r93: the shared stage header names the file and, under it, where it stands (board and post).
-            var header = Assert.IsType<MeowChan.Desktop.Controls.MediaCompactHeader>(sidebar.HeaderRow);
-            Assert.True(header.Meta.IsEffectivelyVisible && header.Meta.Bounds.Width > 0);
-            Assert.Contains("No. 75", header.Meta.Text);
+            Assert.Contains("No. 75", sidebar.HeaderLine);
+            Assert.True(sidebar.StageBar?.IsEffectivelyVisible);
             if (hasMedia) Assert.False(string.IsNullOrEmpty(sidebar.Title.Text));
             var card = Assert.IsAssignableFrom<ListBoxItem>(posts.ContainerFromIndex(0));
             var number = Assert.Single(card.GetVisualDescendants().OfType<Button>(),
