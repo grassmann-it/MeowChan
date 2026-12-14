@@ -567,8 +567,8 @@ public sealed class TaglineTests : IDisposable
     {
         (string Id, string English, string German)[] expected =
         [
-            ("warmstartany", "archive any%. first tile in 34 ms. warm-cache category.",
-                "Archiv any%. Erste Kachel in 34 ms. Kategorie Warmstart."),
+            ("warmstartany", "archive any%. first tile already waiting. warm-cache category.",
+                "Archiv any%. Erste Kachel wartet schon. Kategorie Warmstart."),
             ("doppelganger", "both JPEGs are pointing at each other in Spider-Man suits.",
                 "Beide JPEGs tragen Spider-Man-Kostüme und zeigen aufeinander."),
             ("cheatcode", "typed IDKFA out of habit. the tools are in the command palette.",
