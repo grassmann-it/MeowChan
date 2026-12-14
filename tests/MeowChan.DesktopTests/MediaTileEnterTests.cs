@@ -296,8 +296,9 @@ public sealed class MediaTileEnterTests
         Assert.True(sourceCache.HasCachedIndex);
     });
 
-    internal static void Run(Action<Fixture> test) => BooruComponentDispatcher.Run(() =>
+    internal static void Run(Action<Fixture> test, Func<IDisposable>? enterPlatform = null) => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable? platform = enterPlatform?.Invoke();
         // The media panel the selection opens creates inline video slots, which ask the platform for a cursor.
         using IDisposable scope = AvaloniaLocator.EnterScope();
         AvaloniaLocator.CurrentMutable.Bind<Avalonia.Platform.ICursorFactory>().ToConstant(new DeadAffordanceGuard.RecordingCursorFactory());

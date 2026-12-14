@@ -1132,7 +1132,6 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     [Fact]
     public void MediaLayoutLockFreezesSplittersPositionsAndResetAcrossNarrowWideResizeAndRestartWhileKeepingAutoSwitchAndUnlock()
     {
-        using IDisposable platform = BooruReviewTestPlatform.Enter();
         using TempDirectory profileDir = new();
         Config profile = new() { DownloadPath = Path.Combine(profileDir.Path, "Downloads") };
 
@@ -1337,7 +1336,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(336, page.PanelDockHeight);
 
             profile.SaveConfig(profileDir.Path);
-        });
+        }, () => BooruReviewTestPlatform.Enter());
 
         // Simulate app restart: reload Config from disk and restore onto a fresh MediaPage.
         Config restartedConfig = Config.LoadConfig(profileDir.Path);
@@ -1393,7 +1392,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(MediaPageLayout.Reset, restarted.PageLayout);
             Assert.Equal(MediaSidebarPlacement.Auto, restarted.PanelPlacement);
             Assert.Equal(340, restarted.PanelDockHeight);
-        });
+        }, () => BooruReviewTestPlatform.Enter());
     }
 
     // ---- 4. Archive/Reader matrix (640/950/1280/1920 × 480/900), live video umdocking, Esc/✕, persistence ----
