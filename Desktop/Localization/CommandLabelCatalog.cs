@@ -11,7 +11,6 @@ internal static class CommandLabelCatalog
         ("command.tags.quick.focus-field", "Focus the tag field", "Tagfeld fokussieren"),
         ("command.tagging.stamp", "Stamp", "Stempel"),
         ("command.media.sidebar.info", "Show sidebar facts", "Fakten anzeigen"),
-        ("command.media.sidebar.autohide", "Auto-hide sidebar controls", "Leisten automatisch ausblenden"),
         ("command.sections.open-navigation", "Navigate sections", "Abschnitte öffnen"),
         ("command.sections.go-to", "Go to selected section", "Ausgewählten Abschnitt öffnen"),
         ("command.reader.skip-unavailable-group-member", "Skip unavailable member", "Fehlendes Mitglied überspringen"),
@@ -142,7 +141,6 @@ internal static class CommandLabelCatalog
         ("command.gallery.overlay-autohide-toggle", "Toggle overlay auto-hide", "Automatisches Ausblenden umschalten"),
         ("command.gallery.post-overlay-toggle", "Overlay / dock post panel", "Post-Panel überlagern / andocken"),
         ("command.gallery.filmstrip-toggle", "Show / hide filmstrip", "Filmstreifen anzeigen / ausblenden"),
-        ("command.gallery.layout-menu", "Open layout menu", "Layout-Menü öffnen"),
         ("command.gallery.layout.tools", "Layout: show / hide tools", "Layout: Werkzeuge anzeigen / ausblenden"),
         ("command.gallery.layout.info", "Layout: show / hide info line", "Layout: Infozeile anzeigen / ausblenden"),
         ("command.gallery.layout.hints", "Layout: show / hide hints", "Layout: Hinweise anzeigen / ausblenden"),
@@ -302,6 +300,8 @@ internal static class CommandLabelCatalog
 
     internal static readonly (string Key, string English, string German)[] PresentationEntries =
     {
+        ("command.media.sidebar.autohide", "Auto-hide sidebar controls", "Leisten automatisch ausblenden"),
+        ("command.gallery.layout-menu", "Open layout menu", "Layout-Menü öffnen"),
         ("media.sidebar.settings", "Sidebar settings", "Leisten-Einstellungen"),
         ("media.sidebar.pin", "Keep details expanded", "Details geöffnet halten"),
         ("media.sidebar.unpin", "Collapse details", "Details einklappen"),

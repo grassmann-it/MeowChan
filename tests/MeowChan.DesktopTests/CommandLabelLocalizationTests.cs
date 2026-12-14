@@ -94,15 +94,14 @@ public sealed class CommandLabelLocalizationTests : IDisposable
         // Only new full-label entries belong to this migration. Existing feature
         // catalogs deliberately have a few context-specific titles differing from
         // CommandDefinition's unused fallback; do not overwrite those titles.
-        var commands = CommandCatalog.All.ToDictionary(command => command.LabelKey, StringComparer.Ordinal);
         // The retired delete command still has a presentation definition for existing archive callers.
         CommandDefinition archiveDelete = CommandCatalog.Get(CommandCatalog.RetiredArchiveDelete);
-        commands.Add("command.archive.delete-permanently", archiveDelete);
         Assert.Equal("command.archive.delete-permanently", archiveDelete.LabelKey);
+        var commands = CommandCatalog.All.Append(archiveDelete).ToLookup(command => command.LabelKey, StringComparer.Ordinal);
         foreach (var entry in CommandLabelCatalog.Entries)
         {
             if (entry.Key.EndsWith(".compact", StringComparison.Ordinal)) continue;
-            Assert.True(commands.TryGetValue(entry.Key, out CommandDefinition? definition), entry.Key);
+            Assert.True(commands.Contains(entry.Key), entry.Key);
             // WP deliberately supersedes these two legacy entries. Keep checking both commands and the actual
             // built-in registration, rather than skipping their old rows or accepting arbitrary non-empty titles.
             (string english, string german) = entry.Key switch
@@ -111,8 +110,11 @@ public sealed class CommandLabelLocalizationTests : IDisposable
                 "command.navigation.plugins" => ("Show all plugins", "Alle Plugins anzeigen"),
                 _ => (entry.English, entry.German)
             };
-            Assert.Equal(english, definition!.LabelEn);
-            Assert.Equal(german, definition.LabelDe);
+            Assert.All(commands[entry.Key], definition =>
+            {
+                Assert.Equal(english, definition.LabelEn);
+                Assert.Equal(german, definition.LabelDe);
+            });
             Assert.Equal(english, BuiltInCatalog.English[entry.Key]);
             Assert.Equal(german, BuiltInCatalog.German[entry.Key]);
         }
@@ -181,7 +183,7 @@ public sealed class CommandLabelLocalizationTests : IDisposable
 
     [Theory]
     [InlineData("en", "Close", "Reader", "Gallery", "Full screen")]
-    [InlineData("de", "Schließen", "Reader", "Galerie", "Vollbild")]
+    [InlineData("de", "Schließen", "Leseansicht", "Galerie", "Vollbild")]
     [InlineData("es", "Cerrar", "Lector", "Galería", "Pantalla completa")]
     [InlineData("fr", "Fermer", "Lecteur", "Galerie", "Plein écran")]
     [InlineData("ru", "Закрыть", "Читалка", "Галерея", "Полный экран")]
