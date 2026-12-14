@@ -182,7 +182,16 @@ internal sealed class WorkspaceEmptyState : StackPanel
     private Size MeasureHorizontal(double width, double height, bool fit)
     {
         Control? graphic = _iconField.IsVisible ? _iconField : _mascot.IsVisible || !fit && !MascotStore.IsHidden ? _mascot : null;
-        double preferred = graphic == _mascot ? _mascot.Width : graphic?.Width ?? 0;
+        double preferred = 0;
+        if (graphic != null)
+        {
+            preferred = graphic.Width;
+            if (double.IsNaN(preferred))
+            {
+                graphic.Measure(Size.Infinity);
+                preferred = graphic.DesiredSize.Width;
+            }
+        }
         double edge = Math.Min(preferred, Math.Max(0, width - CompactCopyMinimumWidth - Spacing));
         if (graphic == _mascot && edge < MascotMinimumEdge) edge = 0;
 
