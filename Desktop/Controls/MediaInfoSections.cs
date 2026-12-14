@@ -106,7 +106,7 @@ internal sealed class MediaInfoSection : StackPanel
         Header.Classes.Add("media-section-tab");
         Header.Height = Header.MinHeight = DockStageMetrics.TabHeight;
         Header.CornerRadius = default;
-        Header.Padding = new Thickness(WorkspaceMetrics.Space8, 0);
+        Header.Padding = new Thickness(DockStageMetrics.TabHorizontalPadding, 0);
         _headerText.TextTrimming = TextTrimming.CharacterEllipsis;
         if (_headerRow is Panel row && _headerAction is { } action)
         {
@@ -842,11 +842,17 @@ internal sealed class MediaInfoSections : Panel
             }
             double tabRowWidth = availableSize.Width;
             double remaining = tabRowWidth;
+            bool gapPending = false;
             for (int i = 0; i < _sections.Length; i++)
             {
                 MediaInfoSection section = _sections[i];
                 _tabWidths[i] = section.IsVisible ? section.MeasureTab(tabRowWidth) : 0;
-                remaining -= _tabWidths[i];
+                if (section.IsVisible)
+                {
+                    if (gapPending) remaining -= DockStageMetrics.TabGap;
+                    remaining -= _tabWidths[i];
+                    gapPending = true;
+                }
                 section.Measure(availableSize);
             }
             _tabSummary?.Measure(new Size(Math.Max(0, remaining), DockStageMetrics.TabHeight));
@@ -900,17 +906,21 @@ internal sealed class MediaInfoSections : Panel
             _compactReplanAttempts = 0;
             double tabHeight = Math.Min(finalSize.Height, TabStripHeight);
             double drawerHeight = finalSize.Height - tabHeight;
-            double totalWidth = _tabWidths.Sum();
+            int visibleTabs = _sections.Count(section => section.IsVisible);
+            double totalWidth = _tabWidths.Sum() + DockStageMetrics.TabGap * Math.Max(0, visibleTabs - 1);
             double tabScale = totalWidth > finalSize.Width ? finalSize.Width / totalWidth : 1;
             double x = 0;
             _drawerSurface!.Arrange(new Rect(0, 0, finalSize.Width, drawerHeight));
             _tabSurface!.Arrange(new Rect(0, drawerHeight, finalSize.Width, tabHeight));
+            bool gapPending = false;
             for (int i = 0; i < _sections.Length; i++)
             {
                 if (!_sections[i].IsVisible) continue;
+                if (gapPending) x += DockStageMetrics.TabGap * tabScale;
                 double length = _tabWidths[i] * tabScale;
                 _sections[i].ArrangeTab(new Rect(x, drawerHeight, length, tabHeight), finalSize);
                 x += length;
+                gapPending = true;
             }
             _tabSummary?.Arrange(new Rect(x, drawerHeight, Math.Max(0, finalSize.Width - x), tabHeight));
             return finalSize;

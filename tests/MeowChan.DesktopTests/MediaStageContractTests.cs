@@ -188,6 +188,67 @@ public sealed class MediaStageContractTests
         });
 
     [Fact]
+    public void SwitchingOpenTabsMeasuresThePictureOnlyAtTheTargetHeight() =>
+        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
+            MediaInfoSection tags = new(MediaInfoSectionKind.Tags, "media.sections.tags");
+            MediaInfoSection post = new(MediaInfoSectionKind.Post, "media.sections.post");
+            MediaInfoSection facts = new(MediaInfoSectionKind.Facts, "media.sections.facts");
+            MediaInfoSection file = new(MediaInfoSectionKind.File, "media.fact.file");
+            var sections = new MediaInfoSections(compactTabs: true, tags, post, file, facts);
+            var picture = new RecordingPicture();
+            var bar = new MediaStageBar("TabsSwitch");
+            var stage = new MediaStageLayout(picture, bar, sections) { Obscured = false };
+            sections.Restore(true, MediaInfoSectionKind.None);
+            facts.Present(() => new UnstableMeasure { FirstHeight = 96, SettledHeight = 160 });
+            file.Present(() => new UnstableMeasure { FirstHeight = 64, SettledHeight = 120 });
+            sections.Select(facts, true);
+            Window window = new() { Content = stage, Width = 372, Height = 800, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                ContextGestures.Settle(window);
+                Assert.Same(facts, Assert.Single(sections.Sections, s => s.Expanded));
+
+                picture.MeasureHeights.Clear();
+                sections.Select(file, true);
+                ContextGestures.Settle(window);
+
+                Assert.Same(file, Assert.Single(sections.Sections, s => s.Expanded));
+                double footerTop = stage.Bounds.Height - bar.BandHeight - sections.TabStripHeight;
+                Assert.True(picture.Bounds.Height < footerTop - 1,
+                    $"picture must stay displaced while a drawer is open: {picture.Bounds.Height} vs full {footerTop}");
+                Assert.All(picture.MeasureHeights, height =>
+                    Assert.True(Math.Abs(height - picture.Bounds.Height) < 0.5,
+                        $"picture was measured at transient height {height}, expected settled {picture.Bounds.Height}"));
+            }
+            finally { window.Close(); }
+        });
+
+    private sealed class RecordingPicture : Panel
+    {
+        internal List<double> MeasureHeights { get; } = [];
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            MeasureHeights.Add(availableSize.Height);
+            return availableSize;
+        }
+    }
+
+    private sealed class UnstableMeasure : Panel
+    {
+        internal double FirstHeight { get; init; }
+        internal double SettledHeight { get; init; }
+        private int _measureCalls;
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            _measureCalls++;
+            return new Size(Math.Max(0, availableSize.Width), _measureCalls == 1 ? FirstHeight : SettledHeight);
+        }
+    }
+
+    [Fact]
     public void ShallowDockRevealsControlsForTabButNotWhileCovered() =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {

@@ -678,25 +678,22 @@ internal sealed class MediaStageLayout : Panel
                 if (!_overlay && PictureAspect?.Invoke() is double aspect && aspect >= 1)
                     automatic = Math.Min(budget, Math.Max(0, free - Math.Ceiling(size.Width / aspect)));
                 _compactDrawerHeight = sections.MeasureDrawer(size.Width, budget, automatic);
+                if (sections.HasOpenDrawer)
+                {
+                    // Settle the freshly opened drawer before laying out the picture so a Facts -> File
+                    // switch measures the picture exactly once at the target height (A -> B, never a
+                    // transient "everything collapsed" pass that would push the stage to full height).
+                    sections.Measure(new Size(size.Width, _compactDrawerHeight + _compactTabsHeight));
+                    double settled = sections.MeasureDrawer(size.Width, budget, automatic);
+                    if (Math.Abs(settled - _compactDrawerHeight) > 0.5)
+                        _compactDrawerHeight = settled;
+                }
             }
             var bounds = CompactBounds(size);
             _picture.Measure(bounds.Picture.Size);
             _overlayBackground.Measure(bounds.Footer.Size);
             _bar.Measure(bounds.Bar.Size);
             sections.Measure(bounds.Sections.Size);
-            if (sections.IsVisible && !Loading && sections.HasOpenDrawer)
-            {
-                double settled = sections.MeasureDrawer(size.Width, budget, automatic);
-                if (Math.Abs(settled - _compactDrawerHeight) > 0.5)
-                {
-                    _compactDrawerHeight = settled;
-                    bounds = CompactBounds(size);
-                    _picture.Measure(bounds.Picture.Size);
-                    _overlayBackground.Measure(bounds.Footer.Size);
-                    _bar.Measure(bounds.Bar.Size);
-                    sections.Measure(bounds.Sections.Size);
-                }
-            }
         }
         finally { sections.EndCompactLayoutMeasure(); }
         return size;

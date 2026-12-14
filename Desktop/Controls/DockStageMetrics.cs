@@ -12,6 +12,8 @@ internal static class DockStageMetrics
     internal const double CompactControl = 28;
     internal const double CompactBandHeight = 36;
     internal const double TabHeight = CompactControl;
+    internal const double TabHorizontalPadding = WorkspaceMetrics.Space12;
+    internal const double TabGap = WorkspaceMetrics.Space4;
     internal const double CompactFooterHeight = CompactBandHeight + TabHeight;
     internal const double PositionWidth = 54;
     internal const double HeaderLabelWidth = 480;
