@@ -1071,7 +1071,8 @@ public sealed class DockStageMetricsTests
                     Assert.True(section.Header.IsEnabled);
                     Assert.True(section.Header.Focusable);
                     Assert.True(section.Header.IsTabStop);
-                    Assert.Equal(Texts.T("media.sections.disclosure"), ToolTip.GetTip(section.Header));
+                    Assert.Null(ToolTip.GetTip(section.Header));
+                    Assert.StartsWith(section.Title, AutomationProperties.GetName(section.Header));
                     IconGlyph chevron = Assert.Single(section.Header.GetVisualDescendants().OfType<IconGlyph>());
                     Assert.True(chevron.IsVisible);
                 });

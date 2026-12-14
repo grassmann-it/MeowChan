@@ -655,8 +655,20 @@ internal sealed class MediaInfoSections : Panel
             }
         }
         double width = ColumnWidth(finalSize.Width);
+        double scale = LayoutHelper.GetLayoutScale(this);
         for (int index = 0; index < _columnCount; index++)
-            _columns[index].Arrange(new Rect(index * (width + WorkspaceMetrics.Space16), 0, width, finalSize.Height));
+        {
+            double left = index * (width + WorkspaceMetrics.Space16);
+            double right = left + width;
+            if (UseLayoutRounding)
+            {
+                left = LayoutHelper.RoundLayoutValue(left, scale);
+                right = LayoutHelper.RoundLayoutValue(right, scale);
+            }
+            left = Math.Min(left, finalSize.Width);
+            right = Math.Min(right, finalSize.Width);
+            _columns[index].Arrange(new Rect(left, 0, right - left, finalSize.Height));
+        }
         return finalSize;
     }
 }
