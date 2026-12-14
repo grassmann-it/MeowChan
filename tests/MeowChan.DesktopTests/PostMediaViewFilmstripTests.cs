@@ -260,11 +260,15 @@ public sealed class PostMediaViewFilmstripTests : IDisposable
             Layout(window);
             ContextMenu menu = Assert.IsType<ContextMenu>(view.Filmstrip.ContextMenu);
             Assert.True(menu.IsOpen);
-            string[] expectedIds = MediaMenuComposition.Compose(new(MediaMenuSurface.Inspector, null)).Items
-                .Select(item => item.Id).ToArray();
-            Assert.Equal(expectedIds, menu.Items.OfType<MenuItem>().Take(expectedIds.Length).Select(item => Assert.IsType<string>(item.Tag)));
+            string[] expectedIds =
+            [
+                "gallery.open", "media.queue.add", "media.show-in-folder", "media.open-external",
+                "gallery.show-in-thread", "media.copy-file-name"
+            ];
+            MenuItem[] actions = MediaMenuBuilder.MenuItems(menu).ToArray();
+            Assert.Equal(expectedIds, actions.Select(item => Assert.IsType<string>(item.Tag)));
 
-            MenuItem openReader = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, "gallery.show-in-thread"));
+            MenuItem openReader = Assert.Single(actions, item => Equals(item.Tag, "gallery.show-in-thread"));
             Assert.True(openReader.Command!.CanExecute(null));
             openReader.Command.Execute(null);
             Assert.Equal([entries[2]], readerOpens);
