@@ -122,12 +122,12 @@ internal sealed class MountedContainers(Action<Control> add, Action<Control> rem
 
     internal void RebindKeepView(MountedListBox owner, IScrollAnchorProvider? anchors, IReadOnlyList<object?> items, int previousCount)
     {
-        if (_bound.Count == 0 || items.Count == 0)
+        if (items.Count == 0)
         {
-            foreach (var (index, entry) in _bound.ToArray())
-                Recycle(index, entry, owner, anchors, rebind: true);
+            Reset(owner, anchors, reserve: 0);
             return;
         }
+        if (_bound.Count == 0) return;
 
         int delta = items.Count - previousCount;
         var current = _bound.OrderBy(pair => pair.Key).ToArray();

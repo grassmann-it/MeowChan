@@ -47,6 +47,10 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
     private const double FallbackTwoLineRowHeight = 44;
     private const double DefaultDetailCardChromeHeight = 26;
     private const double MinCompactDetailScrollHeight = 44;
+    internal static string DisplayFileName(LegacyTrashEntry entry) =>
+        LegacyTrashSelection.TryReadOwner(entry, out var owner) && owner!.Entry.Name is { Length: > 0 } name
+            ? name : entry.Snapshot.Original.Name;
+
     private readonly Actions _actions;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly ListBox _entries = CreateList();
@@ -117,7 +121,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             {
                 Children =
                 {
-                    Line(text: entry.Snapshot.Original.Name),
+                    Line(text: DisplayFileName(entry)),
                     origin
                 }
             };
@@ -248,7 +252,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
             _details.Children.Add(Line(text: Texts.T("legacyTrash.restore.selection", selectedCount)));
         else if (entry != null)
         {
-            _details.Children.Add(Line(text: entry.Snapshot.Original.Name));
+            _details.Children.Add(Line(text: DisplayFileName(entry)));
             if (entry.Phase == LegacyTrashPhase.Parked)
             {
                 _details.Children.Add(Value("legacyTrash.parkedAt", TimestampText.Detail(entry.DeletedAt)));
@@ -813,7 +817,7 @@ internal sealed partial class LegacyTrashWindow : Window, IDisposable
 
         var prompt = MediaTrashPrompt.Build("LegacyTrashPurgeConfirm",
             all ? Texts.T("legacyTrash.emptyBin").TrimEnd('…') : Texts.T("legacyTrash.purge"),
-            !all && review.Candidates.Count == 1 ? review.Candidates[0].Entry.Snapshot.Original.Name : null,
+            !all && review.Candidates.Count == 1 ? DisplayFileName(review.Candidates[0].Entry) : null,
             review.Candidates.Select(candidate => (candidate.Entry.Snapshot.Evidence.Length, candidate.Protection, candidate.ProfileWarnings)).ToArray(),
             emptyBin: all);
         if (!await ShowConfirmationAsync<bool>(prompt.Window) || revision != _boundaryRevision) return;

@@ -42,6 +42,22 @@ internal sealed partial class DesktopSessionHost
     private long _photoPosterRevision;
     private long _photoStarted;
     private long _photoActivity;
+    private long _photoIndexRevision;
+    private volatile bool _photoIndexRequested;
+
+    internal long PhotoIndexRevision => Interlocked.Read(ref _photoIndexRevision);
+
+    internal void SetPhotoIndexRequested(bool requested)
+    {
+        lock (_photoSync)
+        {
+            if (_photoIndexRequested == requested || _photoStopped) return;
+            _photoIndexRequested = requested;
+            if (requested) _photoLibraryRevision++;
+            WakePhotoLocked();
+        }
+        if (!requested) DeferPhotoBackground();
+    }
     private bool _photoDropStore;
     private bool _photoDropViews;
     private bool _photoStopped;
@@ -138,7 +154,7 @@ internal sealed partial class DesktopSessionHost
     internal Task<PhotoHashSearchResult> FindSimilarPhotosAsync(GalleryEntry source, CancellationToken token = default)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return QueuePhotoSearch(PhotoHashOccurrence.Of(source), token);
+        return QueuePhotoSearch(PhotoHashOccurrence.Of(source), token, allowGalleryAlias: true);
     }
 
     private static PhotoHashSearchResult PhotoStatus(PhotoHashSearchStatus status, long generation) => new(status, generation, [], 0, 0);
@@ -353,7 +369,7 @@ internal sealed partial class DesktopSessionHost
     private bool PhotoHashReady => State == DesktopSessionState.Ready && _profileLease.Admission.Phase == ProfileAdmissionPhase.Ready;
 
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Reliability", "CA2000", Justification = "The queued task owns the linked source until its finally removes it from the invalidation set and disposes it.")]
-    private Task<PhotoHashSearchResult> QueuePhotoSearch(PhotoHashOccurrence source, CancellationToken token)
+    private Task<PhotoHashSearchResult> QueuePhotoSearch(PhotoHashOccurrence source, CancellationToken token, bool allowGalleryAlias = false)
     {
         token.ThrowIfCancellationRequested();
         lock (_photoSync)
@@ -369,7 +385,7 @@ internal sealed partial class DesktopSessionHost
                 try
                 {
                     await _photoRead.WaitAsync(linked.Token).ConfigureAwait(false);
-                    try { return await SearchPhotosAsync(source, options, generation, linked.Token).ConfigureAwait(false); }
+                    try { return await SearchPhotosAsync(source, options, generation, linked.Token, allowGalleryAlias).ConfigureAwait(false); }
                     finally
                     {
                         _photoRead.Release();
@@ -473,7 +489,8 @@ internal sealed partial class DesktopSessionHost
                     {
                         if (attempted != revision || AfterPhotoBackgroundPassForTests != null)
                         {
-                            TimeSpan startup = TimeSpan.FromSeconds(options.StartupSeconds) - Stopwatch.GetElapsedTime(_photoStarted);
+                            TimeSpan startup = _photoIndexRequested ? TimeSpan.Zero
+                                : TimeSpan.FromSeconds(options.StartupSeconds) - Stopwatch.GetElapsedTime(_photoStarted);
                             TimeSpan idle = PhotoIdleRemaining;
                             delay = startup > idle ? startup : idle;
                             if (retryRevision == revision)
@@ -534,7 +551,7 @@ internal sealed partial class DesktopSessionHost
     }
 
     private bool PhotoBackgroundParked => _backgroundWork.DeferBackgroundWork || FolderHashingPaused;
-    private TimeSpan PhotoIdleRemaining => FolderSources.FolderSourceHasher.IdleDelay
+    private TimeSpan PhotoIdleRemaining => _photoIndexRequested ? TimeSpan.Zero : FolderSources.FolderSourceHasher.IdleDelay
         - Stopwatch.GetElapsedTime(Interlocked.Read(ref _photoActivity));
     private bool PhotoBackgroundDeferred => PhotoBackgroundParked || PhotoIdleRemaining > TimeSpan.Zero;
 
@@ -632,11 +649,12 @@ internal sealed partial class DesktopSessionHost
         var posterPass = (frame.Revision, posterRevision);
         bool scanPosters = options.VideoPostersEnabled && _photoPostersCompleted != posterPass;
         bool probePosters = scanPosters && SavedPhotoPoster.HasCacheDirectory(ProfileDirectory);
+        int pageSize = _photoIndexRequested ? Math.Min(32, options.CandidateBatchSize) : options.CandidateBatchSize;
         long after = 0;
         while (!store.Full)
         {
             await WaitForPhotoBackgroundAsync(cpu, options.CpuPercent, token).ConfigureAwait(false);
-            var page = frame.Index.ReadPage(after, options.CandidateBatchSize, probePosters, token);
+            var page = frame.Index.ReadPage(after, pageSize, probePosters, token);
             if (page.Count == 0) break;
             after = page[^1].Row;
             // Keep duplicate fallbacks within this page. Later pages retry any
@@ -927,6 +945,7 @@ internal sealed partial class DesktopSessionHost
                 var view = new PhotoLibraryView(generation, stable ? after : null, store, frame, Stopwatch.GetTimestamp());
                 Interlocked.Exchange(ref _photoLibraryView, view)?.Frame.Index.Dispose();
                 published = true;
+                Interlocked.Increment(ref _photoIndexRevision);
                 return frame;
             }
         }
@@ -971,7 +990,7 @@ internal sealed partial class DesktopSessionHost
     }
 
     private async Task<PhotoHashSearchResult> SearchPhotosAsync(PhotoHashOccurrence source, Config.PhotoHashOptions options,
-        long generation, CancellationToken token)
+        long generation, CancellationToken token, bool allowGalleryAlias)
     {
         try
         {
@@ -991,7 +1010,10 @@ internal sealed partial class DesktopSessionHost
             }
             using var activeManifest = _photoManifests.BeginUse();
             CheckPhotoFrameContent(frame, generation, token);
-            if (frame.Index.Find(source) is not { } origin || IsPhotoBooruOccurrence(origin.Entry) && !AllowsCurrentPhotoBooruOccurrence(origin.Entry))
+            var occurrence = frame.Index.Find(source, allowGalleryAlias);
+            if (occurrence is not { } origin)
+                return PhotoStatus(frame.Complete ? PhotoHashSearchStatus.SourceUnavailable : PhotoHashSearchStatus.Indexing, generation);
+            if (IsPhotoBooruOccurrence(origin.Entry) && !AllowsCurrentPhotoBooruOccurrence(origin.Entry))
                 return PhotoStatus(PhotoHashSearchStatus.SourceUnavailable, generation);
             bool video = origin.Entry.Kind == SavedMediaKind.Video;
             if (video && !options.VideoPostersEnabled) return PhotoStatus(PhotoHashSearchStatus.VideoPostersDisabled, generation);
@@ -1371,6 +1393,7 @@ internal sealed partial class DesktopSessionHost
             CheckPhotoCurrent(generation, token);
             if (stillCurrent?.Invoke() == false) return false;
             store.RememberBatch(batch);
+            Interlocked.Increment(ref _photoIndexRevision);
             return true;
         }
         finally { _photoWork.Release(); }

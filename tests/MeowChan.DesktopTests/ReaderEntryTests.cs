@@ -65,8 +65,14 @@ public sealed class ReaderEntryTests
             Show(page, shown, "p055");
             List<LocalReadingPosition> written = [];
             page.ConsciousReadingPositionChanged += written.Add;
+            var tabs = page.FindControl<TabControl>("ArchiveContentTabs")!;
+            tabs.SelectedItem = page.FindControl<TabItem>("ArchiveMediaTab");
 
-            Task open = page.OpenReaderOnThreadAsync(other.Summary.Id, () => page.DetachReader(), other);
+            Task open = page.OpenReaderOnThreadAsync(other.Summary.Id, () =>
+            {
+                Assert.Same(page.FindControl<TabItem>("ArchivePostsTab"), tabs.SelectedItem);
+                page.DetachReader();
+            }, other);
             BooruComponentDispatcher.Wait(open);
 
             Assert.Equal(other.Summary.Id, page.CurrentThread?.Summary.Id);

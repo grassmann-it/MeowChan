@@ -190,6 +190,7 @@ public sealed class ArchiveAttachmentView : UserControl
             if (change.NewValue is true)
             {
                 GetValue(HoverEnlargeProperty)?.Leave(this);
+                if (_loading != null) ClearPreviewStatus();
                 CancelPendingLoad();
             }
             else if (_visible) OpenActions.Start(LoadAsync, "reader.preview.resume");
@@ -557,6 +558,8 @@ public sealed class ArchiveAttachmentView : UserControl
             lastViewport = null;
             EffectiveViewportChanged -= viewportChanged;
             EffectiveViewportChanged += viewportChanged;
+            if (_threadStripPreview && VisualRoot != null)
+                Dispatcher.UIThread.Post(RefreshViewport, DispatcherPriority.Loaded);
             UpdateLabel();
             RefreshInlineVideo();
             RestoreExpanded();
@@ -875,7 +878,6 @@ public sealed class ArchiveAttachmentView : UserControl
         _provenance.Text = MediaProvenanceText.Summary(mismatch ? null : row?.Binding, row?.IsPreviewOnly == true);
         _provenance.IsVisible = !compact && !string.IsNullOrEmpty(_provenance.Text);
         UpdateBadges(row);
-        _status.Text = Texts.T("archive.loadingThumbnail");
         if (row?.IsDifferentSavedVersion == true && InlineVideoOffered) _status.IsVisible = false;
         ToolTip.SetTip(_button, compact ? ArchiveMediaBadges.Append(row!.FileLine, _provenance.Text ?? string.Empty, "\n") : row?.Label);
         UpdateButtonName(row);
@@ -975,6 +977,7 @@ public sealed class ArchiveAttachmentView : UserControl
         }
         _reloadAfterDrain = false;
         ClearPreviewStatus();
+        _status.Text = Texts.T("archive.loadingThumbnail");
         int request = _request;
         using CancellationTokenSource loading = new();
         _loading = loading;

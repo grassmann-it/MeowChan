@@ -128,9 +128,9 @@ public partial class MainWindow
         _inspectorSingleLineHead = singleLine;
         InspectorHeader.Height = singleLine ? 40 : double.NaN;
         bool wrapTitle = !singleLine && InspectorInfoBody.IsVisible;
-        InspectorTitle.TextWrapping = InspectorThreadTitleLink.TextWrapping = wrapTitle ? TextWrapping.Wrap : TextWrapping.NoWrap;
-        InspectorTitle.TextTrimming = InspectorThreadTitleLink.TextTrimming = wrapTitle ? TextTrimming.None : TextTrimming.CharacterEllipsis;
-        InspectorTitle.MaxLines = InspectorThreadTitleLink.MaxLines = wrapTitle ? 0 : 1;
+        InspectorTitle.TextWrapping = InspectorThreadTitleLink.TextWrapping = wrapTitle ? TextWrapping.WrapWithOverflow : TextWrapping.NoWrap;
+        InspectorTitle.TextTrimming = InspectorThreadTitleLink.TextTrimming = wrapTitle ? TextTrimming.WordEllipsis : TextTrimming.CharacterEllipsis;
+        InspectorTitle.MaxLines = InspectorThreadTitleLink.MaxLines = wrapTitle ? 2 : 1;
         Size buttons = InspectorHeaderButtons.Bounds.Size;
         double buttonsWidth = buttons.Width > 0 ? buttons.Width : WorkspaceMetrics.InputHeight;
         Grid.SetColumnSpan(InspectorSelection, singleLine ? 1 : 2);
@@ -152,7 +152,7 @@ public partial class MainWindow
         double chrome = Math.Max(buttonsWidth, _downloadsDetailsAtBottom ? (_downloadsDetailsFullHeight ? 170 : 96) : 32);
         double barSummary = _downloadsDetailsBar && InspectorSelection.IsVisible ? 106 : 0;
         double favoriteWidth = InspectorFavoriteWidth();
-        double actionBudget = Math.Max(170, width - chrome - barSummary - 20 - InspectorTitleMinimumWidth
+        double actionBudget = Math.Max(170, width - chrome - barSummary - 20 - DownloadsTitleLine.MinimumTitleWidth
             - favoriteWidth - 24);
         if (_downloadsDetailsAtBottom && width < 850) actionBudget = Math.Min(actionBudget, 310);
         bool coreActionsOptional = !singleLine || _downloadsDetailsBar;
@@ -180,7 +180,7 @@ public partial class MainWindow
         InspectorActionRow.MaxWidth = singleLine ? actionBudget : double.PositiveInfinity;
     }
 
-    private const double InspectorHeadEndInset = 4, InspectorTabSegmentWidth = 112, InspectorTitleMinimumWidth = 120;
+    private const double InspectorHeadEndInset = 4, InspectorTabSegmentWidth = 112;
     private double InspectorFavoriteWidth() => InspectorThreadFavorite.IsVisible
         ? InspectorThreadFavorite.Width + InspectorThreadFavorite.Margin.Right : 0;
 

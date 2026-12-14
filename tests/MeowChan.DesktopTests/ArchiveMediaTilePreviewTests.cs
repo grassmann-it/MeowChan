@@ -16,6 +16,24 @@ namespace MeowChan.DesktopTests;
 [Collection("Avalonia global state")]
 public sealed class ArchiveMediaTilePreviewTests
 {
+    [Fact]
+    public void ThreadStripWithoutAQueuedDecodeDoesNotClaimItIsLoading() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        ArchiveAttachmentView tile = new(threadStripPreview: true)
+        {
+            DataContext = new ArchiveAttachmentRow(new MeowChan.Archive.CapturedAttachment(0, "id", OriginalFileName: "still.jpg")) { Compact = true }
+        };
+        Window window = new() { Content = new ScrollViewer { Content = tile }, Width = 300, Height = 240 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            Assert.NotEqual(Texts.T("archive.loadingThumbnail"), tile.PreviewStatus);
+        }
+        finally { window.Close(); }
+    });
+
     private static ArchiveAssetRow Row(string? original, string storedFile)
     {
         string directory = Path.Combine(Path.GetTempPath(), "saved-media-tile-fixture");

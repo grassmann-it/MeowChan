@@ -15,6 +15,9 @@ internal sealed class ReplyAutoExpandPolicy
     internal bool Enabled { get; set; }
     internal int AutomaticCount => _automatic.Count;
 
+    internal bool CanPrepareFocus(ArchivePostRow row) => Enabled && _thread != null && !row.IsStub
+        && !row.SuppressReplyToggle && !_manualChoices.ContainsKey(row.Id);
+
     internal bool CanOpenAutomatically(ArchivePostRow row) =>
         _thread != null && !row.IsStub && !row.SuppressReplyToggle && row.HasBacklinks
         && !_manualChoices.ContainsKey(row.Id) && !row.RepliesExpanded;

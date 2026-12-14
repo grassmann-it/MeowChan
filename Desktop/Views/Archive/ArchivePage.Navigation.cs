@@ -259,6 +259,11 @@ public partial class ArchivePage
     {
         ArgumentNullException.ThrowIfNull(openReader);
         ReaderAnchor? kept = !_largeReader && !_busy && !_ended && _thread?.Summary.Id == id ? CaptureReaderAnchor() : null;
+        if (kept == null && _selectedThread != id)
+        {
+            ArchiveContentTabs.SelectedItem = ArchivePostsTab;
+            OfferSidebarVideo(null, null);
+        }
         openReader();
         return LoadThreadAsync(id, resetPage: kept == null, preparedThread, null, entryAnchor: kept);
     }

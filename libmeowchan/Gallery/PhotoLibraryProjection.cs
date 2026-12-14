@@ -44,6 +44,7 @@ internal sealed class PhotoLibraryProjection : IDisposable
                     directory TEXT NOT NULL, folder_generation TEXT, occurrence BLOB UNIQUE, entry BLOB NOT NULL
                 );
                 CREATE INDEX content ON occurrence(kind, sha, length);
+                CREATE INDEX byte_occurrence ON occurrence(sha, length, directory);
                 CREATE TABLE poster (path TEXT PRIMARY KEY, identity BLOB NOT NULL, sha TEXT NOT NULL) WITHOUT ROWID;
                 """);
             schema.ExecuteNonQuery();
@@ -179,7 +180,7 @@ internal sealed class PhotoLibraryProjection : IDisposable
         WHERE coalesce(o.folder_generation,m.generation) IS NOT NULL
         """;
 
-    internal PhotoLibraryOccurrence? Find(PhotoHashOccurrence source)
+    internal PhotoLibraryOccurrence? Find(PhotoHashOccurrence source, bool allowGalleryAlias = false)
     {
         lock (_gate)
         {
@@ -187,8 +188,25 @@ internal sealed class PhotoLibraryProjection : IDisposable
                 SELECT o.id,o.entry,coalesce(o.folder_generation,m.generation) {Admitted}
                 AND o.occurrence=$source
                 """, ("$source", Encode(source)));
-            using var rows = query.ExecuteReader();
-            return rows.Read() ? ReadOccurrence(rows) : null;
+            using (var rows = query.ExecuteReader())
+                if (rows.Read()) return ReadOccurrence(rows);
+            if (!allowGalleryAlias || source.Directory == null || source.Sha == null || source.Length == null) return null;
+
+            // File-level gallery views can omit the post binding used by the index. The fallback stays
+            // within the same resource and verifies the exact asset, not another copy of those bytes.
+            using var aliases = Command($"""
+                SELECT o.id,o.entry,coalesce(o.folder_generation,m.generation) {Admitted}
+                AND o.sha=$sha AND o.length=$length AND o.directory=$directory
+                """, ("$sha", source.Sha), ("$length", source.Length.Value), ("$directory", source.Directory));
+            using var candidates = aliases.ExecuteReader();
+            while (candidates.Read())
+            {
+                var candidate = ReadOccurrence(candidates);
+                if (candidate.Entry.Thread == source.Thread && candidate.Entry.AssetId == source.AssetId
+                    && (source.Post == null || source.Post == candidate.Entry.PostId && source.Position == candidate.Entry.Position))
+                    return candidate;
+            }
+            return null;
         }
     }
 

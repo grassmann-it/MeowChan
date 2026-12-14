@@ -292,8 +292,7 @@ public partial class ArchivePage
         _threadFindCursor = cursor;
         if (hit.Field == ReaderFindField.Body) ExpandPostForFind(hit.PostId);
         OpenActions.Start(() => FocusPostAsync(hit.PostId, interactionRevision: null, restoreFocus: false,
-            stillRequested: () => _threadFindCursor == cursor && CanUseThreadFind(result)), "reader.find-position");
-        if (hit.Field == ReaderFindField.Body) ExpandPostForFind(hit.PostId);
+            stillRequested: () => _threadFindCursor == cursor && CanUseThreadFind(result), prepareReplies: true), "reader.find-position");
         UpdateThreadFindPresentation(resetRows: false);
         if (ReaderFindResults.IsVisible && ReaderFindResults.SelectedIndex != cursor)
         {

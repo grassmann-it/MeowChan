@@ -103,7 +103,8 @@ public partial class MainWindow
             CompareEntryAsync: (match, expectedGeneration, token) =>
                 CompareSimilarMatchAsync(comparisonSource, match, expectedGeneration, token),
             EnableIndexAsync: EnablePhotoSimilarityIndexAsync,
-            IsIndexEnabled: () => _config.PhotoHashEnabled);
+            IsIndexEnabled: () => _config.PhotoHashEnabled,
+            ReadIndexRevision: () => _session.PhotoIndexRevision);
 
         SimilarPhotosWindow? created = new(services);
         try
@@ -115,6 +116,7 @@ public partial class MainWindow
             {
                 if (!ReferenceEquals(_similarPhotosWindow, window)) return;
                 _similarPhotosWindow = null;
+                _session.SetPhotoIndexRequested(false);
                 if (window.IsOpeningSettings || restoreFocus == null) return;
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -123,6 +125,12 @@ public partial class MainWindow
                         && ReferenceEquals(_gallery, originGallery))
                         restoreFocus();
                 }, DispatcherPriority.Loaded);
+            };
+            window.PropertyChanged += (_, change) =>
+            {
+                if (ReferenceEquals(_similarPhotosWindow, window)
+                    && (change.Property == IsVisibleProperty || change.Property == WindowStateProperty))
+                    _session.SetPhotoIndexRequested(window.IsVisible && window.WindowState != WindowState.Minimized);
             };
             window.Show(this);
         }
@@ -169,6 +177,7 @@ public partial class MainWindow
         CloseSimilarComparisonDialog();
         if (_similarPhotosWindow is not { } existing) return;
         _similarPhotosWindow = null;
+        _session.SetPhotoIndexRequested(false);
         try
         {
             existing.Close();

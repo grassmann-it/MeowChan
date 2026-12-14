@@ -32,6 +32,34 @@ public sealed class QuickTagFieldActionsTests : IDisposable
     public QuickTagFieldActionsTests() { Texts.Initialize(); Texts.SetLanguage("en"); }
     public void Dispose() { Texts.Initialize(); Texts.SetLanguage("en"); }
 
+    [Theory]
+    [InlineData(Key.None, "mount")]
+    [InlineData(Key.Tab, "mountain")]
+    [InlineData(Key.Right, "mountain")]
+    public void EnterCommitsTheDraftAndTabOrRightCompletesTheOnlySuggestion(Key completion, string expected) => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        using Rig rig = new("inline", 500);
+        rig.Surface.FocusField();
+        rig.Surface.Input.Text = "mount";
+        BooruComponentDispatcher.Wait(rig.Surface.Input.PopulateAsync());
+        Assert.True(rig.Surface.Input.IsPreselected);
+        if (completion != Key.None)
+        {
+            rig.Surface.Input.Editor()!.CaretIndex = "mount".Length;
+            KeyPress(completion);
+        }
+        KeyPress(Key.Enter);
+        BooruComponentDispatcher.WaitUntil(() => rig.Assigned().Count > 0, "the typed tag assignment");
+        Assert.Equal(new[] { expected }, rig.Assigned());
+
+        void KeyPress(Key key)
+        {
+            rig.Surface.Input.Editor()!.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+            rig.Settle();
+        }
+    });
+
     private sealed class Rig : IDisposable
     {
         private readonly TempDirectory _temp = new();

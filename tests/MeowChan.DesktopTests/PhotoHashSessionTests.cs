@@ -24,6 +24,21 @@ public sealed class PhotoHashSessionTests
     private static readonly byte[] Png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGMQMgnDihiGlgQALKknAeyzZJgAAAAASUVORK5CYII=");
 
     [Fact]
+    public void GalleryAliasUsesOnlyTheSameSavedOccurrence()
+    {
+        var entry = QuickTagSurfaceTests.Entry("123", 'a') with { Directory = "/fixture", AssetId = "asset", Thread = new("4chan", "an", "123") };
+        using PhotoLibraryProjection projection = new(32 * 1024 * 1024);
+        projection.Add(entry);
+        projection.AddManifest(new("/fixture", "current"));
+        projection.Seal();
+        var alias = PhotoHashOccurrence.Of(entry) with { Post = null, Position = null, Revision = null };
+        Assert.Null(projection.Find(alias));
+        Assert.Equal(entry, projection.Find(alias, allowGalleryAlias: true)?.Entry);
+        Assert.Null(projection.Find(alias with { AssetId = "different" }, allowGalleryAlias: true));
+        Assert.Null(projection.Find(alias with { Thread = new("4chan", "an", "124") }, allowGalleryAlias: true));
+    }
+
+    [Fact]
     public async Task OldProfileDoesNotCreateACacheWithoutOptIn()
     {
         using TempDirectory profile = new();

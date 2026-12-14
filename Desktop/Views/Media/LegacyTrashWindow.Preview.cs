@@ -258,8 +258,8 @@ internal sealed partial class LegacyTrashWindow
         CancelInFlightPreview();
         ReleasePreviewBitmap();
         _previewKey = key;
-        _previewFileName = entry.Snapshot.Original.Name;
-        _previewKind = SavedMediaTypes.Classify(_previewFileName);
+        _previewFileName = DisplayFileName(entry);
+        _previewKind = SavedMediaTypes.Classify(entry.Snapshot.Original.Name);
         _previewDuration = null;
         AutomationProperties.SetName(_previewHost, Texts.T("legacyTrash.preview", _previewFileName));
         if (_actions.LocalPreview?.IsActive == true)
@@ -398,7 +398,7 @@ internal sealed partial class LegacyTrashWindow
             _previewImage.Source = bitmap;
             _previewImage.IsVisible = true;
             _previewPlaceholder.IsVisible = false;
-            ToolTip.SetTip(_previewHost, entry.Snapshot.Original.Name);
+            ToolTip.SetTip(_previewHost, DisplayFileName(entry));
             UpdatePreviewBadges();
             return;
         }
@@ -546,7 +546,7 @@ internal sealed partial class LegacyTrashWindow
         entry.Phase,
         entry.Snapshot.Root,
         entry.StageName,
-        entry.Snapshot.Original.Name,
+        DisplayFileName(entry),
         entry.Snapshot.Evidence.Sha256,
         entry.Snapshot.Evidence.Length,
         _boundaryRevision);

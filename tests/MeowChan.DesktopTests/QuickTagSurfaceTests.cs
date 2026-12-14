@@ -763,7 +763,8 @@ public sealed class QuickTagSurfaceTests : IDisposable
             await surface.ToggleSuggestionAsync(2); // Alt+3 creates blue_eyes
             surface.Refresh();
             Assert.Equal(new[] { "blue_eyes", "wip" }, NamesOn(store, entry));
-            Assert.Equal(new[] { "surface" }, surface.Shown.Select(item => item.Name.Display)); // carried tags leave the strip
+            Assert.Equal(new[] { "surface", "wip", "blue_eyes" }, surface.Shown.Select(item => item.Name.Display));
+            Assert.Contains(WorkspaceChips.TagPillAssigned, surface.SuggestionButtons[1].Classes);
             Assert.True(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.ToggleSuggestion, 5))); // Alt+6 without a sixth chip: swallowed
             Assert.False(surface.Execute(new QuickTagKeyRoute(QuickTagKeyAction.ToggleBadge, 'Q')));     // no chip has Q
 
@@ -777,7 +778,9 @@ public sealed class QuickTagSurfaceTests : IDisposable
             Assert.Contains("workspace-meta", surface.Status.Classes);
             Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(surface.Status));
             Assert.Equal("Tags for 1699999999123.jpg", AutomationProperties.GetName(surface));
-            Assert.Equal("Suggestions: 1, assigned: 2. Escape closes.", AutomationProperties.GetHelpText(surface));
+            Assert.Equal("Suggestions: 3, assigned: 2. Escape closes.", AutomationProperties.GetHelpText(surface));
+            await surface.ToggleSuggestionAsync(2);
+            Assert.Equal(new[] { "wip" }, NamesOn(store, entry));
         }
     }
 

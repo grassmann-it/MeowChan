@@ -38,6 +38,20 @@ public sealed class NarrowContentLayoutTests
         control.Arrange(new Rect(0, 0, width, control.DesiredSize.Height));
     }
 
+    [Fact]
+    public void DownloadsTitleKeepsRoomBesideLongOriginInANarrowDetailsPane() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        TextBlock title = new() { Text = "/fox/ - Fox General " + new string('x', 45), TextWrapping = Avalonia.Media.TextWrapping.WrapWithOverflow,
+            MaxLines = 2, TextTrimming = Avalonia.Media.TextTrimming.WordEllipsis };
+        DockPanel metadata = new() { Children = { new ThreadStatus(), new TextBlock { Text = new string('m', 50) } } };
+        DownloadsTitleLine line = new() { Children = { Box(28, 28), title, new Border { IsVisible = false }, metadata } };
+        Layout(line, 260);
+        Assert.InRange(title.Bounds.Width, DownloadsTitleLine.MinimumTitleWidth, 224);
+        Assert.InRange(title.Bounds.Height, 12, 45);
+        Assert.True(metadata.Bounds.Right <= 260);
+    });
+
     // ---- the wrapping row with a minimum line height ------------------------------------------------------------------------------
 
     [Fact]

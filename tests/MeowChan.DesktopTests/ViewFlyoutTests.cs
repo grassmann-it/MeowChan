@@ -16,6 +16,19 @@ namespace MeowChan.DesktopTests;
 public sealed class ViewFlyoutTests
 {
     [Fact]
+    public void MediaDisclosureExposesItsStateWithoutAnOverlappingHoverTip() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        var section = new MediaInfoSection(MediaInfoSectionKind.File, "media.fact.file");
+        section.Present(() => new TextBlock { Text = "file.jpg" });
+        var header = section.Header;
+        Assert.Null(ToolTip.GetTip(header));
+        Assert.True(header.IsChecked);
+        section.Restore(false);
+        Assert.False(header.IsChecked);
+    });
+
+    [Fact]
     public void HidingTheAnchorPageReleasesLightDismissBeforeTheNextClick()
         => BooruComponentDispatcher.Run(() =>
     {

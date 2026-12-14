@@ -588,7 +588,8 @@ public partial class ArchivePage
     // passiveOpen: the first-post focus of a reader that was only opened. Opening is no reading: it never writes a reading position
     // (the saved place stays the one "Continue reading" offers); only the user's own jumps and input do.
     private async Task FocusPostAsync(string postId, int? interactionRevision, bool restoreFocus = true,
-        ReaderFocusIntent? focusIntent = null, bool passiveOpen = false, Func<bool>? stillRequested = null, bool keyboardStep = false)
+        ReaderFocusIntent? focusIntent = null, bool passiveOpen = false, Func<bool>? stillRequested = null, bool keyboardStep = false,
+        bool prepareReplies = false)
     {
         // A live continuation can already be stale before its first dispatcher
         // yield. Validate before ShowPost changes the tab or selection.
@@ -615,7 +616,6 @@ public partial class ArchivePage
         focusIntent?.BeginFocus(focusRequest);
         ResourceId? threadId = _thread?.Summary.Id;
         int request = _contentRequest;
-        _readerPostId = postId;
         // This jump owns the scroll until it settled (or was superseded): ShowPost only selects, the selection anchor
         // (AnchorFocusedCard) and the frame re-fit (OnFocusedFrameChanged) stand back, and the passes below are the only offset writes.
         using ReaderScrollOwner.Jump jump = _readerScrollOwner.BeginJump(_readerInteractionRevision);
@@ -631,6 +631,14 @@ public partial class ArchivePage
             await beforeFocus();
             if (!IsCurrent()) return;
         }
+        if (prepareReplies && FindPostRow(postId) is { } replyTarget
+            && !replyTarget.RepliesLoaded && replyTarget.BacklinkCount != 0
+            && (replyTarget.RepliesExpanded || _replyAutoExpand.CanPrepareFocus(replyTarget)))
+        {
+            await LoadInlineRepliesAsync(replyTarget);
+            if (!IsCurrent()) return;
+        }
+        _readerPostId = postId;
         // The selection and the first alignment share one dispatcher turn: a layout (and a rendered frame) between them would show
         // the grown target card with the presenter's scroll anchoring applied (the old card is held, the target jumps out of view),
         // and the alignment below would then bring it back: a bounce. Here that layout runs inside UpdateLayout, unrendered.

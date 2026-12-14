@@ -43,6 +43,35 @@ public sealed class MediaGridScrollPerformanceTests(ITestOutputHelper output)
     public void MediaGridReusesDecodedThumbnailsWithinViewportBudget() => Run(() => MeasureGrid(warmCache: true));
 
     [Fact]
+    public void KeepingTheViewAfterTheLastRemovalUnmountsEveryTile() => Run(() =>
+    {
+        var rows = Enumerable.Range(0, 5).Select(index => CreateRow(index, null)).ToArray();
+        MediaPage page = new(_ => throw new InvalidOperationException("The fixture uses synthetic rows.")) { IsAvailable = true };
+        ListBox grid = page.Grid;
+        grid.ItemsSource = rows;
+        Window window = new() { Content = page, Width = 960, Height = 920 };
+        try
+        {
+            window.Show();
+            ContextGestures.Settle(window);
+            MediaTilePanel panel = Assert.IsType<MediaTilePanel>(grid.ItemsPanelRoot);
+            Assert.NotEmpty(grid.GetRealizedContainers());
+            panel.BeginKeepViewSwap(rows.Length);
+            grid.ItemsSource = Array.Empty<MediaLibraryTileRow>();
+            panel.EndKeepViewSwap();
+            ContextGestures.Settle(window);
+            Assert.Empty(grid.GetRealizedContainers());
+            Assert.Equal((0, 0), panel.MediaContainerCounts);
+            Assert.Empty(grid.GetVisualDescendants().OfType<MediaLibraryTileView>());
+        }
+        finally
+        {
+            window.Close();
+            page.EndLifetime();
+        }
+    });
+
+    [Fact]
     public void MediaGridRebindsMountedTilesAcrossDisjointViewports() => Run(() =>
     {
         MediaLibraryTileRow[] rows = Enumerable.Range(0, TileCount).Select(index => CreateRow(index, null)).ToArray();
