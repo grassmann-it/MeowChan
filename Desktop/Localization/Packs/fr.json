@@ -2605,7 +2605,7 @@
     "gallery.export": "Exporter",
     "archive.inlineUnsupported": "Pièce jointe enregistrée · cliquer pour les détails",
     "archive.search": "Rechercher",
-    "archive.searchHint": "Rechercher dans l’archive…",
+    "archive.searchHint": "Rechercher…",
     "archive.filters": "Filtres et tri",
     "archive.sourceFilter": "ID de source (toutes si vide)",
     "archive.boardFilter": "ID de tableau (tous si vide)",
