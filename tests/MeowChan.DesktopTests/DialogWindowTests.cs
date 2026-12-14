@@ -242,11 +242,11 @@ public sealed class DialogWindowTests
             window.Show();
             window.UpdateLayout();
 
-            // Padding audit §2, rank 6: the frame owns the 16 dip top inset and the 8 dip gap after a heading.
+            // The frame owns the 16 DIP top inset and the 8 DIP heading gap. Its scroll viewport also reserves a 10 DIP track.
             Assert.Equal(withHeader ? 0 : 16, frame.Margin.Top);
             Border laidOut = SidePanelDesignTests.ById<Border>(window, "DialogBodyContent");
             Assert.Equal(new Point(16, withHeader ? 16 + 24 + 8 : 16), laidOut.TranslatePoint(default, window)!.Value);
-            Assert.Equal(16, window.ClientSize.Width - 16 - laidOut.Bounds.Width);
+            Assert.Equal(16 + 10, window.ClientSize.Width - 16 - laidOut.Bounds.Width);
             Assert.Equal(16, body.Bounds.Height - laidOut.Bounds.Height);
         }
         finally { window.Close(); }

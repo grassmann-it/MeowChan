@@ -266,11 +266,13 @@ public sealed class DialogPageLimitSettingsTests : IDisposable
             ];
             foreach ((string id, string key, decimal value) in rows)
             {
+                Assert.True(editor.RevealSetting(id[..^"Input".Length]));
                 NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                     control => AutomationProperties.GetAutomationId(control) == id);
                 Assert.Equal((10m, 500m, value), (input.Minimum, input.Maximum, input.Value));
                 Assert.Equal(Texts.T(key), AutomationProperties.GetName(input));
             }
+            Assert.False(editor.HasSetting(nameof(Config.ArchiveLocalFileCheckPageSize)));
             Assert.DoesNotContain(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => AutomationProperties.GetAutomationId(control) == "ArchiveLocalFileCheckPageSizeInput");
         }

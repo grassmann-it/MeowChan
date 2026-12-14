@@ -255,7 +255,7 @@ public sealed class DiagnosticsPageTests
     });
 
     [Fact]
-    public void DiagnosticGridCellTextBlocksUseCharacterEllipsis() => BooruComponentDispatcher.Run(() =>
+    public void DiagnosticGridWrapsSummariesAndTrimsSingleLineCells() => BooruComponentDispatcher.Run(() =>
     {
         string previousLanguage = Texts.Language;
         using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -286,8 +286,12 @@ public sealed class DiagnosticsPageTests
             DataGridCell[] cells = grid.GetVisualDescendants().OfType<DataGridCell>().ToArray();
             Assert.NotEmpty(cells);
             TextBlock[] texts = cells.SelectMany(cell => cell.GetVisualDescendants().OfType<TextBlock>()).ToArray();
-            Assert.NotEmpty(texts);
-            Assert.All(texts, text =>
+            TextBlock summary = Assert.Single(texts, text => text.Text == problem.Summary);
+            Assert.Equal(TextWrapping.Wrap, summary.TextWrapping);
+            Assert.Equal(0, summary.MaxLines);
+            TextBlock[] otherCells = texts.Where(text => text != summary).ToArray();
+            Assert.NotEmpty(otherCells);
+            Assert.All(otherCells, text =>
             {
                 Assert.Equal(TextWrapping.NoWrap, text.TextWrapping);
                 Assert.Equal(TextTrimming.CharacterEllipsis, text.TextTrimming);
