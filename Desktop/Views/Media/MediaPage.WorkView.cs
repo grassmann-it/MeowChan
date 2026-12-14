@@ -246,7 +246,8 @@ public sealed partial class MediaPage
         WorkViewGate.Apply(_booruOpen, view, stateVisible: !HasFooterNavigation && _canOpenBooru?.Invoke() == true);
         // An empty library has no raster and no panels to switch; the row keeps the page menu only.
         _booruMode.IsVisible = _headerBody.IsVisible;
-        WorkViewGate.Apply(_layoutButton, view);
+        _sidebarToggles.IsVisible = _headerBody.IsVisible;
+        WorkViewGate.Apply(_layoutButton, view, stateVisible: _headerBody.IsVisible);
         _panelToggle.IsVisible = _headerBody.IsVisible && CanTogglePanel;
         WorkViewGate.Apply(_queueWalk, view, stateVisible: OpenTagQueueWalk != null);
         WorkViewGate.Apply(_taggingPageOpen, view, stateVisible: !HasFooterNavigation && OpenTaggingPage != null);
