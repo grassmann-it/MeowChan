@@ -149,10 +149,10 @@
             <Setter Property="Height" Value="22" />
         </Style>
         <Style Selector="Button.settings-reset-icon">
-            <Setter Property="MinWidth" Value="28" />
-            <Setter Property="Width" Value="28" />
-            <Setter Property="MinHeight" Value="28" />
-            <Setter Property="Height" Value="28" />
+            <Setter Property="MinWidth" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+            <Setter Property="Width" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+            <Setter Property="MinHeight" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
+            <Setter Property="Height" Value="{DynamicResource Workspace.Layout.ControlHeight.Compact}" />
             <Setter Property="Padding" Value="4,0" />
         </Style>
         <Style Selector="TextBlock.settings-limit-range">
