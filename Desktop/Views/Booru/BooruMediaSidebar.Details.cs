@@ -610,6 +610,7 @@ internal sealed partial class BooruMediaSidebar
         }
         UpdateFactsVisibility();
         RefreshArchiveThumbnail();
+        InvalidateMeasure();
     }
 
     internal void PresentArchiveThumbnail(IImage? galleryThumbnail)
@@ -785,34 +786,55 @@ internal sealed partial class BooruMediaSidebar
             double remaining = Math.Max(0, height - DockStageMetrics.HeaderHeight - MediaStageBar.Height40);
             double minimum = _showPreview ? Math.Min(_minimumStage, remaining) : 0;
             double maximum = _showPreview ? Math.Clamp(_maximumStage, minimum, remaining) : 0;
-            double naturalStage = !_showPreview ? 0
-                : StageAspect() is > 0 and double aspect
-                    ? Math.Clamp(Math.Ceiling(width / aspect), minimum, maximum)
+            double? aspect = _showPreview ? StageAspect() : null;
+            double fullWidthStage = !_showPreview ? 0
+                : aspect is > 0
+                    ? Math.Clamp(Math.Ceiling(width / aspect.Value), minimum, remaining)
                     : maximum;
+            double autoStage = Math.Min(fullWidthStage, maximum);
             double manualRoom = remaining - minimum;
-            double autoRoom = _showPreview ? Math.Max(0, remaining - naturalStage) : remaining;
             if (_sectionChoices != null)
             {
-                // Explicit Info expansion can share the room above the stage's minimum height with the tags.
-                FitSections(width, _sectionChoices.Info == true ? manualRoom : autoRoom, split: false);
+                if (CanShowBooruDetails)
+                {
+                    SectionMeasurements measured = MeasureSections(width, split: false);
+                    if (_showPreview && aspect is > 0 && (aspect.Value < 1 || Math.Ceiling(width / aspect.Value) > maximum))
+                    {
+                        // Tall images keep room for the configured leading tag rows and Info so very tall
+                        // pictures do not hide the details even when MaximumStage is large or the dock is short.
+                        double minimumVisibleDetails = measured.TagsHead + measured.InfoHead
+                            + (_sectionChoices.Tags != false ? measured.LeadingTags : 0)
+                            + (_sectionChoices.Info != false ? measured.InfoBody : 0);
+                        autoStage = Math.Min(autoStage, Math.Max(minimum, remaining - minimumVisibleDetails));
+                    }
+                    double fitRoom = _sectionChoices.Info == true ? manualRoom
+                        : _showPreview ? Math.Max(0, remaining - autoStage) : remaining;
+                    // Explicit Info expansion can share the room above the stage's minimum height with the tags.
+                    FitSections(measured, fitRoom, split: false);
+                }
                 MeasureInfo(width, manualRoom - (_tagsSection.IsVisible ? _tagHeadingLayout.DesiredSize.Height : 0));
             }
             else MeasureInfo(width, remaining - MinimumTagsHeight());
             PlaceSectionDisclosures(split: false);
+            if (Tags.Content is BooruSidebarTagGroups groups) ConfigureLeadingTagRows(groups);
             Size unconstrained = new(width, double.PositiveInfinity);
             _tagsSection.Measure(unconstrained);
             _infoSection.Measure(unconstrained);
             _collapsedSections.Measure(new Size(width, double.PositiveInfinity));
             double collapsedHeight = _collapsedSections.DesiredSize.Height;
+            double autoRoom = _showPreview ? Math.Max(0, remaining - autoStage) : remaining;
             bool hasManualOpen = _sectionChoices == null
                 ? Info.IsChecked == true || TagsOpen
                 : _sectionChoices.Tags == true || _sectionChoices.Info == true;
-            double detailsCap = _showPreview ? (hasManualOpen ? manualRoom : Math.Max(collapsedHeight, autoRoom)) : remaining;
             double openTagsHeight = _contentScroll.IsVisible ? _tagsSection.DesiredSize.Height : 0;
             double openInfoHeight = ReferenceEquals(_infoSection.Parent, _sections) ? _infoSection.DesiredSize.Height : 0;
+            double minimumOpenTags = _contentScroll.IsVisible ? Math.Min(openTagsHeight, MinimumTagsHeight()) : 0;
+            double detailsCap = !_showPreview ? remaining
+                : hasManualOpen ? Math.Min(manualRoom, Math.Max(autoRoom, collapsedHeight + openInfoHeight + minimumOpenTags))
+                : Math.Max(collapsedHeight, autoRoom);
             double openHeight = Math.Clamp(detailsCap - collapsedHeight, 0, openTagsHeight + openInfoHeight);
             double detailsHeight = Math.Min(manualRoom, collapsedHeight + openHeight);
-            _previewFrame.Height = _showPreview ? Math.Min(naturalStage, Math.Max(0, remaining - detailsHeight)) : 0;
+            _previewFrame.Height = _showPreview ? Math.Min(fullWidthStage, Math.Max(0, remaining - detailsHeight)) : 0;
             _sections.MaxHeight = openHeight;
             GalleryContentHeight = DockStageMetrics.HeaderHeight + MediaStageBar.Height40 + detailsHeight;
         }
@@ -848,9 +870,10 @@ internal sealed partial class BooruMediaSidebar
             focused.Focus(WorkspaceFocusInput.Current);
     }
 
-    private void FitSections(double width, double room, bool split)
+    private readonly record struct SectionMeasurements(double TagsHead, double InfoHead, double TagsBody, double LeadingTags, double InfoBody);
+
+    private SectionMeasurements MeasureSections(double width, bool split)
     {
-        if (_sectionChoices is not { } choices || !CanShowBooruDetails) return;
         double infoWidth = split ? DetailOptions.InfoColumnWidth : width;
         double tagsWidth = split ? Math.Max(0, width - infoWidth - SectionGap) : width;
         if (Facts.Content is MediaFactGrid facts)
@@ -879,21 +902,33 @@ internal sealed partial class BooruMediaSidebar
         double tagsBody = tags?.DesiredSize.Height + _tagsSection.Spacing ?? 0;
         double leadingTags = tags is BooruSidebarTagGroups tagGroups ? tagGroups.LeadingHeight + _tagsSection.Spacing : tagsBody;
         double infoBody = ((Facts.Content as Control)?.DesiredSize.Height + Facts.Margin.Top + Facts.Margin.Bottom ?? 0) + archiveHeight;
+        return new(tagsHead, infoHead, tagsBody, leadingTags, infoBody);
+    }
+
+    private void FitSections(double width, double room, bool split)
+    {
+        if (_sectionChoices is null || !CanShowBooruDetails) return;
+        FitSections(MeasureSections(width, split), room, split);
+    }
+
+    private void FitSections(SectionMeasurements measured, double room, bool split)
+    {
+        if (_sectionChoices is not { } choices || !CanShowBooruDetails) return;
         bool showTags;
         bool showInfo;
         if (split)
         {
-            showTags = choices.Tags ?? (!_showPreview || leadingTags <= Math.Max(0, room - tagsHead));
-            showInfo = choices.Info ?? (infoBody <= Math.Max(0, room - infoHead));
+            showTags = choices.Tags ?? (!_showPreview || measured.LeadingTags <= Math.Max(0, room - measured.TagsHead));
+            showInfo = choices.Info ?? (measured.InfoBody <= Math.Max(0, room - measured.InfoHead));
         }
         else
         {
-            double budget = Math.Max(0, room - tagsHead - infoHead);
-            if (choices.Tags == true) budget = Math.Max(0, budget - tagsBody);
-            if (choices.Info == true) budget = Math.Max(0, budget - infoBody);
-            showTags = choices.Tags ?? (!_showPreview || leadingTags <= budget);
-            if (choices.Tags == null && showTags) budget = Math.Max(0, budget - leadingTags);
-            showInfo = choices.Info ?? (infoBody <= budget);
+            double budget = Math.Max(0, room - measured.TagsHead - measured.InfoHead);
+            if (choices.Tags == true) budget = Math.Max(0, budget - measured.TagsBody);
+            if (choices.Info == true) budget = Math.Max(0, budget - measured.InfoBody);
+            showTags = choices.Tags ?? (!_showPreview || measured.LeadingTags <= budget);
+            if (choices.Tags == null && showTags) budget = Math.Max(0, budget - measured.LeadingTags);
+            showInfo = choices.Info ?? (measured.InfoBody <= budget);
         }
         if (TagsOpen != showTags) SetTagsOpen(showTags);
         if ((Info.IsChecked == true) != showInfo) ShowFacts(showInfo);
@@ -903,9 +938,13 @@ internal sealed partial class BooruMediaSidebar
     {
         if (!_tagsSection.IsVisible) return 0;
         double headerHeight = Math.Max(TagsHeader.MinHeight, _tagHeadingLayout.DesiredSize.Height);
-        if (!Tags.IsVisible || Tags.Content is not BooruSidebarTagGroups groups) return headerHeight;
-        ConfigureLeadingTagRows(groups);
-        return headerHeight + _tagsSection.Spacing + groups.LeadingHeight;
+        if (!Tags.IsVisible) return headerHeight;
+        if (Tags.Content is BooruSidebarTagGroups groups)
+        {
+            ConfigureLeadingTagRows(groups);
+            return headerHeight + _tagsSection.Spacing + groups.LeadingHeight;
+        }
+        return Tags.Content is Control content ? headerHeight + _tagsSection.Spacing + content.DesiredSize.Height : headerHeight;
     }
 
     private void ConfigureLeadingTagRows(BooruSidebarTagGroups groups)
