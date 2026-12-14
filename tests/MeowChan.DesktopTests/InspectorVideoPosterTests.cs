@@ -311,10 +311,10 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
             MediaTilePanel panel = Assert.Single(tiles.GetVisualDescendants().OfType<MediaTilePanel>());
             Assert.True(panel.Columns >= 2);
             Assert.InRange(panel.ItemWidth, minimum, maximum);
-            Assert.InRange(panel.ItemHeight, panel.ItemWidth, maximum);
             Assert.InRange(Math.Abs(panel.ItemWidth * panel.Columns - scroll.Viewport.Width), 0, 1);
-            int rows = (count + panel.Columns - 1) / panel.Columns;
-            double expectedHeight = Math.Clamp(scroll.Viewport.Height / rows, panel.ItemWidth, maximum);
+            // The Inspector uses 3:2 media cards in an 8 DIP grid gap, with the same row height for partial rows.
+            const double gap = 8;
+            double expectedHeight = (panel.ItemWidth - gap) * 2 / 3 + gap;
             Assert.InRange(Math.Abs(panel.ItemHeight - expectedHeight), 0, 1);
             if (count == 6)
             {

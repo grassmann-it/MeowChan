@@ -153,12 +153,14 @@ public sealed class KeyContextHostTests
         Window window = new() { Width = 1200, Height = 720 };
         try
         {
-            Control frame = page.DetachReader();
+            Control layout = page.DetachReader();
             ReaderMediaSidebar sidebar = page.MediaSidebar!;
             Grid pane = page.FindControl<Grid>("ArchiveReaderPane")!;
+            Grid frame = Assert.IsType<Grid>(pane.Parent);
+            Assert.Equal("ReaderLargeFrame", frame.Name);
             Assert.Same(frame, sidebar.Parent);
-            Assert.Same(frame, pane.Parent);
-            window.Content = frame;
+            Assert.Same(layout, frame.Parent);
+            window.Content = layout;
             window.Show();
             sidebar.IsVisible = true;
             sidebar.Describe("42", "example.png", "640 × 480", canOpen: true);
@@ -183,7 +185,7 @@ public sealed class KeyContextHostTests
             Assert.Equal("reader", KeyContextHost.ContextOf(press));
             Assert.Null(KeyContextHost.Current);
             window.Content = null;
-            page.AttachReader(frame);
+            page.AttachReader(layout);
         }
         finally
         {
