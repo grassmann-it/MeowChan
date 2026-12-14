@@ -29,14 +29,17 @@ internal sealed class DownloadsTitleLine : Panel
             metadata.Measure(natural);
 
         double titleRoom = Math.Max(0, width - favorite.DesiredSize.Width - gap);
-        // Keep enough title room on narrow docks even with a long source label.
-        _reservedTitleWidth = Math.Min(titleRoom, Math.Min(title.DesiredSize.Width, MinimumTitleWidth));
-        double metadataWidth = Math.Min(metadata.DesiredSize.Width, titleRoom - _reservedTitleWidth);
+        double preferredTitleWidth = Math.Min(titleRoom, Math.Min(title.DesiredSize.Width, MinimumTitleWidth));
+        double metadataWidth = Math.Min(metadata.DesiredSize.Width, titleRoom - preferredTitleWidth);
         if (status.Presentation?.Kind == ThreadStatusKind.MediaFailed)
         {
             status.Fit(compact: metadataWidth < status.DesiredSize.Width, countOnly: metadataWidth < status.DesiredSize.Width, separated: false);
             metadata.Measure(natural);
         }
+        // Keep the origin and status reachable when the preferred title width would consume their slot.
+        double narrowTitleWidth = Math.Min(preferredTitleWidth, WorkspaceMetrics.InputHeight);
+        _reservedTitleWidth = Math.Clamp(titleRoom - metadata.DesiredSize.Width, narrowTitleWidth, preferredTitleWidth);
+        metadataWidth = titleRoom - _reservedTitleWidth;
         metadata.Measure(new Size(Math.Min(metadataWidth, metadata.DesiredSize.Width), availableSize.Height));
         title.Measure(new Size(Math.Max(0, titleRoom - metadata.DesiredSize.Width), availableSize.Height));
         double desiredWidth = favorite.DesiredSize.Width + Math.Max(title.DesiredSize.Width, _reservedTitleWidth)
