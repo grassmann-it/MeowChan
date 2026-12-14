@@ -421,7 +421,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
                 Settle(window);
                 TextBlock heading = ById<TextBlock>(sidebar, "BooruMediaTagsCount");
                 Assert.Equal(Texts.T("booru.tags.sourceCount", 121), heading.Text);
-                if (sidebar.TagFilter.Bounds.Top == sidebar.TagsHeader.Bounds.Top)
+                if (sidebar.TagFilter.Bounds.Left >= sidebar.TagsHeader.Bounds.Right)
                 {
                     CheckInline();
                     double width = heading.Bounds.Width;
@@ -438,7 +438,7 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             void CheckInline()
             {
                 Assert.True(sidebar.TagFilter.IsEffectivelyVisible);
-                Assert.Equal(sidebar.TagsHeader.Bounds.Top, sidebar.TagFilter.Bounds.Top);
+                Assert.Equal(sidebar.TagsHeader.Bounds.Top + sidebar.TagFilter.Margin.Top, sidebar.TagFilter.Bounds.Top);
                 Assert.True(sidebar.TagFilter.Bounds.Left >= sidebar.TagsHeader.Bounds.Right);
                 Assert.True(sidebar.TagFilter.Bounds.Width >= 140);
             }
@@ -650,11 +650,11 @@ public sealed class BooruMediaSidebarBooruDataTests(ITestOutputHelper output)
             static void AssertValidHeaderLayout(BooruMediaSidebar sidebar, TextBlock heading, bool? expectedInline)
             {
                 AssertHeadingNotClipped(heading);
-                bool inline = sidebar.TagFilter.Bounds.Top == sidebar.TagsHeader.Bounds.Top;
+                bool inline = sidebar.TagFilter.Bounds.Left >= sidebar.TagsHeader.Bounds.Right;
                 if (expectedInline is { } expected) Assert.Equal(expected, inline);
                 if (inline)
                 {
-                    Assert.True(sidebar.TagFilter.Bounds.Left >= sidebar.TagsHeader.Bounds.Right);
+                    Assert.Equal(sidebar.TagsHeader.Bounds.Top + sidebar.TagFilter.Margin.Top, sidebar.TagFilter.Bounds.Top);
                     Assert.True(sidebar.TagFilter.Bounds.Width >= 140);
                 }
                 else
