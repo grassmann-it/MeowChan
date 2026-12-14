@@ -398,6 +398,7 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(view, Texts.T("detail.stageKeys"));
         view.PictureActivated += (_, _) => OpenInspectorStageGallery(view);
         view.GalleryRequested += (_, _) => OpenInspectorStageGallery(view);
+        view.CloseKey = "detail.stageClose";
         view.Close.Click += (_, _) => CloseInspectorMediaStage();
         view.Frame.SizeChanged += (_, _) => QueueInspectorStageUpdate();
         ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false, centeredPlay: true)

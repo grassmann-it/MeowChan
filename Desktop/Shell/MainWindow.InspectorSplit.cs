@@ -96,7 +96,8 @@ public partial class MainWindow
         };
         // r87: Downloads › Posts shows the same stage as Downloads › Media (borderless, ⓘ at the picture corner, the bar below).
         InspectorSplitMedia = InspectorStagePicture.Create("InspectorSplitMedia", docked: true, emptyTitleKey: "emptyState.media.title");
-        InspectorSplitMedia.Close.IsVisible = false;
+        InspectorSplitMedia.CloseKey = "detail.stageClose";
+        InspectorSplitMedia.Close.Click += (_, _) => CloseInspectorPostStage();
         InspectorSplitMedia.RemovePosterPlayMark();
         InspectorSplitMedia.TitleKey = "detail.mediaPane";
         InspectorSplitMedia.EmptyKey = "detail.mediaPaneEmpty";
@@ -263,6 +264,15 @@ public partial class MainWindow
         InspectorRecentList.SetExcerptLines(InspectorExcerptLineCount);
         if (split && !InspectorRecentList.DecodePaused && CanShowInspectorPreviews()) SetInspectorSplitPaused(false);
         if (!split && focusedMedia) InspectorRecentList.FocusPosts();
+    }
+
+    private void CloseInspectorPostStage()
+    {
+        string profile = _config.WorkspaceMode;
+        _config.GetLayoutProfile(profile).InspectorSplitModeOverride = InspectorSplitMode.Off;
+        ApplyInspectorSplit();
+        OpenActions.Start(() => _session.SaveViewPreferencesAsync(config =>
+            config.GetLayoutProfile(profile).InspectorSplitModeOverride = InspectorSplitMode.Off), "downloads.posts.close-stage");
     }
 
     private int InspectorPostsPercent() => 100 - _config.InspectorStagePercent(_downloadsDetailsAtBottom, InspectorSplitStacked, posts: true);
