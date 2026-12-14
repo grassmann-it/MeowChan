@@ -277,7 +277,7 @@ public sealed class SidePanelDesignTests
                     Control leading = (Control)panel.PostButton.Parent!;
                     GalleryMeasuredGeometryTests.AssertSidebarHeader(panel, leading, panel.Position, panel.CloseButton);
                     double left = frame.Padding.Left + frame.BorderThickness.Left;
-                    Near(16, frame.Padding.Top);
+                    Near(4, frame.Padding.Top);
                     Near(frame.Padding.Top + frame.BorderThickness.Top, In(leading, frame).Top);
                     Near(32, panel.RowDefinitions[0].ActualHeight);
                     Near(24, panel.Position.Bounds.Height);

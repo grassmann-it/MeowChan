@@ -239,7 +239,8 @@ internal sealed class MediaInfoBar : Grid
         _edit.Classes.Set(WorkspaceIcons.SquareClass, !label);
         _editLabel.IsVisible = label;
         _editContent.Spacing = label ? WorkspaceMetrics.Space8 : gap;
-        _edit.Width = label ? editWidth : 16 + menuSegment + 2;
+        _editContent.Children[^1].IsVisible = !narrow;
+        _edit.Width = label ? editWidth : narrow ? DockStageMetrics.CompactControl : 16 + menuSegment + 2;
         // Preserve the count and its pointer target when the icon and digits no longer fit together.
         double countMinimum = _empty.IsVisible
             ? digitsWidth + menuSegment + 2 * countInset + 2
