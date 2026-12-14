@@ -987,7 +987,15 @@ public sealed class ActionToolBarPanel : StackPanel
                 FitActions(owner, items, width, _moreSlot, correctMetrics: true);
                 ApplyProjection(owner, items);
                 measured = MeasureProjection(owner, more);
-                owner.RecordInlineActionWidths(measured.Width);
+                if (owner.RecordInlineActionWidths(measured.Width) && owner.UsesLabelPlan)
+                {
+                    // The corrected projection can bring a new face out of More.
+                    // Use its real width before settling the labels at this slot.
+                    FitActions(owner, items, width, _moreSlot, correctMetrics: true);
+                    ApplyProjection(owner, items);
+                    measured = MeasureProjection(owner, more);
+                    owner.RecordInlineActionWidths(measured.Width);
+                }
             }
             if (canFit) _fittedWidth = measured.Width;
             _separatorLayer.Measure(Size.Infinity);

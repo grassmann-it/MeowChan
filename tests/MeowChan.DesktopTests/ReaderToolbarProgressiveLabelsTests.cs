@@ -87,7 +87,14 @@ public sealed class ReaderToolbarProgressiveLabelsTests(ITestOutputHelper output
                 WindowClipGuardTests.Layout(window);
                 CheckProjection(window, bar);
                 Assert.Equal(wideStep, bar.SpaceStep);
-                Assert.Equal(wideProjection, Projection(bar));
+                Assert.Collection(Projection(bar), wideProjection.Select(expected =>
+                    (Action<(Control Item, bool Inline, bool Labelled)>)(actual =>
+                    {
+                        Assert.Same(expected.Item, actual.Item);
+                        Assert.True(expected.Inline == actual.Inline && expected.Labelled == actual.Labelled,
+                            $"{actual.Item.Name}: expected inline={expected.Inline}, label={expected.Labelled}, "
+                            + $"actual inline={actual.Inline}, label={actual.Labelled}, slot={bar.LabelDecisionWidth}.");
+                    })).ToArray());
             }
 
             // Offer the same toolbar controls the history and return states use.
