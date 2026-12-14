@@ -435,6 +435,9 @@ public sealed class BooruGalleryInlineTests
             Assert.True(sidebar.TagsOpen);
             ScrollViewer sidebarContent = sidebar.ContentScroll;
             ContextGestures.Settle(TopLevel.GetTopLevel(sidebarContent)!);
+            Button expand = Assert.Single(sidebarContent.GetVisualDescendants().OfType<Button>(),
+                button => button.Name?.StartsWith("BooruPanelTagLimit:", StringComparison.Ordinal) == true);
+            ContextGestures.KeyStroke(expand, Key.Enter, PhysicalKey.Enter);
             Button[] chips = sidebarContent.GetVisualDescendants().OfType<Button>()
                 .Where(chip => chip.Name?.StartsWith("BooruPanelTag:", StringComparison.Ordinal) == true).ToArray();
             Assert.Equal(tags.Length, chips.Length);
