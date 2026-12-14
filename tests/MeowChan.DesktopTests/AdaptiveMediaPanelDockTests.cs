@@ -945,7 +945,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(Orientation.Horizontal, grip.Orientation);
             Assert.Equal(Texts.T("media.sidebar.dock.resize"), AutomationProperties.GetName(grip));
             Assert.Equal(Texts.T("media.sidebar.dock.resizeHint"), AutomationProperties.GetHelpText(grip));
-            Assert.Equal(8, grip.Bounds.Height, 0.5);
+            Assert.Equal(AdaptiveMediaDockRules.GripHeight, grip.Bounds.Height, 0.5);
             Rect handle = PanelResizeGrip.HandleBounds(grip.Bounds.Size, grip.Orientation);
             Assert.Equal(new Size(32, 2), handle.Size);
             Assert.Equal(new Rect(grip.Bounds.Size).Center, handle.Center);
@@ -2171,7 +2171,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             sidebar.RefreshPreviewTreatment();
             Settle(window, 640, 900);
 
-            // Horizontal details keep Info open while the side dock restores its own disclosure.
+            // An explicit Info choice survives redocking between different layouts.
             Assert.True(facts.IsEffectivelyVisible);
             Rect previewBeforeFacts = sidebar.PreviewFrameForTests.Bounds;
             BooruMediaSidebarTests.ExpandInfo(sidebar, window);
@@ -2180,10 +2180,12 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
             Assert.Equal(previewBeforeFacts, sidebar.PreviewFrameForTests.Bounds);
             sidebar.ToggleFacts();
             Settle(window, 640, 900);
-            Assert.True(sidebar.Facts.IsEffectivelyVisible);
+            Assert.False(sidebar.Facts.IsEffectivelyVisible);
             Settle(window, 1280, 900);
             Assert.False(sidebar.Facts.IsEffectivelyVisible);
             Settle(window, 640, 900);
+            Assert.False(sidebar.Facts.IsEffectivelyVisible);
+            BooruMediaSidebarTests.ExpandInfo(sidebar, window);
             Assert.True(sidebar.Facts.IsEffectivelyVisible);
 
             // PanelResizeGrip resizes and resets BooruMediaSidebarDockHeight separately from shared MediaLayout.PanelWidth.
