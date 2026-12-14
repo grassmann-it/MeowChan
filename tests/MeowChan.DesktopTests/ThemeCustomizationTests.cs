@@ -232,7 +232,7 @@ public sealed class ThemeCustomizationTests
     }
 
     [Fact]
-    public void StoredOverridesApplyLiveAreGatedAndUnchangedSetsAreSkipped()
+    public void StoredOverridesApplyLiveAreGatedAndUnchangedSetsAreSkipped() => BooruComponentDispatcher.Run(() =>
     {
         var target = new ResourceDictionary();
         var host = new ThemeRuntimeHost(target, Base(ThemeTokenTheme.Dark), Base(ThemeTokenTheme.Light));
@@ -280,7 +280,7 @@ public sealed class ThemeCustomizationTests
         Assert.True(host.NeedsApply(ThemeColorOverrides.Empty));
         Assert.Equal(ThemeApplyStatus.Applied, host.ApplyOverrides(ThemeColorOverrides.Empty).Light.Status);
         Assert.Equal(Base(ThemeTokenTheme.Light).Colors["Workspace.Accent"], Brush(target, "Workspace.Accent", ThemeVariant.Light));
-    }
+    });
 
     private static string DragPreviewKey(ThemeTokenTheme theme) =>
         ThemeTokens.ForTheme(theme).Variations.First(pair => pair.Value == ThemeTokenVariation.AccentPreview).Key;

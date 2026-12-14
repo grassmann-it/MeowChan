@@ -825,7 +825,7 @@ public sealed class TaggingPageTests : IDisposable
         string progress = TaggingQueueView.ProgressText(work.Queue);
         watch.Stop();
         Assert.Equal(2_000, rows.Count);
-        Assert.Equal("Open: 2000 · Finished: 0 · Skipped: 0", progress);
+        Assert.Equal("Open: 2,000 · Finished: 0 · Skipped: 0", progress);
         // §1.8: the page opens in at most 100 ms; the list is virtualized, so reading and the rows are the cost. The test machine
         // shares its cores, so it allows ten times that.
         Assert.True(watch.ElapsedMilliseconds < 1_000, "Opening took " + watch.ElapsedMilliseconds + " ms.");

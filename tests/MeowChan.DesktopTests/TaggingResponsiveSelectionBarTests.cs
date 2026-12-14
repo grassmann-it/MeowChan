@@ -129,7 +129,7 @@ public sealed class TaggingResponsiveSelectionBarTests
                 new[]
                 {
                     TaggingCommands.ApplyStamp, TaggingCommands.MarkSkipped, TaggingCommands.MarkOpen,
-                    TaggingCommands.ContinueHere, TaggingCommands.GroupMenu, TaggingCommands.Remove
+                    TaggingCommands.ContinueHere, TaggingCommands.GroupNew, TaggingCommands.GroupRemove, TaggingCommands.Remove
                 },
                 page.SelectionMenuModel()!.Entries.Select(entry => entry.Id).ToArray());
             Assert.Single(page.Header.Children, control => ReferenceEquals(control, page.SelectionMoreButton));
@@ -302,7 +302,7 @@ public sealed class TaggingResponsiveSelectionBarTests
         Settle(window);
         Assert.False(page.IsSelectionStampPinned);
         Assert.False(page.SelectionStampButton.IsVisible);
-    }, savedEntries: true);
+    }, width: 1920, savedEntries: true);
 
     [Theory]
     [InlineData("en")]

@@ -55,16 +55,14 @@ public sealed class TaggingRowStructureTests
     {
         Grid root = Assert.IsType<Grid>(page.Content);
         Assert.Equal(3, root.ColumnDefinitions.Count);
-        Assert.Equal(2, root.Children.Count);
-        Grid column = Assert.IsType<Grid>(root.Children[0]);
-        Assert.Equal("TaggingListColumn", column.Name);
-        Assert.Equal(2, column.RowDefinitions.Count);
-        Assert.Equal("TaggingPanelHandle", root.Children[1].Name);
+        Assert.Equal(new[] { "TaggingSections", "TaggingListColumn", "TaggingPanelHandle" }, root.Children.Select(child => child.Name));
+        Grid column = Assert.IsType<Grid>(root.Children[1]);
         StackPanel sections = Find<StackPanel>(page, "TaggingSections");
-        Assert.Same(sections, column.Children[0]);
+        Assert.Same(sections, root.Children[0]);
         Assert.Equal(0, Grid.GetRow(sections));
-        Assert.Equal(1, Grid.GetRow(column.Children[1]));
-        Assert.Equal(1, Grid.GetRow(column.Children[2]));
+        Assert.Equal(1, Grid.GetRow(column));
+        Assert.Equal(2, column.Children.Count);
+        Assert.All(column.Children, child => Assert.Equal(0, Grid.GetRow(child)));
         Assert.Equal(new[] { "TaggingQueueControls", "TaggingError" }, sections.Children.Select(c => c.Name));
         StackPanel queue = Find<StackPanel>(page, "TaggingQueueControls");
         TaggingHeader header = page.Header;
@@ -87,7 +85,8 @@ public sealed class TaggingRowStructureTests
         Assert.DoesNotContain(((ILogical)header).GetLogicalDescendants().OfType<Control>(), control => control.Name == "TaggingResultCount");
         Assert.DoesNotContain(((ILogical)page).GetLogicalDescendants().OfType<Control>(), c => c.Name is "TaggingKeysHint" or "TaggingBrowseHint" or "TaggingSecondaryToolbar");
         Panel listArea = Find<Panel>(page, "TaggingListArea");
-        Assert.Equal("TaggingListSurface", Assert.Single(listArea.Children).Name);
+        Assert.Equal(new[] { "TaggingListSurface", "TaggingQueueWait" }, listArea.Children.Select(child => child.Name));
+        Assert.False(listArea.Children[1].IsVisible);
         Assert.Same(page.SelectionBar, header.Children[(int)TaggingHeaderGroup.Selection]);
         Assert.Same(page.SelectionMoreButton, header.Children[(int)TaggingHeaderGroup.More]);
         TaggingHeaderPair filters = Find<TaggingHeaderPair>(page, "TaggingResultFilters");

@@ -97,8 +97,8 @@ public sealed class TaggingQueueRowLayoutTests
             Assert.Equal(group.Name, groupLine.Text);
             Assert.True(new Rect(tile.Bounds.Size).Contains(BoundsIn(groupLine, tile)));
 
-            // Padding audit (Opus, items 2–4): both caption gaps are 4 DIP, with 8 DIP around the content and below the list.
-            Assert.Equal(8, page.Bounds.Height - BoundsIn(ById<Border>(page, "TaggingListSurface"), page).Bottom, 1);
+            // Both caption gaps are 4 DIP. The list ends at the shared page inset.
+            Assert.Equal(12, page.Bounds.Height - BoundsIn(ById<Border>(page, "TaggingListSurface"), page).Bottom, 1);
             Assert.True(page.MediaTileSizeInput!.StepBy(-1));
             foreach (MediaTileSize size in Enum.GetValues<MediaTileSize>())
             {

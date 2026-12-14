@@ -123,7 +123,7 @@ public sealed class TaggingTileBadgesTests : IDisposable
     }
 
     [Fact]
-    public void GridBadgesStayInsideTheCenteredPicture()
+    public void GridBadgesUseTheSlotAndThePlayMarkStaysOnThePicture()
     {
         Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.TaggingGrid.Anchor);
         Size slot = new(160, 124);
@@ -137,13 +137,14 @@ public sealed class TaggingTileBadgesTests : IDisposable
             Assert.Equal(slot.Width / 2, mark.Bounds.Center.X, 6);
             Assert.Equal(slot.Height / 2, mark.Bounds.Center.Y, 6);
             Rect frame = MediaBadgeLayout.PictureIn(slot, picture);
-            Assert.All(badges.View.Plan.Badges, badge => Assert.True(frame.Contains(badge.Bounds)));
+            Assert.True(frame.Contains(mark.Bounds));
+            Assert.All(badges.View.Plan.Badges, badge => Assert.True(new Rect(slot).Contains(badge.Bounds)));
             return badges.View.Plan.Badges.Where(placed => placed.Badge.Id != MediaBadgeId.PlayMark).ToArray();
         }
         PlacedBadge[] expected = Chips(landscape);
         Assert.NotEmpty(expected);
-        Assert.NotEqual(expected, Chips(portrait));
-        Assert.NotEqual(expected, Chips(wide));
+        Assert.Equal(expected, Chips(portrait));
+        Assert.Equal(expected, Chips(wide));
         Assert.All(expected, placed => Assert.True(new Rect(default, slot).Contains(placed.Bounds.BottomRight)));
         // The tile follows a changed slot with Place and the check's reach is measured against the slot.
         TaggingTileBadges tile = new();
