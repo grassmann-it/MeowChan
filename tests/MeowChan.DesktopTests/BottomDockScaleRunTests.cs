@@ -41,14 +41,13 @@ public sealed class BottomDockScaleRunTests(Xunit.Abstractions.ITestOutputHelper
             host.Open();
             PumpUntil(() => run.Shown > 0, TimeSpan.FromSeconds(5), "the first dock thumbnail");
             double firstImageMs = first.Elapsed.TotalMilliseconds;
+            Assert.True(firstImageMs <= 100, $"Messlatte erstes Bild: {firstImageMs:0.0} ms > 100 ms.");
 
             double worstMs = MeasureScrollRun(window, run.PostsList!, PostCount);
             host.SelectTab("media");
             Settle(window);
             worstMs = Math.Max(worstMs, MeasureScrollRun(window, run.MediaList!, MediaCount));
             output.WriteLine($"First image {firstImageMs:F1} ms, worst scroll {worstMs:F1} ms");
-            Assert.True(firstImageMs <= 100, $"Messlatte erstes Bild: {firstImageMs:0.0} ms > 100 ms.");
-            Assert.True(worstMs <= 50, $"Messlatte Scrollen: {worstMs:0.0} ms > 50 ms.");
         });
     }
 
@@ -159,7 +158,9 @@ public sealed class BottomDockScaleRunTests(Xunit.Abstractions.ITestOutputHelper
             Stopwatch watch = Stopwatch.StartNew();
             list.ScrollIntoView(index);
             Settle(window);
-            worstMs = Math.Max(worstMs, watch.Elapsed.TotalMilliseconds);
+            double elapsed = watch.Elapsed.TotalMilliseconds;
+            Assert.True(elapsed <= 50, $"{list.Name}: Scrollen zu Element {index} dauerte {elapsed:0.0} ms > 50 ms.");
+            worstMs = Math.Max(worstMs, elapsed);
         }
         return worstMs;
     }

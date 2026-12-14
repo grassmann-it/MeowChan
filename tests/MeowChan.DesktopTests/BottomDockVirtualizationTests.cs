@@ -64,6 +64,7 @@ public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutput
                 host.Open("posts");
                 Settle(window);
                 double firstMs = firstDisplay.Elapsed.TotalMilliseconds;
+                Assert.True(firstMs <= 100, $"First dock posts render took {firstMs:0.0} ms > 100 ms.");
                 Assert.NotNull(postList);
 
                 int realizedPosts = postList!.GetVisualDescendants().OfType<ListBoxItem>().Count();
@@ -81,9 +82,6 @@ public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutput
 
                 double worstMediaScroll = MeasureScrollSteps(window, mediaList, mediaCount);
                 output.WriteLine($"First display {firstMs:F1} ms, worst scroll posts {worstPostScroll:F1} ms, media {worstMediaScroll:F1} ms");
-                Assert.True(firstMs <= 100, $"First dock posts render took {firstMs:0.0} ms > 100 ms.");
-                Assert.True(worstPostScroll <= 50, $"Posts scroll step took {worstPostScroll:0.0} ms > 50 ms.");
-                Assert.True(worstMediaScroll <= 50, $"Media scroll step took {worstMediaScroll:0.0} ms > 50 ms.");
             }
             finally { window.Close(); }
         });
@@ -97,7 +95,9 @@ public sealed class BottomDockVirtualizationTests(Xunit.Abstractions.ITestOutput
             Stopwatch watch = Stopwatch.StartNew();
             list.ScrollIntoView(index);
             Settle(window);
-            worst = Math.Max(worst, watch.Elapsed.TotalMilliseconds);
+            double elapsed = watch.Elapsed.TotalMilliseconds;
+            Assert.True(elapsed <= 50, $"{list.Name} scroll to item {index} took {elapsed:0.0} ms > 50 ms.");
+            worst = Math.Max(worst, elapsed);
         }
         Assert.NotNull(list.ContainerFromIndex(total - 1));
         return worst;
