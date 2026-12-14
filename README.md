@@ -94,21 +94,33 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 Earlier highlights: 1.1.3 added side-by-side reading of text-only posts, animated GIFs in the media sidebars, picture look-ups with SauceNAO, IQDB or Google Lens, and background cycling with **B** in the Gallery. [1.1.3 release notes](docs/releases/v1.1.3.md)
 
-## Take a look around · 1.2.0 preview captures
+## Take a look around · 1.2.0
 
-[1.2.0 screenshots and capture notes](Assets/screenshots/1.2.0/README.md#release-screenshots)
+<a href="Assets/screenshots/1.2.0/promo-S01-reader.png"><img src="Assets/screenshots/1.2.0/promo-S01-reader.png" alt="Animated: the Gallery steps through cat photos with the arrow keys above the filmstrip."></a>
 
-<a href="Assets/screenshots/1.2.0/rc-01-downloads-inline-reply-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-01-downloads-inline-reply-en-dark.png" alt="Downloads shows a saved cat photo with the reply expanded underneath."></a>
+*Keep the whole thread in view.*
 
-*Read the reply right below the cat photo while you stay in Downloads.*
+<a href="Assets/screenshots/1.2.0/promo-S06-replies.png"><img src="Assets/screenshots/1.2.0/promo-S06-replies.png" alt="Animated: the Gallery steps through cat photos with the arrow keys above the filmstrip."></a>
 
-<a href="Assets/screenshots/1.2.0/rc-05-downloads-thread-media-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-05-downloads-thread-media-en-dark.png" alt="The Downloads Media tab shows a grid of saved cat photos next to the selected watch."></a>
+*Read replies inside Downloads.*
 
-*The Media tab gathers the photos from this cat thread in one grid.*
+<a href="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif" alt="Animated: the details panel is dragged below the list, switched to full height, and docked back on the right."></a>
 
-<a href="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png"><img src="Assets/screenshots/1.2.0/rc-03-media-gallery-filmstrip-en-dark.png" alt="A cat portrait fills the Gallery above the filmstrip of the thread’s saved photos."></a>
+*Dock the details where you need them.*
 
-*Open a photo in the Gallery and browse the saved shots in the filmstrip.*
+<a href="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif" alt="Animated: Henry in the Media sidebar; the controls fade out and leave the full photo."></a>
+
+*The controls fade away, the photo stays.*
+
+<a href="Assets/screenshots/1.2.0/gifs/meowchan-booru-save.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-booru-save.gif" alt="Animated: a Danbooru black cat in the Gallery is saved and the original replaces the preview."></a>
+
+*Save the original from Danbooru.*
+
+<a href="Assets/screenshots/1.2.0/gifs/meowchan-media-gallery.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-media-gallery.gif" alt="Animated: the Gallery steps through cat photos with the arrow keys above the filmstrip."></a>
+
+*Browse photos with the arrow keys.*
+
+[All 1.2.0 screenshots](Assets/screenshots/1.2.0/README.md#promo-screenshots) · [Release capture notes](Assets/screenshots/1.2.0/README.md#release-screenshots)
 
 ### 1.1.3 captures
 
