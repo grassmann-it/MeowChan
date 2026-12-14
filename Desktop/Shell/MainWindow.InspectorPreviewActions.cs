@@ -67,7 +67,7 @@ public partial class MainWindow
                 e.Handled = FocusInspectorPreviewTabs();
         };
         InspectorSplitMedia.InfoVisibilityChanged += () => _downloadsView?.Refresh();
-        InspectorSplitPane.Children.Add(InspectorSplitMedia.PlaceStageSections(InspectorSplitMedia, _inspectorSplitBar, allowAutomatic: false));
+        InspectorSplitPane.Children.Add(InspectorSplitMedia.PlaceStageSections(InspectorSplitMedia, _inspectorSplitBar, allowAutomatic: false, compactTabs: true));
         ConfigureInspectorSections(InspectorSplitMedia, posts: true);
     }
 

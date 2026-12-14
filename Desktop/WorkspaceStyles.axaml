@@ -2335,10 +2335,8 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrimPressed}" />
     </Style>
     <Style Selector=":is(Border).dock-controls-overlay TextBlock.media-post-file-title,
-                     :is(Border).dock-controls-overlay TextBlock#ReaderMediaSidebarMeta,
-                     :is(Border).dock-controls-overlay TextBlock#ReaderMediaSidebarFactSummary,
-                     :is(Border).dock-controls-overlay controls|InlineLinkText,
-                     controls|MediaStageBar.dock-controls-overlay controls|InlineLinkText,
+                     Border.dock-controls-overlay TextBlock.workspace-meta,
+                     controls|MediaStageBar.dock-controls-overlay TextBlock.media-stage-position,
                      :is(Panel).dock-controls-overlay ToggleButton.media-section-tab TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.OnMediaOverlayScrim}" />
     </Style>

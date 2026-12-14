@@ -50,10 +50,10 @@ internal sealed partial class ReaderMediaSidebar
 
     internal MediaInfoSection CreatePostSection() => new(MediaInfoSectionKind.Post, "media.sections.post");
 
-    private MediaInfoSections CreateStageSections(MediaInfoSection? post, bool fileOnly)
+    private MediaInfoSections CreateStageSections(MediaInfoSection? post, bool fileOnly, bool compactTabs)
     {
-        _fileSection = new(MediaInfoSectionKind.File, !fileOnly || _tagDock == null ? "media.fact.file" : "media.sections.facts");
-        _factsSection = fileOnly ? null : new(MediaInfoSectionKind.Facts, "media.sections.facts");
+        _fileSection = new(MediaInfoSectionKind.File, compactTabs || _tagDock == null ? "media.fact.file" : "media.sections.facts");
+        _factsSection = compactTabs ? new(MediaInfoSectionKind.Facts, "media.sections.facts") : null;
         _buildFactsDrawer ??= () =>
         {
             FactsFlyout.Hide();
@@ -71,7 +71,7 @@ internal sealed partial class ReaderMediaSidebar
             _tagSectionAction.IsVisible = false;
             _tagsSection.AttachHeaderAction(_tagSectionAction, fitBesideTitle: true);
         }
-        _sections = new MediaInfoSections(!fileOnly,
+        _sections = new MediaInfoSections(compactTabs,
             new[] { _tagsSection, post, _fileSection, _factsSection }.OfType<MediaInfoSection>().ToArray());
         foreach (MediaInfoSection section in _sections.Sections)
         {
@@ -115,12 +115,12 @@ internal sealed partial class ReaderMediaSidebar
     }
 
     internal MediaStageLayout PlaceStageSections(Control picture, MediaStageBar bar, MediaInfoSection? post = null,
-        bool horizontalInfo = false, bool fileOnly = false, bool allowAutomatic = true)
+        bool horizontalInfo = false, bool fileOnly = false, bool allowAutomatic = true, bool compactTabs = false)
     {
         _horizontalStageInfo = horizontalInfo;
         _allowAutomaticSections = allowAutomatic;
         _sectionBar = bar;
-        var sections = CreateStageSections(post, fileOnly);
+        var sections = CreateStageSections(post, fileOnly, compactTabs);
         bar.AttachDetails(sections, ToggleInfoPanel, () => CanConfigureAutomaticSections);
         _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo)
         {
@@ -137,8 +137,8 @@ internal sealed partial class ReaderMediaSidebar
             InfoVisibilityChanged?.Invoke();
         };
         _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
-        if (fileOnly) AttachSideTagDock(_sectionLayout);
-        else UseCompactStageChrome(_sectionLayout, externalStage: ReferenceEquals(picture, this));
+        if (compactTabs) UseCompactStageChrome(_sectionLayout, externalStage: ReferenceEquals(picture, this));
+        else AttachSideTagDock(_sectionLayout);
         AttachedToVisualTree += (_, _) => WatchSectionPrivacy();
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) RefreshStageSections(); };
         EffectiveViewportChanged += (_, _) =>

@@ -291,6 +291,7 @@ internal sealed partial class ReaderMediaSidebar
         // MenuFlyout's presenter takes the backing collection before Opening.
         MenuItem autoHide = AddCheck("autoHide", "ReaderMediaSidebarSettingsAutoHide", ToggleAutoHide);
         MenuItem mediaControls = AddCheck("mediaControls", "ReaderMediaSidebarMediaControls", ToggleMediaControlsMode);
+        mediaControls.IsVisible = false;
         AddVideoCheck("videoAutoplay", SettingsFieldId.ReaderSidebarVideoAutoplay, "settings.reader.sidebarVideoAutoplay", "play",
             config => config.ReaderSidebarVideoAutoplay, (config, value) => config.ReaderSidebarVideoAutoplay = value);
         AddVideoCheck("videoLoop", SettingsFieldId.ReaderSidebarVideoLoop, "settings.reader.sidebarVideoLoop", "repeat",
@@ -1028,7 +1029,7 @@ internal sealed partial class ReaderMediaSidebar
         bool focused = _details.IsKeyboardFocusWithin || _headBar.IsKeyboardFocusWithin || _closeFace.IsKeyboardFocusWithin;
         _idle = _idle.Observe(now, compact ? _infoPreferences.MediaControlsHideMs : _infoPreferences.ControlsIdleHideMs,
             _headBar.IsPointerOver || _details.IsPointerOver || _closeFace.IsPointerOver, _pressedPointers.Count != 0,
-            popup || focused || compact && _sectionLayout!.HoldsCompactControls, out bool hide, compact);
+            popup || focused || compact && (_sectionLayout!.HoldsCompactControls || _videoRow.IsKeyboardFocusWithin), out bool hide, compact);
         if (!hide || (!DockFoot && _decisionError.IsVisible) || HasStatus)
         {
             if (_fadeStarted.HasValue) RevealBars();

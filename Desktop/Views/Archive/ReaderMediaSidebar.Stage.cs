@@ -19,10 +19,9 @@ internal sealed partial class ReaderMediaSidebar
     private bool _dockStage, _dockStageHeader;
     private DockPictureChrome? _stageInfo, _stageFocus;
     private OverlayLayer? _stageHeaderLayer;
-    private PointerFocusReclaim? _stageFocusReclaim;
     internal bool UsesCompactStage => _sectionLayout?.IsCompactDock == true;
     private bool UseCompactStageOverlay => UsesCompactStage && _infoPreferences.UseMediaControlsOverlay && !_postWithoutMedia
-        && !(OperatingSystem.IsWindows() && _factPlayer != null);
+        && !(OperatingSystem.IsWindows() && _factPlayer?.SurfaceControl is LibVLCSharp.Avalonia.VideoView);
 
     private bool _keyboardPictureFocus;
     private (string? Medium, double Aspect)? _dockPosterAspect;
@@ -156,12 +155,14 @@ internal sealed partial class ReaderMediaSidebar
         _card.Children.Remove(_stageFactSummary);
         _stageFactSummary.MinHeight = 0;
         _stageInfo?.Child = null;
+        InfoToggle.Classes.Remove("dock-stage-info");
         _header.InsertStageInfoAction(InfoToggle);
         _stageHeaderLayer = new OverlayLayer { ZIndex = 3 };
         Grid.SetRow(_stageHeaderLayer, 1);
         _layout.Children.Add(_stageHeaderLayer);
         Control chromeOwner = externalStage ? stage : this;
-        chromeOwner.AttachedToVisualTree += (_, _) => _stageFocusReclaim ??=
+        PointerFocusReclaim? reclaim = null;
+        chromeOwner.AttachedToVisualTree += (_, _) => reclaim ??=
             PointerFocusReclaim.Attach(chromeOwner, () =>
             {
                 if (UsesCompactStage && IsEffectivelyVisible && TopLevel.GetTopLevel(this) is Window { IsActive: true })
@@ -169,8 +170,8 @@ internal sealed partial class ReaderMediaSidebar
             });
         chromeOwner.DetachedFromVisualTree += (_, _) =>
         {
-            _stageFocusReclaim?.Dispose();
-            _stageFocusReclaim = null;
+            reclaim?.Dispose();
+            reclaim = null;
         };
         if (externalStage)
         {
@@ -181,6 +182,7 @@ internal sealed partial class ReaderMediaSidebar
             stage.PointerEntered += (_, _) => OnPointerActivity();
             stage.GotFocus += (_, _) => RevealBars();
         }
+        stage.Sections.SizeChanged += (_, _) => UpdateCompactTransportInset();
         stage.Sections.PresentationChanged += () =>
         {
             if (stage.Sections.HasOpenDrawer) RevealBars();
@@ -211,6 +213,8 @@ internal sealed partial class ReaderMediaSidebar
         _headBar.Classes.Set("dock-controls-overlay", overlay);
         _headBar.Classes.Set("dock-controls-scrim", overlay);
         if (overlay) _headBar.ClearValue(BackgroundProperty);
+        Close.SetOverlayInk(overlay);
+        UpdateCompactTransportInset();
     }
 
     private void SetCompactStageControls(bool shown, bool hitTest)
@@ -219,11 +223,18 @@ internal sealed partial class ReaderMediaSidebar
         _headBar.Opacity = shown ? 1 : 0;
         _headBar.IsHitTestVisible = hitTest;
         _sectionLayout!.ShowCompactControls(shown, hitTest);
-        double bottom = hitTest && UseCompactStageOverlay ? DockStageMetrics.CompactFooterHeight : 0;
+    }
+
+    private void UpdateCompactTransportInset()
+    {
+        double bottom = UseCompactStageOverlay ? DockStageMetrics.CompactBandHeight : 0;
+        if (UseCompactStageOverlay && _sections is { IsVisible: true } sections)
+            bottom += sections.Bounds.Height;
         _videoRow.Margin = new Thickness(WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8, WorkspaceMetrics.Space8 + bottom);
     }
 
-    internal bool TryCloseStageDrawer() => UsesCompactStage && !HasBarPopup() && _sections!.CloseDrawer();
+    internal bool TryCloseStageDrawer() => UsesCompactStage && IsEffectivelyVisible && this.IsAttachedToVisualTree()
+        && !HasBarPopup() && _sections!.CloseDrawer();
 
     private void ObserveStageKey(KeyEventArgs e)
     {

@@ -93,7 +93,7 @@ internal sealed class MediaInfoSection : StackPanel
     internal event Action? BodyChanged;
     internal Action<double>? AutomaticRoomChanged { get; set; }
     private Control? _headerRow, _headerAction;
-    private StackPanel? _drawerContent;
+    private Grid? _drawerContent;
     private Rect _tabBounds;
     private bool _compactTab;
 
@@ -111,12 +111,14 @@ internal sealed class MediaInfoSection : StackPanel
             Children.Remove(row);
             Children.Insert(0, Header);
             _headerRow = null;
-            _drawerContent = new StackPanel
+            _drawerContent = new Grid
             {
-                Spacing = WorkspaceMetrics.Space4,
+                ColumnDefinitions = new("*,Auto"),
+                ColumnSpacing = WorkspaceMetrics.Space8,
                 Children = { action }
             };
-            action.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetColumn(action, 1);
+            action.VerticalAlignment = VerticalAlignment.Top;
             if (_content != null)
             {
                 _body.Child = null;
@@ -167,7 +169,7 @@ internal sealed class MediaInfoSection : StackPanel
 
     internal void AttachHeaderAction(Control action, bool fitBesideTitle = false)
     {
-        if (_headerRow != null) return;
+        if (_headerAction != null) return;
         _headerAction = action;
         _headerRow = new Grid { ColumnDefinitions = fitBesideTitle ? new("Auto,*") : new("*,Auto"), Children = { action } };
         Grid.SetColumn(action, 1);
@@ -389,6 +391,7 @@ internal sealed class MediaInfoSections : Panel
         if (compactTabs)
         {
             _tabWidths = new double[sections.Length];
+            ClipToBounds = true;
             _tabSurface = new Border { Classes = { "media-section-tabs-surface" } };
             _drawerSurface = new Border { Classes = { "media-section-drawer-surface" } };
             Children.AddRange([_drawerSurface, _tabSurface]);

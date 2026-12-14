@@ -946,7 +946,7 @@ public partial class MainWindow
                 return;
             }
             if (DismissShellMenu() || DismissReadingHistory() || DismissShellHelp() || (_gallery != null && !_gallerySuspended && _gallery.TryDismissOverlay()) ||
-                (_selectedPage == WorkspacePage.Media && !_largeReaderOpen && _mediaPage?.TryDismissPanelTagEditor(e) == true) ||
+                (_selectedPage == WorkspacePage.Media && !_largeReaderOpen && _mediaPage?.TryDismissPanelOverlay(e) == true) ||
                 (_archivePage?.TryDismissOverlay(e.Source) ?? false))
             { e.Handled = true; return; }
             if (MediaStageBar.IsPositionEditor(e.Source)) return;
@@ -974,7 +974,8 @@ public partial class MainWindow
                     e.Handled = true;
                     return;
                 }
-                if (TryDismissInspectorMediaStage())
+                if (InspectorMediaStage?.TryDismissFlyout() == true || InspectorSplitMedia?.TryDismissFlyout() == true
+                    || TryDismissInspectorMediaStage())
                 {
                     e.Handled = true;
                     return;

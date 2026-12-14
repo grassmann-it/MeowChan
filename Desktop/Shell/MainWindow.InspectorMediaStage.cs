@@ -464,7 +464,7 @@ public partial class MainWindow
         };
         information.Bind(IsVisibleProperty, post.GetObservable(IsVisibleProperty));
         _inspectorStageDrawerPost = view.CreatePostSection();
-        MediaStageLayout media = view.PlaceStageSections(view, navigation, _inspectorStageDrawerPost, allowAutomatic: false);
+        MediaStageLayout media = view.PlaceStageSections(view, navigation, _inspectorStageDrawerPost, allowAutomatic: false, compactTabs: true);
         ConfigureInspectorSections(view, posts: false);
         var content = _inspectorStageSurface = new Grid
         {

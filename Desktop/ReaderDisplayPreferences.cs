@@ -229,6 +229,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
         HoverSize = Math.Clamp(HoverSize, ReaderDisplayPreferences.HoverEnlargeSizeMinimum, ReaderDisplayPreferences.HoverEnlargeSizeMaximum),
         HoverDelayMs = Math.Clamp(HoverDelayMs, ReaderDisplayPreferences.HoverEnlargeDelayMinimum, ReaderDisplayPreferences.HoverEnlargeDelayMaximum),
         MediaSidebarInfo = Config.NormalizeSidebarInfo(MediaSidebarInfo),
+        MediaControlsHideMs = Math.Clamp(MediaControlsHideMs, Config.MediaControlsHideMsMinimum, Config.MediaControlsHideMsMaximum),
         MediaSidebarInfoMaximumShare = Math.Clamp(MediaSidebarInfoMaximumShare, Config.MediaSidebarInfoMaximumShareMinimum, Config.MediaSidebarInfoMaximumShareMaximum),
         SidebarWidth = Math.Clamp(SidebarWidth, ReaderDisplayPreferences.MediaSidebarWidthMinimum, ReaderDisplayPreferences.MediaSidebarWidthMaximum),
         SidebarPlacement = Config.NormalizeMediaSidebarPlacement(SidebarPlacement),

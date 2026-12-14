@@ -127,7 +127,7 @@ internal sealed partial class ReaderMediaSidebar
         _layout.Children.RemoveAt(index);
         Grid.SetRow(_bottomColumns, 0);
         Grid.SetRowSpan(_bottomColumns, 1);
-        MediaStageLayout stage = sections || fileOnly ? PlaceStageSections(_bottomColumns, bar, post?.Section, horizontalInfo: !fileOnly, fileOnly: fileOnly)
+        MediaStageLayout stage = sections || fileOnly ? PlaceStageSections(_bottomColumns, bar, post?.Section, horizontalInfo: !fileOnly, fileOnly: fileOnly, compactTabs: !fileOnly)
             : _sectionLayout = new MediaStageLayout(_bottomColumns, bar)
             {
                 Horizontal = _isBottomDock, PictureAspect = _keepInlineEditor ? SideStageAspect : null,
@@ -185,9 +185,9 @@ internal sealed partial class ReaderMediaSidebar
     }
 
     internal void DescribeMediaHeader(string? location, InlineLinkTarget? first = null, InlineLinkTarget? second = null,
-        string? plainOrigin = null, InlineLinkTarget? prefix = null)
+        string? plainOrigin = null, InlineLinkTarget? prefix = null, string? postLabel = null)
     {
-        _header.DescribeMediaLocation(location, first, second, plainOrigin, prefix);
+        _header.DescribeMediaLocation(location, first, second, plainOrigin, prefix, postLabel);
     }
 
     internal void SetStageHeaderCommands(Action? openThread = null, Action? showOnlyThread = null) =>

@@ -1103,7 +1103,8 @@ public sealed partial class MediaPage
             panel.DescribeMediaHeader(title);
             return;
         }
-        panel.DescribeMediaHeader(null, PanelBoardLink(entry.Thread, Current), PanelThreadLink(entry, title, Current, read, filter), title);
+        panel.DescribeMediaHeader(null, PanelBoardLink(entry.Thread, Current), PanelThreadLink(entry, title, Current, read, filter), title,
+            postLabel: entry.PostId is { } postId ? "#" + postId : null);
     }
 
     private sealed record PanelMetadata(MediaLibraryEntryState? State);
@@ -1519,6 +1520,15 @@ public sealed partial class MediaPage
             || _panel?.InvalidateTagEditor() != true) return false;
         e.Handled = true;
         return true;
+    }
+
+    internal bool TryDismissPanelOverlay(KeyEventArgs e)
+    {
+        if (TryDismissPanelTagEditor(e)) return true;
+        if (!_panelShown || _panel is not { UsesCompactStage: true } panel
+            || e.Source is not Visual source || !panel.IsVisualAncestorOf(source) && !ReferenceEquals(panel, source)
+            || MediaStageBar.IsPositionEditor(source)) return false;
+        return panel.TryDismissFlyout();
     }
 
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)

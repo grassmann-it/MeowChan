@@ -32,7 +32,7 @@ internal sealed class MediaCompactHeader : Grid
     private TextBlock? _stageSummary;
     private string? _mediaLocation;
     private InlineLinkTarget? _firstOrigin, _secondOrigin, _originPrefix;
-    private string? _plainOrigin;
+    private string? _plainOrigin, _postLabel;
     private readonly InlineLinkRow _origin = new() { Name = "ReaderMediaSidebarOriginLinks", IsVisible = false };
     private bool _stageContentExposed = true;
     private TrimTipTextBlock? _stageStatus;
@@ -177,6 +177,8 @@ internal sealed class MediaCompactHeader : Grid
             RowDefinitions[1].Height = new GridLength(1, GridUnitType.Star);
             SetRowSpan(_actions, 2);
             _metadata.VerticalAlignment = VerticalAlignment.Top;
+            _metadata.HorizontalAlignment = HorizontalAlignment.Stretch;
+            _title.MaxWidth = double.PositiveInfinity;
             UpdateStageLocation();
         }
         InvalidateMeasure();
@@ -187,15 +189,19 @@ internal sealed class MediaCompactHeader : Grid
         bool wide = _stageOverlay && width >= 504;
         RowDefinitions[0].Height = new GridLength(wide ? 40 : WorkspacePageGrid.RowHeight);
         RowDefinitions[1].Height = new GridLength(wide ? 0 : DockStageMetrics.HeaderHeight - WorkspacePageGrid.RowHeight);
+        ColumnDefinitions[0].Width = wide ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+        ColumnDefinitions[1].Width = wide ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         SetRowSpan(_actions, 1);
         SetColumn(_metadata, wide ? 1 : 0);
         SetColumnSpan(_metadata, wide ? 1 : 2);
         SetRow(_metadata, wide ? 0 : 1);
         _metadata.VerticalAlignment = VerticalAlignment.Center;
+        _metadata.HorizontalAlignment = wide ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
         _metadata.MaxWidth = wide ? width / 3 : double.PositiveInfinity;
         _metadata.Margin = wide ? new Thickness(WorkspaceMetrics.Space8, 0) : default;
         SetRowSpan(_title, 1);
         _title.VerticalAlignment = VerticalAlignment.Center;
+        _title.MaxWidth = wide ? width * 0.32 : double.PositiveInfinity;
         if (_stageSummary is { } summary)
         {
             SetColumn(summary, 2);
@@ -282,10 +288,11 @@ internal sealed class MediaCompactHeader : Grid
     }
 
     internal void DescribeMediaLocation(string? location, InlineLinkTarget? first = null, InlineLinkTarget? second = null,
-        string? plainOrigin = null, InlineLinkTarget? prefix = null)
+        string? plainOrigin = null, InlineLinkTarget? prefix = null, string? postLabel = null)
     {
         if (!_mediaStage) return;
         _mediaLocation = location;
+        _postLabel = postLabel;
         (_firstOrigin, _secondOrigin, _plainOrigin, _originPrefix) = (first, second, plainOrigin, prefix);
         UpdateStageLocation();
     }
@@ -294,7 +301,7 @@ internal sealed class MediaCompactHeader : Grid
     {
         bool exposed = _stageContentExposed && _stageStatus?.IsVisible != true;
         _origin.Present(exposed ? _firstOrigin : null, exposed ? _secondOrigin : null, exposed ? _plainOrigin : null,
-            exposed ? _originPrefix : null);
+            exposed ? _originPrefix : null, exposed ? _postLabel : null);
         Meta.Text = exposed && !_origin.IsVisible ? _mediaLocation : null;
         Meta.IsVisible = !string.IsNullOrEmpty(Meta.Text);
         ToolTip.SetTip(Meta, Meta.Text);

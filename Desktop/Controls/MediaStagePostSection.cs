@@ -34,7 +34,7 @@ internal sealed class MediaStagePostSection : Decorator
     internal MediaStagePostSection(ReaderMediaSidebar sidebar, Control picture, MediaPostRepliesView replies)
         : this(sidebar, replies)
     {
-        var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true);
+        var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true, compactTabs: true);
         layout.FitMediaSideStage = true;
         layout.PictureChromeHeight = sidebar.MediaSidePictureChromeHeight;
         sidebar.UseResponsiveMediaPicture();
