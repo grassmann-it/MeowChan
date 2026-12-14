@@ -108,7 +108,7 @@ internal sealed partial class BooruMediaSidebar
     internal bool SourceTagsAvailable => _row?.Post.Post.Fields.HasFlag(BooruFieldPresence.Tags) == true;
     internal bool TagsOpen => TagsHeader.IsChecked == true;
     internal bool ShowsSourceTagContent => Tags.IsVisible;
-    internal bool NeedsSourceTagContent => CanShowBooruDetails && (_sectionChoices?.Tags != false || TagsOpen);
+    internal bool NeedsSourceTagContent => CanShowBooruDetails && (TagsOpen || _sectionChoices is { Tags: null });
 
     internal void ConfigureSectionChoices(BooruDetailSectionChoices choices, int minimumStage,
         int maximumStage = MediaTagDockPreferences.MaximumStageDefault)
@@ -179,12 +179,25 @@ internal sealed partial class BooruMediaSidebar
         bool compact = width < 300;
         Navigation.CompactNavigation = compact;
         Actions.Margin = Navigation.IsVisible && width >= 380 ? new Thickness(8, 0, 0, 0) : default;
+        Navigation.Measure(Size.Infinity);
+        double room = width - _actionLine.Margin.Left - _actionLine.Margin.Right
+            - Navigation.DesiredSize.Width - Actions.Margin.Left - Actions.Margin.Right;
+        double iconWidth = compact ? 22 : ActionWidth;
+        Control? primary = null;
         foreach (Control action in Actions.Children)
         {
             int column = GetColumn(action);
             action.IsVisible = column switch { 0 => width >= 360, 1 => width >= 328, _ => true };
-            action.Width = column == 5 ? (compact ? CompactSaveWidth : SaveWidth) : (compact ? 22 : ActionWidth);
+            if (column == 5)
+            {
+                primary = action;
+                continue;
+            }
+            action.Width = iconWidth;
+            if (action.IsVisible) room -= iconWidth;
         }
+        if (primary != null)
+            primary.Width = Math.Min(compact ? CompactSaveWidth : SaveWidth, Math.Max(0, room));
     }
 
     private static ScrollViewer DetailsScroll(string name) => new()
@@ -798,7 +811,7 @@ internal sealed partial class BooruMediaSidebar
             double openInfoHeight = ReferenceEquals(_infoSection.Parent, _sections) ? _infoSection.DesiredSize.Height : 0;
             double openHeight = Math.Clamp(detailsCap - collapsedHeight, 0, openTagsHeight + openInfoHeight);
             double detailsHeight = Math.Min(manualRoom, collapsedHeight + openHeight);
-            _previewFrame.Height = _showPreview ? Math.Max(0, remaining - detailsHeight) : 0;
+            _previewFrame.Height = _showPreview ? Math.Min(naturalStage, Math.Max(0, remaining - detailsHeight)) : 0;
             _sections.MaxHeight = openHeight;
             GalleryContentHeight = DockStageMetrics.HeaderHeight + MediaStageBar.Height40 + detailsHeight;
         }
