@@ -63,7 +63,8 @@ internal sealed record SimilarPhotosServices(
     Func<MediaLibraryEntry, long, CancellationToken, Task>? CompareEntryAsync = null,
     int PreviewParallelism = Config.PhotoHashPreviewParallelismDefault,
     Func<Task>? EnableIndexAsync = null,
-    Func<bool>? IsIndexEnabled = null);
+    Func<bool>? IsIndexEnabled = null,
+    Func<long>? ReadIndexRevision = null);
 
 internal sealed record SimilarPhotoPresentationPolicy(Func<MediaLibraryEntry, BooruPreviewTreatment?> ReadTreatment,
     Func<bool>? IsCurrent = null)
@@ -160,6 +161,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
 {
     private static readonly TimeSpan SearchQuietPeriod = TimeSpan.FromMilliseconds(120);
     private bool _searchSuspended;
+    private long _searchedIndexRevision;
+    private readonly DispatcherTimer _indexUpdates = new() { Interval = TimeSpan.FromSeconds(1) };
     private const double ThumbnailSize = 80;
     private const double StageBelowWidth = 640;
     private const double DefaultStageWidth = 310;
@@ -356,6 +359,17 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         CommandBindings.EnsureIconBeforeText(_settingsButton, "settings");
 
         _refreshButton.Click += (_, _) => { if (_refreshButton.IsEnabled) StartSearch(); };
+        if (_services.ReadIndexRevision != null)
+        {
+            _indexUpdates.Tick += (_, _) =>
+            {
+                if (IsVisible && WindowState != WindowState.Minimized && _activeSearchTask.IsCompleted
+                    && _state is SimilarPhotosViewState.Indexing or SimilarPhotosViewState.IndexUnavailable
+                    && _services.ReadIndexRevision() != _searchedIndexRevision)
+                    _activeSearchTask = OpenActions.StartObserved(() => RunSearchAsync(refresh: true), "phash.search.progress");
+            };
+            _indexUpdates.Start();
+        }
         _settingsButton.Click += (_, _) =>
         {
             if (!IsVisible || !_settingsButton.IsEffectivelyVisible || !_settingsButton.IsEnabled
@@ -830,7 +844,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     internal Task StartSearch()
     {
         if (Volatile.Read(ref _disposed) != 0 || !IsVisible || WindowState == WindowState.Minimized) return Task.CompletedTask;
-        Task run = OpenActions.StartObserved(RunSearchAsync, "phash.search");
+        Task run = OpenActions.StartObserved(() => RunSearchAsync(), "phash.search");
         _activeSearchTask = run;
         return run;
     }
@@ -970,7 +984,7 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         ClearActionStatus();
     }
 
-    private async Task RunSearchAsync()
+    private async Task RunSearchAsync(bool refresh = false)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         long revision = ++_searchRevision;
@@ -978,12 +992,16 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
         long expectedGeneration = _services.ReadContentGeneration();
         if (CancelAndReplaceActiveRun(createNew: true) is not { } token) return;
 
-        ClearRows();
-        _lastResult = null;
-        _activeGeneration = expectedGeneration;
-        _state = SimilarPhotosViewState.Searching;
-        ClearActionStatus();
-        ApplyStateText();
+        _searchedIndexRevision = _services.ReadIndexRevision?.Invoke() ?? 0;
+        if (!refresh)
+        {
+            ClearRows();
+            _lastResult = null;
+            _activeGeneration = expectedGeneration;
+            _state = SimilarPhotosViewState.Searching;
+            ClearActionStatus();
+            ApplyStateText();
+        }
 
         try
         {
@@ -1496,6 +1514,8 @@ internal sealed class SimilarPhotosWindow : Window, IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (Dispatcher.UIThread.CheckAccess()) _indexUpdates.Stop();
+        else Dispatcher.UIThread.Post(_indexUpdates.Stop, DispatcherPriority.Send);
         _actionStatusSource = null;
         if (_languageSubscribed)
         {
