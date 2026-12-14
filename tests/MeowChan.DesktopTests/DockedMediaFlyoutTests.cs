@@ -115,7 +115,11 @@ public sealed class DockedMediaFlyoutTests
             LayoutMenuPanel Open()
             {
                 ContextGestures.Click(anchor);
-                MenuItem locations = Assert.Single(anchor.ContextMenu!.Items.OfType<MenuItem>(),
+                ContextMenu context = Assert.IsType<ContextMenu>(anchor.ContextMenu);
+                MenuItem view = Assert.Single(context.Items.OfType<MenuItem>(), item => Equals(item.Tag, "view.name"));
+                view.IsSubMenuOpen = true;
+                ContextGestures.Settle(window);
+                MenuItem locations = Assert.Single(view.Items.OfType<MenuItem>(),
                     item => Equals(item.Tag, "media.stage.overflow.Occurrences"));
                 ContextGestures.ClickMenuItem(locations, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(locations)));
                 FlyoutPresenter presenter = Assert.IsAssignableFrom<FlyoutPresenter>(PopupContentAssertions.Opened<FlyoutPresenter>(window, anchor));
@@ -183,7 +187,8 @@ public sealed class DockedMediaFlyoutTests
         Assert.False(sidebar.Details.IsEffectivelyVisible);
         Assert.Equal(0, sidebar.Details.DesiredSize.Height);
         Assert.DoesNotContain(sidebar.GetVisualDescendants().OfType<Control>(), child => child.IsEffectivelyVisible &&
-            (child is GalleryDecisionRow or MediaColorLabelEditor or QuickTagSurface || child.Name is "ReaderMediaSidebarInfoBar" or "ReaderMediaSidebarExtraFacts"));
+            (child is GalleryDecisionRow or QuickTagSurface || child.Name is "ReaderMediaSidebarInfoBar" or "ReaderMediaSidebarExtraFacts"
+                || child is MediaColorLabelEditor && !ReferenceEquals(child, sidebar.StageBar?.DirectColorEditor)));
     }
 
     internal static async Task CheckWritesAsync(DesktopSessionHost session, MediaTagSubject subject, FavoriteAssetKey key,
