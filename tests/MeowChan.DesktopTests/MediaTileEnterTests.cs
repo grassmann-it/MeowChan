@@ -402,7 +402,7 @@ public sealed class MediaTileEnterTests
             Set("_panelWanted", row);
             _page.ApplySavedPanelWidth(_page.PageLayout.PanelWidth);
             ReaderMediaSidebar panel = PanelView = Assert.IsType<ReaderMediaSidebar>(_page.Panel);
-            typeof(MediaPage).GetMethod("DescribePanel", InstanceNonPublic)!.Invoke(_page, [panel, row]);
+            typeof(MediaPage).GetMethod("DescribePanel", InstanceNonPublic)!.Invoke(_page, [panel, row, false]);
             // Without the image load, stand in for its result: the shown file was checked (73-2: actions wait for that check).
             panel.SetImageVerification(true);
 

@@ -321,7 +321,8 @@ public sealed class MediaLiveDownloadStabilityTests
 
                 // Selecting a genuinely different medium updates the sidebar target cleanly.
                 string previousMediumName = page.PanelRow!.Entry.Name!;
-                page.Grid.SelectedIndex = 0;
+                page.Grid.SelectedIndex = Enumerable.Range(0, page.Tiles.Count)
+                    .First(candidate => page.Tiles[candidate].Entry.Name != previousMediumName);
                 ContextGestures.Settle(window);
                 await BooruTestSupport.WaitAsync(() =>
                 {

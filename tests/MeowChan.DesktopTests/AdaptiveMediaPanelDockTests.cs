@@ -86,26 +86,26 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
     {
         double nominalHeight = AdaptiveMediaDockRules.ContentMinimumHeight
             + AdaptiveMediaDockRules.GripHeight
-            + AdaptiveMediaDockRules.BottomHeightMinimum; // 296 + 8 + 160 = 464
+            + AdaptiveMediaDockRules.BottomHeightMinimum; // 296 + 18 + 160 = 474
 
-        Assert.Equal(464, nominalHeight);
-        Assert.Equal(464, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: null));
-        Assert.Equal(448, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: true));
-        Assert.Equal(480, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: false));
+        Assert.Equal(474, nominalHeight);
+        Assert.Equal(474, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: null));
+        Assert.Equal(458, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: true));
+        Assert.Equal(490, AdaptiveMediaDockRules.BottomHeightThreshold(currentlyAtBottom: false));
 
-        Assert.False(AdaptiveMediaDockRules.FitsAtBottom(463));
-        Assert.True(AdaptiveMediaDockRules.FitsAtBottom(464));
-        Assert.True(AdaptiveMediaDockRules.FitsAtBottom(448, currentlyAtBottom: true));
-        Assert.False(AdaptiveMediaDockRules.FitsAtBottom(447, currentlyAtBottom: true));
-        Assert.False(AdaptiveMediaDockRules.FitsAtBottom(479, currentlyAtBottom: false));
-        Assert.True(AdaptiveMediaDockRules.FitsAtBottom(480, currentlyAtBottom: false));
+        Assert.False(AdaptiveMediaDockRules.FitsAtBottom(473));
+        Assert.True(AdaptiveMediaDockRules.FitsAtBottom(474));
+        Assert.True(AdaptiveMediaDockRules.FitsAtBottom(458, currentlyAtBottom: true));
+        Assert.False(AdaptiveMediaDockRules.FitsAtBottom(457, currentlyAtBottom: true));
+        Assert.False(AdaptiveMediaDockRules.FitsAtBottom(489, currentlyAtBottom: false));
+        Assert.True(AdaptiveMediaDockRules.FitsAtBottom(490, currentlyAtBottom: false));
 
         // Effective height clamps to [160, available - contentMin - grip].
         Assert.Equal(340, AdaptiveMediaDockRules.ClampBottomHeight(double.NaN));
         Assert.Equal(160, AdaptiveMediaDockRules.ClampBottomHeight(40));
         Assert.Equal(1200, AdaptiveMediaDockRules.ClampBottomHeight(5000));
         Assert.Equal(280, AdaptiveMediaDockRules.EffectiveBottomHeight(280, availableHeight: 780));
-        Assert.Equal(196, AdaptiveMediaDockRules.EffectiveBottomHeight(360, availableHeight: 500)); // 500 - 296 - 8 = 196
+        Assert.Equal(186, AdaptiveMediaDockRules.EffectiveBottomHeight(360, availableHeight: 500)); // 500 - 296 - 18 = 186
     }
 
     [Fact]
@@ -2156,7 +2156,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 if (expectBottom)
                 {
                     Assert.True(sidebar.SourceTagsAvailable);
-                    Assert.True(sidebar.ShowsSourceTagContent);
+                    Assert.False(sidebar.ShowsSourceTagContent);
+                    Assert.Null(sidebar.Tags.Content);
                     Rect previewRect = BooruMediaSidebarTests.In(sidebar.PreviewFrameForTests, sidebar);
                     Rect detailsRect = BooruMediaSidebarTests.In(sidebar.DetailsColumnForTests, sidebar);
                     Assert.True(previewRect.Right <= detailsRect.Left + 0.5);

@@ -171,7 +171,7 @@ public sealed class ToolbarGapPatternTests
             Assert.Equal(Token("Workspace.Accent"), ColorOf(Presenter(toolbarToggle).BorderBrush));
             toolbarToggleState.Set(":pointerover", false);
             Assert.Equal(Colors.Transparent, ColorOf(Presenter(toolbarToggle).BorderBrush));
-            Assert.True(segment.CornerRadius.TopLeft > 0);
+            Assert.Equal(0, segment.CornerRadius.TopLeft);
             Assert.Equal(0, segment.CornerRadius.TopRight);
             Assert.Equal(0, segment.CornerRadius.BottomRight);
             ControlTheme outlinedTheme = Assert.IsType<ControlTheme>(Resource(typeof(Button)));

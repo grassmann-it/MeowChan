@@ -111,7 +111,10 @@ public sealed class MediaNonBlockingIndexTests
             await page.PresentTask.WaitAsync(Deadline);
 
             Assert.Equal(2, page.ShownEntries.Count);
-            Assert.False(page.Snapshot!.Complete);
+            // The on-disk archive cache retains complete thread blocks. The corrupt block
+            // still makes the live refresh partial, and its absence must not block warm tiles.
+            Assert.Equal(seeded.Entries.Where(entry => entry.Presence == MediaLibraryPresence.Present).Select(entry => entry.Name).Order(),
+                page.ShownEntries.Select(entry => entry.Name).Order());
             Assert.False(page.IsIndexBlockingActions);
 
             WorkspaceEmptyState indexState = Find<WorkspaceEmptyState>(page, "MediaIndexState");
@@ -147,10 +150,10 @@ public sealed class MediaNonBlockingIndexTests
             Assert.Contains("media.tags.edit:" + firstRow.Entry.Name, executedCommands);
 
             // Add a new file before releasing the background build and verify it blends in without losing selection.
-            await CaptureFileAsync(profile, downloads, 4, "zeta-cat.bmp");
+            await Task.Run(() => CaptureFileAsync(profile, downloads, 4, "zeta-cat.bmp"));
             releaseLiveReader.TrySetResult();
 
-            await runningRefresh.WaitAsync(Deadline);
+            Assert.False((await runningRefresh.WaitAsync(Deadline)).Complete);
             await page.BuildTask.WaitAsync(Deadline);
             await page.PresentTask.WaitAsync(Deadline);
             ContextGestures.Settle(window);

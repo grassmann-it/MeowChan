@@ -156,7 +156,7 @@ public sealed class MediaTagDockTests
                 DateTimeOffset now = DateTimeOffset.UtcNow;
                 MediaLibraryEntry entry = new(
                     new ResourceId("4chan", "out", "1"), "Outings", 1, now, now,
-                    postId, 0, now, 0, null, "/media", "asset-" + postId, new string(hashChar, 64), 512_000,
+                    postId, 0, now, 0, null, "/media", new string(hashChar, 64), new string(hashChar, 64), 512_000,
                     "media-" + postId, "original", name, SavedMediaKind.Image, MediaLibraryPresence.Present,
                     false, false, LocalSlot: name);
                 return Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(entry));

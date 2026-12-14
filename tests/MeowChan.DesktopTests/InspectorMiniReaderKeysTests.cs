@@ -3752,7 +3752,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal("103", replyButton.Tag);
 
             Grid summary = Assert.IsType<Grid>(Part<InlineLinkText>(postRow, "RecentPostNumber").Parent);
-            Grid reply = Assert.IsType<Grid>(Assert.IsType<StackPanel>(replyButton.Content).Children[0]);
+            Grid reply = Assert.IsType<Grid>(Assert.IsAssignableFrom<StackPanel>(replyButton.Content).Children[0]);
             foreach (Grid header in new[] { summary, reply })
             {
                 TextBlock number = Assert.IsAssignableFrom<TextBlock>(header.Children[0]);

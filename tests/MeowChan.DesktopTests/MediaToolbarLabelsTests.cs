@@ -106,10 +106,10 @@ public sealed class MediaToolbarLabelsTests
         lifetime.Show();
 
         Assert.InRange(second.Bounds.Left - first.Bounds.Right, -1, 0);
-        Assert.True(first.CornerRadius.TopLeft > 0);
+        Assert.Equal(0, first.CornerRadius.TopLeft);
         Assert.Equal(0, first.CornerRadius.TopRight);
         Assert.Equal(0, second.CornerRadius.TopLeft);
-        Assert.True(second.CornerRadius.TopRight > 0);
+        Assert.Equal(0, second.CornerRadius.TopRight);
         Assert.True(first.Focus(NavigationMethod.Tab));
         Press(first, Key.Space);
         Assert.True(first.IsChecked);
@@ -283,6 +283,7 @@ public sealed class MediaToolbarLabelsTests
                 page.FindControl<StackPanel>("ReaderFindBar")!.IsVisible = true;
                 ToggleButton findOption = page.FindControl<ToggleButton>("ReaderFindMatchCase")!;
                 findOption.IsChecked = true;
+                findOption.ApplyTemplate();
                 ContextGestures.Settle(window);
                 Assert.Equal(Colors.Transparent, ColorOf(Presenter(mediaControl).BorderBrush));
                 ((IPseudoClasses)mediaControl.Classes).Set(":pointerover", true);

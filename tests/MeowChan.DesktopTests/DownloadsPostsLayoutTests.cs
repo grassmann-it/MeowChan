@@ -272,6 +272,7 @@ public sealed class DownloadsPostsLayoutTests
         ];
 
         InspectorRecentPostList list = new() { Classes = { "inspector-recent-posts", "downloads-posts" }, SplitMode = true };
+        list.SetPostThumbnailSizes(thumbnailWidth: 140, openingMediaWidth: 220, compactBelow: 520);
         list.SetReplyExpansion(Config.ReaderRepliesAlways, 12);
         list.SetPosts(posts, openingPostId: "1");
         list.SetThumbnails(new Dictionary<string, IReadOnlyList<GalleryEntry>> { ["1"] = [entry], ["3"] = [entry] });
@@ -280,8 +281,11 @@ public sealed class DownloadsPostsLayoutTests
         try
         {
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
             ContextGestures.Settle(window);
 
+            await BooruTestSupport.WaitAsync(() => posts.All(post => list.CanShowReplies(post.Id)),
+                "visible Downloads post rows admitting automatic replies");
             list.SetReplies("1", new([
                 new("11", ">>11") { Metadata = "Anonymous", Posted = "Nov 7 11:11 AM", Excerpt = ">>1", FullText = ">>1" },
                 new("12", ">>12") { Metadata = "Anonymous", Posted = "Dec 9 2:27 AM", Excerpt = longReplyText, FullText = longReplyText }
