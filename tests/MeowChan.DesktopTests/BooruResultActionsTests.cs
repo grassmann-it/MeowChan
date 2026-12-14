@@ -94,11 +94,13 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
                 };
                 fixture.View.IsPostSavedInMedia = identity =>
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     showReads++;
                     return catalog.Read().VisiblePost(identity) is { LocalAssetId.Length: > 0 };
                 };
                 fixture.View.CanFindSimilar = identity =>
                 {
+                    cancellation.ThrowIfCancellationRequested();
                     similarityReads++;
                     BooruPostRecord? record = catalog.Read().VisiblePost(identity);
                     return record is { LocalAssetId.Length: > 0 }
