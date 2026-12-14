@@ -75,7 +75,8 @@ internal static class RateAndTagWindowFixture
                 await BooruTestSupport.WaitAsync(() =>
                 {
                     window.UpdateLayout();
-                    return page.Grid.ItemCount == 1 && page.Grid.ContainerFromIndex(0) != null;
+                    return page.Grid.ItemCount == 1 && page.Grid.ContainerFromIndex(0) != null
+                        && page.Tiles is [{ } tile] && tile.Occurrences.Count == (duplicateBytes ? 2 : 1);
                 }, "the Media page to show the saved picture");
                 page.Grid.SelectedIndex = 0;
                 try { await test(window, page, session); }

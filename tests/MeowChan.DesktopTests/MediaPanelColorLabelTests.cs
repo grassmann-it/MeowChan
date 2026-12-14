@@ -72,7 +72,7 @@ public sealed class MediaPanelColorLabelTests
             BooruReviewTestPlatform.Resize(window, 1440);
             page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
             await WaitForEditorAsync(first);
-            MediaColorLabelEditor editor = Assert.IsType<MediaColorLabelEditor>(page.Panel?.ColorLabelEditor);
+            MediaColorLabelEditor editor = Assert.IsType<MediaColorLabelEditor>(page.Panel?.StageBar?.DirectColorEditor);
             Assert.True(editor.Focus());
             window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
             window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
@@ -81,7 +81,7 @@ public sealed class MediaPanelColorLabelTests
             PopupContentAssertions.Rendered(menu.Popup, "Media color label");
 
             MenuItem Choice(string suffix) => Assert.Single(menu.Items.OfType<MenuItem>(), item =>
-                AutomationProperties.GetAutomationId(item) == "MediaPanelColorLabel" + suffix);
+                AutomationProperties.GetAutomationId(item) == editor.Name + suffix);
             void Click(MenuItem item)
             {
                 Assert.True(item.IsEnabled);
@@ -127,7 +127,7 @@ public sealed class MediaPanelColorLabelTests
                 await WaitAsync(() => page.Panel is { CanUseMediaActions: true, Load.ShownSource: { } source }
                     && source == new PixelSize(17, 11), "the verified 17×11 preview");
                 Assert.True(page.PanelRow?.State?.LabelKnown == true);
-                await WaitAsync(() => page.Panel?.ColorLabelEditor is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
+                await WaitAsync(() => page.Panel?.StageBar?.DirectColorEditor is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true },
                     "the enabled color label editor");
             }
 
@@ -150,6 +150,13 @@ public sealed class MediaPanelColorLabelTests
             Assert.False(page.IsPanelCollapsedByWidth);
             Assert.True(page.IsPanelShown);
             Assert.True(page.IsPanelAtBottom);
+            // A single item's R command uses the visible stage. Hiding it exercises the narrow popup fallback.
+            if (!grouped)
+            {
+                page.ApplyLayout(page.PageLayout with { Panel = false }, save: false);
+                ContextGestures.Settle(window);
+                Assert.False(page.IsPanelShown);
+            }
             Control selectedTile = Assert.IsAssignableFrom<Control>(page.Grid.ContainerFromIndex(page.Grid.SelectedIndex));
             Assert.True(selectedTile.Focus());
             Assert.True(page.Grid.IsKeyboardFocusWithin);
@@ -198,6 +205,8 @@ public sealed class MediaPanelColorLabelTests
         MediaColorLabelEditor editor = new();
         editor.Configure(() => true, true, "red", async _ => { });
         Window window = new() { Content = editor, Width = 200, Height = 100, RequestedThemeVariant = ThemeVariant.Dark, Classes = { MotionPolicy.OffClass } };
+        window.Resources.ThemeDictionaries.Add(ThemeVariant.Light, new ResourceDictionary { ["Workspace.MediaLabel.red"] = Colors.DarkRed });
+        window.Resources.ThemeDictionaries.Add(ThemeVariant.Dark, new ResourceDictionary { ["Workspace.MediaLabel.red"] = Colors.LightCoral });
         string previousLanguage = Texts.Language;
         try
         {
@@ -229,18 +238,18 @@ public sealed class MediaPanelColorLabelTests
             window.Resources["Workspace.Type.Body.Size"] = 28d;
             foreach (ThemeVariant theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
             {
-                (string Color, Ellipse Swatch, IBrush? Fill)[] before = swatches.Select(entry => (entry.Color, entry.Swatch, entry.Swatch.Fill)).ToArray();
+                Color previousRed = Assert.IsAssignableFrom<ISolidColorBrush>(swatch.Fill).Color;
                 window.RequestedThemeVariant = theme;
                 Dispatcher.UIThread.RunJobs();
                 Assert.Equal(theme, editor.ActualThemeVariant);
-                foreach ((string color, Ellipse icon, IBrush? fill) in before)
+                foreach ((string color, Ellipse icon) in swatches)
                 {
                     Assert.Equal(1, icon.StrokeThickness);
-                    Assert.NotSame(fill, icon.Fill);
                     Color label = MediaLabelText.Of(editor, color);
                     Assert.NotEqual(default, label);
                     Assert.Equal(label, Assert.IsAssignableFrom<ISolidColorBrush>(icon.Fill).Color);
                 }
+                Assert.NotEqual(previousRed, Assert.IsAssignableFrom<ISolidColorBrush>(swatch.Fill).Color);
                 Assert.IsAssignableFrom<ISolidColorBrush>(swatch.Stroke);
 
                 Texts.SetLanguage(theme == ThemeVariant.Light ? "de" : "en");
