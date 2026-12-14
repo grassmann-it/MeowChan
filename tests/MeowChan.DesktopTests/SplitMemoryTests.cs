@@ -74,10 +74,10 @@ public sealed class SplitMemoryTests
         Assert.Equal(440, store[spec.Key]);
         Assert.Equal(1, writes);
 
-        // Keyboard arrows step by 16 DIP, Home=max, End=min, Enter=reset.
+        // Keyboard arrows step by 8 DIP, Home=max, End=min, Enter=reset.
         Assert.True(memory.TryHandleKey(Key.Left, Orientation.Vertical, invertDelta: true, canPersist: true, availableMaximum: 600));
-        Assert.Equal(456, memory.Desired);
-        Assert.Equal(456, store[spec.Key]);
+        Assert.Equal(448, memory.Desired);
+        Assert.Equal(448, store[spec.Key]);
 
         Assert.True(memory.TryHandleKey(Key.Home, Orientation.Vertical, invertDelta: true, canPersist: true, availableMaximum: 600));
         Assert.Equal(600, memory.Desired);
@@ -177,14 +177,14 @@ public sealed class SplitMemoryTests
             Press(grip, Key.Left);
             Press(grip, Key.Left);
             Layout(firstWindow);
-            Assert.Equal(392, split.ColumnDefinitions[1].Width.Value, 1);
-            Assert.Equal(392, store[DiagnosticsPage.RightSplitSpec.Key]);
+            Assert.Equal(376, split.ColumnDefinitions[1].Width.Value, 1);
+            Assert.Equal(376, store[DiagnosticsPage.RightSplitSpec.Key]);
 
             // Narrowing into stacked mode must not overwrite the saved right width.
             int writesBeforeNarrow = writes;
             ResizeWindow(firstWindow, 800, 820);
             Assert.Equal(writesBeforeNarrow, writes);
-            Assert.Equal(392, store[DiagnosticsPage.RightSplitSpec.Key]);
+            Assert.Equal(376, store[DiagnosticsPage.RightSplitSpec.Key]);
             Assert.Equal(Orientation.Horizontal, grip.Orientation);
             Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default, split.RowDefinitions[1].Height.Value, 1);
 
@@ -192,20 +192,20 @@ public sealed class SplitMemoryTests
             Assert.True(grip.Focus());
             Press(grip, Key.Up);
             Layout(firstWindow);
-            Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default + 16, split.RowDefinitions[1].Height.Value, 1);
-            Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default + 16, store[DiagnosticsPage.BottomSplitSpec.Key]);
-            Assert.Equal(392, store[DiagnosticsPage.RightSplitSpec.Key]);
+            Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default + 8, split.RowDefinitions[1].Height.Value, 1);
+            Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default + 8, store[DiagnosticsPage.BottomSplitSpec.Key]);
+            Assert.Equal(376, store[DiagnosticsPage.RightSplitSpec.Key]);
 
             // Tight short window must not write either key.
             int writesBeforeTight = writes;
             ResizeWindow(firstWindow, 640, 420);
             Assert.Equal(writesBeforeTight, writes);
-            Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default + 16, store[DiagnosticsPage.BottomSplitSpec.Key]);
+            Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default + 8, store[DiagnosticsPage.BottomSplitSpec.Key]);
 
             // Returning to wide restores the remembered right width without writing.
             ResizeWindow(firstWindow, 1400, 820);
             Assert.Equal(writesBeforeTight, writes);
-            Assert.Equal(392, split.ColumnDefinitions[1].Width.Value, 1);
+            Assert.Equal(376, split.ColumnDefinitions[1].Width.Value, 1);
 
             // Light/Dark theme switch keeps the grip valid and visible.
             firstWindow.RequestedThemeVariant = ThemeVariant.Light;
@@ -231,7 +231,7 @@ public sealed class SplitMemoryTests
             SelectFirstDiagnostic(second);
             Layout(secondWindow);
             Assert.True(restoredGrip.IsVisible);
-            Assert.Equal(392, restoredSplit.ColumnDefinitions[1].Width.Value, 1);
+            Assert.Equal(376, restoredSplit.ColumnDefinitions[1].Width.Value, 1);
 
             // Reset via Enter restores default width and clears the stored override.
             Assert.True(restoredGrip.Focus());
@@ -242,7 +242,7 @@ public sealed class SplitMemoryTests
 
             // Stacked height still survived restart.
             ResizeWindow(secondWindow, 800, 820);
-            Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default + 16, restoredSplit.RowDefinitions[1].Height.Value, 1);
+            Assert.Equal(DiagnosticsPage.BottomSplitSpec.Default + 8, restoredSplit.RowDefinitions[1].Height.Value, 1);
 
             // Reset via ResetRequested (double-click path) restores default height.
             restoredGrip.ResetRequested!.Invoke();
@@ -385,8 +385,8 @@ public sealed class SplitMemoryTests
             Press(sourcesGrip, Key.Right);
             Press(sourcesGrip, Key.Right);
             Layout(firstWindow);
-            Assert.Equal(392, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
-            Assert.Equal(392, store[SourcesPage.ListSplitSpec.Key]);
+            Assert.Equal(376, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(376, store[SourcesPage.ListSplitSpec.Key]);
             Assert.False(store.ContainsKey(PluginsPage.ListSplitSpec.Key));
 
             // Narrow drill-down (<= 900) hides grip, collapses col 0, and never writes.
@@ -396,13 +396,13 @@ public sealed class SplitMemoryTests
             Assert.False(sourcesGrip.IsVisible);
             Assert.Equal(0, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
             Assert.Equal(0, sourcesSplit.ColumnSpacing, 1);
-            Assert.Equal(392, store[SourcesPage.ListSplitSpec.Key]);
+            Assert.Equal(376, store[SourcesPage.ListSplitSpec.Key]);
 
             // Widening restores Sources width without writing.
             ResizeWindow(firstWindow, 1280, 800);
             Assert.Equal(writesBeforeNarrow, writes);
             Assert.True(sourcesGrip.IsVisible);
-            Assert.Equal(392, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(376, sourcesSplit.ColumnDefinitions[0].Width.Value, 1);
 
             // Switch to All Plugins: Plugins grip appears with default 360 and saves independently.
             plugins.SetFilter(SourcesPluginsFilter.AllPlugins);
@@ -413,9 +413,9 @@ public sealed class SplitMemoryTests
             Assert.True(pluginsGrip.Focus());
             Press(pluginsGrip, Key.Right);
             Layout(firstWindow);
-            Assert.Equal(376, pluginsSplit.ColumnDefinitions[0].Width.Value, 1);
-            Assert.Equal(376, store[PluginsPage.ListSplitSpec.Key]);
-            Assert.Equal(392, store[SourcesPage.ListSplitSpec.Key]);
+            Assert.Equal(368, pluginsSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(368, store[PluginsPage.ListSplitSpec.Key]);
+            Assert.Equal(376, store[SourcesPage.ListSplitSpec.Key]);
 
             // Narrow drill-down on Plugins hides grip and never writes.
             int writesBeforeNarrowPlugins = writes;
@@ -423,7 +423,7 @@ public sealed class SplitMemoryTests
             Assert.Equal(writesBeforeNarrowPlugins, writes);
             Assert.False(pluginsGrip.IsVisible);
             Assert.Equal(0, pluginsSplit.ColumnDefinitions[0].Width.Value, 1);
-            Assert.Equal(376, store[PluginsPage.ListSplitSpec.Key]);
+            Assert.Equal(368, store[PluginsPage.ListSplitSpec.Key]);
 
             // Light/Dark theme switch in wide mode keeps grips visible.
             ResizeWindow(firstWindow, 1280, 800);
@@ -451,7 +451,7 @@ public sealed class SplitMemoryTests
             Grid restoredPluginsSplit = restoredPlugins.FindControl<Grid>("PluginSplit")!;
             PanelResizeGrip restoredPluginsGrip = restoredPlugins.FindControl<PanelResizeGrip>("PluginSplitGrip")!;
 
-            Assert.Equal(392, restoredSourcesSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(376, restoredSourcesSplit.ColumnDefinitions[0].Width.Value, 1);
             Assert.True(restoredSourcesGrip.Focus());
             Press(restoredSourcesGrip, Key.Enter);
             Layout(secondWindow);
@@ -460,7 +460,7 @@ public sealed class SplitMemoryTests
 
             restoredPlugins.SetFilter(SourcesPluginsFilter.AllPlugins);
             Layout(secondWindow);
-            Assert.Equal(376, restoredPluginsSplit.ColumnDefinitions[0].Width.Value, 1);
+            Assert.Equal(368, restoredPluginsSplit.ColumnDefinitions[0].Width.Value, 1);
             restoredPluginsGrip.ResetRequested!.Invoke();
             Layout(secondWindow);
             Assert.Equal(PluginsPage.ListPaneWidth, restoredPluginsSplit.ColumnDefinitions[0].Width.Value, 1);

@@ -232,8 +232,9 @@ public sealed class SourcesPluginsDesktopContractTests
         Assert.Contains("if (!busy && !_busy && _testStatusKey == null)", combined); // do not erase a plugin operation's result
         string source = Read("Desktop/Views/Sources/SourcesPage.axaml.cs");
         Assert.Contains("internal bool IsBusy => _busy || SourcePluginManagement.IsBusy;", source);
-        Assert.Contains("watchSummary.Text = row.Summary;", source);
-        Assert.Contains("watchSummary.IsVisible = row.Stats == null;", source);
+        Assert.Contains("watchSummary.Text = loadingWatches ? Texts.T(\"reader.sidebar.loading\") : row.Summary;", source);
+        Assert.Contains("watchSummary.IsVisible = loadingWatches || row.Stats == null;", source);
+        Assert.Contains("SourceStats.IsVisible = !loadingWatches && row.Stats != null;", source);
         Assert.Contains("row.Descriptor.CaptureAvailable", source);
     }
 

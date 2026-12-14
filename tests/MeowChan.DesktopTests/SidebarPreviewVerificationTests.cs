@@ -198,18 +198,20 @@ public sealed class SidebarPreviewVerificationTests
                 {
                     await ShowSidebarAsync(window, host, thread.Summary.Id);
                     string placeholder = Texts.T(wrongSha ? "reader.sidebar.unavailable" : "archive.tooLarge");
-                    await WaitAsync(window, () => Find<TextBlock>(window, "ReaderMediaSidebarStatus")?.Text == placeholder
-                        && Find<Image>(window, "ReaderMediaSidebarPicture", visibleOnly: false)?.Source == null, $"the {host} preview to report {placeholder}");
-                    if (host == "Media" && !wrongSha)
-                        await WaitAsync(window, () => Find<TextBlock>(window, "MediaTilePreviewStatus")?.Text == placeholder,
-                            "the Media tile to report the same pixel-limit reason as the sidebar");
-
                     ReaderMediaSidebar sidebar = host switch
                     {
                         "Reader" => Assert.IsType<ReaderMediaSidebar>(window.ArchivePage.MediaSidebar),
                         "Media" => Assert.IsType<ReaderMediaSidebar>(window.MediaPageForTests?.Panel),
                         _ => Visible<ReaderMediaSidebar>(window, "TaggingPanel")
                     };
+                    await WaitAsync(window, () => sidebar.GetVisualDescendants().OfType<WorkspaceEmptyState>()
+                        .Any(state => state.Name == "ReaderMediaSidebarEmptyState" && state.IsEffectivelyVisible && state.Sentence?.Text == placeholder)
+                        && Find<Image>(window, "ReaderMediaSidebarPicture", visibleOnly: false) is { Source: null },
+                        $"the {host} preview to report {placeholder}");
+                    if (host == "Media" && !wrongSha)
+                        await WaitAsync(window, () => Find<TextBlock>(window, "MediaTilePreviewStatus")?.Text == placeholder,
+                            "the Media tile to report the same pixel-limit reason as the sidebar");
+
                     ToggleButton favorite = sidebar.FavoriteButton;
                     const string tag = "sidebarpreviewfixture";
                     if (host == "Tagging")

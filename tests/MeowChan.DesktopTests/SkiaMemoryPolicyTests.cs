@@ -197,7 +197,7 @@ public sealed class SkiaMemoryPolicyTests
     }
 
     private static NumericUpDown FindNumber(SettingsEditor editor, string automationId) =>
-        Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
+        Assert.Single(editor.SettingsFormControls().OfType<NumericUpDown>(),
             control => AutomationProperties.GetAutomationId(control) == automationId);
 
     private static void ResetRow(SettingsEditor editor, Control input) =>

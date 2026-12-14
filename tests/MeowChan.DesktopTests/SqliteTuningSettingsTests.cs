@@ -126,7 +126,7 @@ public sealed class SqliteTuningSettingsTests : IDisposable
         setting.Set(config, maximum);
 
         using SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
-        NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
+        NumericUpDown input = Assert.Single(editor.SettingsFormControls().OfType<NumericUpDown>(),
             control => AutomationProperties.GetAutomationId(control) == name + "Input");
         Assert.Equal(((decimal)minimum, (decimal)maximum, (decimal?)maximum), (input.Minimum, input.Maximum, input.Value));
         Assert.False(string.IsNullOrWhiteSpace(AutomationProperties.GetName(input)));
