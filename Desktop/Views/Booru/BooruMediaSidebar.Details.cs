@@ -823,7 +823,6 @@ internal sealed partial class BooruMediaSidebar
     private void FitSections(double width, double room, bool split)
     {
         if (_sectionChoices is not { } choices || !CanShowBooruDetails) return;
-        SetCompactInfo(false);
         double infoWidth = split ? DetailOptions.InfoColumnWidth : width;
         double tagsWidth = split ? Math.Max(0, width - infoWidth - SectionGap) : width;
         if (Facts.Content is MediaFactGrid facts)
