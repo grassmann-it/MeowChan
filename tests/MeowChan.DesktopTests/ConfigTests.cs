@@ -1177,8 +1177,8 @@ public sealed class ConfigTests
     [InlineData(720, 1920, 560)]
     [InlineData(288, 1920, 560)]
     [InlineData(559.8, 1920, 880)]
-    [InlineData(560, 1280, 792)]
-    [InlineData(792, 1280, 320)]
+    [InlineData(560, 1280, 782)]
+    [InlineData(782, 1280, 320)]
     public void TheSplitterDoubleClickCyclesThreeSizesWithinTheAvailableWidth(double current, double width, double expected) =>
         Assert.Equal(expected, MainWindow.NextInspectorDockWidth(current, width));
 

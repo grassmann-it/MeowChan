@@ -17,10 +17,12 @@ public sealed class ContextYieldTests
     private static KeyEventArgs Press(Key key, KeyModifiers modifiers = KeyModifiers.None) => new() { Key = key, KeyModifiers = modifiers };
 
     [Theory, MemberData(nameof(Platforms))]
-    public void ViewDefaultsYieldToSavedAltVButExplicitDuplicatesStillConflict(ShortcutPlatform platform)
+    public void ViewDefaultsYieldToSavedPlatformGesturesButExplicitDuplicatesStillConflict(ShortcutPlatform platform)
     {
         var fresh = EffectiveShortcutBindings.Build(null, platform);
-        var key = Press(Key.V, KeyModifiers.Alt);
+        bool mac = platform == ShortcutPlatform.MacOS;
+        var key = Press(Key.V, mac ? KeyModifiers.Control | KeyModifiers.Meta : KeyModifiers.Alt);
+        ShortcutGesture gesture = ShortcutGesture.Parse(mac ? "Control+Primary+V" : "Alt+V");
         foreach (var (context, view, owner) in new[]
         {
             ("tagging", "tagging.view", "tagging.start"),
@@ -32,7 +34,7 @@ public sealed class ContextYieldTests
         })
         {
             Assert.True(fresh.Matches(key, view, context), view);
-            var saved = new ShortcutBindingsSection().Set(owner, [ShortcutGesture.Parse("Alt+V")]);
+            var saved = new ShortcutBindingsSection().Set(owner, [gesture]);
             var migrated = EffectiveShortcutBindings.Build(saved, platform);
             Assert.DoesNotContain(migrated.Issues, issue => issue.BlocksSave);
             Assert.True(migrated.Matches(key, owner, context), owner);
@@ -42,8 +44,16 @@ public sealed class ContextYieldTests
             Assert.Contains(migrated.Issues, issue => issue.CommandId == view && issue.OtherCommandId == owner
                 && issue.Reason?.Code == "defaultYields" && !issue.BlocksSave);
 
-            var duplicate = EffectiveShortcutBindings.Build(saved.Set(view, [ShortcutGesture.Parse("Alt+V")]), platform);
+            var duplicate = EffectiveShortcutBindings.Build(saved.Set(view, [gesture]), platform);
             Assert.Contains(duplicate.Issues, issue => issue.BlocksSave && issue.Reason?.Code == "conflictingActions");
+
+            if (mac)
+            {
+                var legacy = EffectiveShortcutBindings.Build(saved.Set(owner, [ShortcutGesture.Parse("Alt+V")]), platform);
+                Assert.True(legacy.Matches(Press(Key.V, KeyModifiers.Alt), owner, context), owner);
+                Assert.True(legacy.Matches(key, view, context), view);
+                Assert.DoesNotContain(legacy.Issues, issue => issue.BlocksSave);
+            }
         }
     }
 
