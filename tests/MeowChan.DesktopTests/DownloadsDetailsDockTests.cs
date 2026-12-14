@@ -220,10 +220,12 @@ public sealed class DownloadsDetailsDockTests
         flyout.ShowAt(button);
         fixture.Layout();
         var menu = Assert.IsType<LayoutMenuPanel>(Assert.IsType<ScrollViewer>(flyout.Content).Content);
-        Assert.Equal(new[] { MediaPanelKeys.PlacementLeftCommandId, MediaPanelKeys.PlacementRightCommandId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelKeys.PlacementTopCommandId, MediaPanelKeys.PlacementAutoCommandId },
+        Assert.Equal(new[] { MediaPanelKeys.PlacementLeftCommandId, MediaPanelKeys.PlacementRightCommandId, MediaPanelKeys.PlacementTopCommandId, MediaPanelKeys.PlacementBottomCommandId, MediaPanelKeys.PlacementAutoCommandId },
             menu.Model!.Interactive.Where(row => row.CommandId != null).Select(row => row.CommandId));
         Assert.True(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!.Focus(NavigationMethod.Tab));
         Press(menu.ButtonOf(MediaLayoutMenu.PanelSideRightId)!, Key.Down);
+        Assert.True(menu.ButtonOf(MediaLayoutMenu.PanelPlacementTopId)!.IsFocused);
+        Press(menu.ButtonOf(MediaLayoutMenu.PanelPlacementTopId)!, Key.Down);
         Assert.True(menu.ButtonOf(MediaLayoutMenu.PanelPlacementBottomId)!.IsFocused);
 
         Click(menu.ButtonOf(MediaLayoutMenu.PanelSideLeftId)!);
@@ -512,7 +514,7 @@ public sealed class DownloadsDetailsDockTests
         Assert.True(progress.IsEffectivelyVisible);
         Assert.StartsWith("0/0", progress.Text);
         Assert.False(Assert.Single(progress.TextLayout.TextLines).HasCollapsed);
-        Assert.Equal(56, dock.Bounds.Height + grip.Bounds.Height, 1);
+        Assert.Equal(DetailsDockRules.BarHeight, dock.Bounds.Height + grip.Bounds.Height, 1);
         Click(collapse);
         fixture.Layout();
         Assert.Equal(custom, dock.Bounds.Height, 1);
@@ -576,7 +578,7 @@ public sealed class DownloadsDetailsDockTests
     });
 
     [Fact]
-    public void RightDockKeepsStatusWithTheSourceBelowTheTitle() => RunWithGrid(fixture =>
+    public void RightDockKeepsStatusWithTheSourceBesideTheTitle() => RunWithGrid(fixture =>
     {
         Open(fixture, 1240, 820);
         Border panel = fixture.Find<Border>("WorkspaceInspector");
@@ -587,7 +589,8 @@ public sealed class DownloadsDetailsDockTests
         Assert.Same(fixture.Find<Grid>("WorkspaceContentGrid"), panel.GetVisualParent());
         Assert.False(fixture.Find<Control>("DownloadsDetailsGrip").IsEffectivelyVisible);
         Assert.InRange(Math.Abs(CenterY(close, panel) - CenterY(title, panel)), 0, 7);
-        Assert.True(CenterY(source, panel) > CenterY(title, panel));
+        Assert.InRange(Math.Abs(CenterY(source, panel) - CenterY(title, panel)), 0, 2);
+        Assert.True(source.TranslatePoint(default, panel)!.Value.X >= title.TranslatePoint(default, panel)!.Value.X + title.Bounds.Width);
         Assert.InRange(Math.Abs(CenterY(status, panel) - CenterY(source, panel)), 0, 2);
         Assert.True(status.Bounds.Height >= 28);
         Assert.Contains("ghost", close.Classes);
