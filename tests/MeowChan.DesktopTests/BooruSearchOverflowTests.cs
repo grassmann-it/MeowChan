@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
 using MeowChan.Booru;
+using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
@@ -51,11 +52,10 @@ public sealed class BooruSearchOverflowTests
         Button submit = Find<Button>(page, BooruWorkbenchView.SubmitName);
         Button filter = Find<Button>(page, BooruWorkbenchView.SearchOverflowName);
         Control row = Find<Control>(page, "BooruSearchToolbar");
-        // r30-booru-nav-unified: single-row 800 DIP reserves the unified item/page navigation (CompactFieldMinimum = 96).
-        Assert.True(input.Bounds.Width >= (width < 1000 ? 96 : 320), $"Field width at {width} DIP: {input.Bounds.Width} DIP");
+        Assert.True(input.Bounds.Width >= (width < 1000 ? 160 : 320), $"Field width at {width} DIP: {input.Bounds.Width} DIP");
         Assert.InRange(InWindow(row).Right - InWindow(filter).Right, -1, 1);
-        Assert.InRange(InWindow(submit).Left - InWindow(input).Right, 5, 7);
-        Assert.InRange(InWindow(filter).Left - InWindow(submit).Right, 5, 7);
+        Assert.InRange(InWindow(submit).Left - InWindow(input).Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
+        Assert.InRange(InWindow(filter).Left - InWindow(submit).Right, WorkspaceMetrics.Space8 - 1, WorkspaceMetrics.Space8 + 1);
         Assert.InRange(Math.Abs(InWindow(filter).Center.Y - InWindow(submit).Center.Y), 0, 1);
         Assert.True(filter.Focusable && filter.IsTabStop);
         Assert.False(Find<Button>(page, BooruWorkbenchView.AlternateSubmitName).IsEffectivelyVisible);

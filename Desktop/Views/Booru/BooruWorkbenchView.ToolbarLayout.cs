@@ -183,6 +183,7 @@ internal sealed partial class BooruWorkbenchView
         private const double NarrowPage = 1000;
         private const double TightGapPage = 900;
         private const double WrapPage = 640;
+        private const double CompactSearchPage = 360;
         internal const int ModeTier = 1, IconViewTier = 2, IconDetailsTier = 3, IconSearchTier = 4, CompactTier = 5, ShortSourceTier = 6;
         private readonly BooruWorkbenchView _view;
         private readonly TextBlock _sourceMeasure = new();
@@ -286,9 +287,9 @@ internal sealed partial class BooruWorkbenchView
             double scale = LayoutHelper.GetLayoutScale(this);
             double Snap(double value) => UseLayoutRounding ? LayoutHelper.RoundLayoutValue(value, scale) : value;
             double Reserve(double value) => UseLayoutRounding ? LayoutHelper.RoundLayoutValueUp(value, scale) : value;
-            // Snap the slots and gaps before summing them. Grid and StackPanel round their children independently.
-            _itemGap = Snap(ToolbarGap);
             double page = width + PageInset;
+            // Snap the slots and gaps before summing them. Grid and StackPanel round their children independently.
+            _itemGap = Snap(page < CompactSearchPage ? WorkspaceTokens.Space(4) : ToolbarGap);
             double h = Reserve(_height);
             bool hasSource = _view._sourcePicker.IsVisible;
             double sourceNatural = hasSource ? Math.Clamp(NaturalSourceWidth(), 168, Math.Max(168, width / 3)) : 0;
@@ -353,7 +354,8 @@ internal sealed partial class BooruWorkbenchView
                 double searchWidth = _wrap ? width : width - trailing;
                 double queryMinimum = page < NarrowPage && !_wrap && hasResultTools ? CompactFieldMinimum : MinimumQueryWidth;
                 double sourceBudget = Snap(searchWidth - queryMinimum - slots.Submit - slots.Filter - 3 * _itemGap);
-                slots = slots with { Source = Math.Clamp(sourceBudget, Math.Min(120, slots.Source), slots.Source) };
+                double sourceMinimum = page < CompactSearchPage ? 2 * h : 120;
+                slots = slots with { Source = Math.Clamp(sourceBudget, Math.Min(sourceMinimum, slots.Source), slots.Source) };
             }
             bool showMode = slots.Mode > 0;
             _groupGap = slots.Gap;
