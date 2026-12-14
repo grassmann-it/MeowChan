@@ -249,11 +249,12 @@ public sealed class DockedMediaFlyoutTests
         BooruComponentDispatcher.RecordPhase($"waiting for the keyboard rating of {prefix} asset {key}");
         await BooruTestSupport.WaitAsync(() => session.GetMediaRating(key) == 5, $"the keyboard rating to be stored for {key}");
         QuickTagSurface input = Assert.IsType<QuickTagSurface>(keyboard.Surface);
-        input.Input.Text = keyboardTag;
-        input.Input.Dismiss();
         input.FocusField();
         Assert.True(input.Input.IsKeyboardFocusWithin);
         TopLevel inputRoot = TopLevel.GetTopLevel(input)!;
+        inputRoot.KeyTextInput(keyboardTag);
+        Assert.Equal(keyboardTag, input.Input.DraftText);
+        input.Input.Dismiss();
         inputRoot.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         inputRoot.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         await BooruTestSupport.WaitAsync(() => HasTag(keyboardTag), "the keyboard tag to be stored");
@@ -268,10 +269,21 @@ public sealed class DockedMediaFlyoutTests
                 Surface: { AwaitingFirstTarget: false, Input.IsEffectivelyEnabled: true } } popup && popup.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Any(),
                 "the rating, label and tag popup");
             var open = QuickTagPopover.Current!;
-            var dots = open.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>().Single()
-                .GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Where(dot => dot.Width == 18).ToArray();
-            Assert.Equal(4, dots.Length);
-            Assert.All(dots, dot => Assert.Equal(255, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(dot.Fill).Color.A));
+            var picker = Assert.Single(open.Frame.GetVisualDescendants().OfType<MediaColorLabelEditor>());
+            var dot = Assert.IsType<Avalonia.Controls.Shapes.Ellipse>(picker.Content);
+            Assert.Equal(new Size(11, 11), new Size(dot.Width, dot.Height));
+            MenuFlyout palette = Assert.IsType<MenuFlyout>(picker.Flyout);
+            Assert.False(palette.IsOpen);
+            MenuItem[] choices = palette.Items.OfType<MenuItem>().ToArray();
+            Assert.Equal(MediaLabelColors.All.Count + 1, choices.Length);
+            foreach (string color in MediaLabelColors.All)
+            {
+                MenuItem choice = Assert.Single(choices, item => AutomationProperties.GetName(item) == MediaLabelText.Name(color));
+                StackPanel header = Assert.IsType<StackPanel>(choice.Header);
+                var swatch = Assert.Single(header.Children.OfType<Avalonia.Controls.Shapes.Ellipse>());
+                Assert.Equal(255, Assert.IsAssignableFrom<Avalonia.Media.ISolidColorBrush>(swatch.Fill).Color.A);
+            }
+            Assert.Equal(picker.Name + "Clear", Assert.Single(choices, item => item.ToggleType == MenuItemToggleType.None).Name);
             return open;
         }
     }
