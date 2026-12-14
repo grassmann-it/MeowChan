@@ -155,7 +155,7 @@ public sealed class GalleryPanelPresentationTests
         Assert.Equal(width, body.ColumnDefinitions[column].ActualWidth, 0.5);
         double gap = WorkspaceMetrics.GalleryChromeGap;
         Assert.True(viewer.PanelSplitter.IsEffectivelyVisible);
-        Assert.Equal(gap, viewer.PanelSplitter.Bounds.Width, 0.5);
+        Assert.Equal(GalleryViewer.PanelSplitterWidth, viewer.PanelSplitter.Bounds.Width, 0.5);
         Assert.Equal(viewer.PanelSplitter.Bounds.Right, frame.Bounds.Left, 0.5);
         Assert.Equal(gap, body.Bounds.Width - frame.Bounds.Right, 0.5);
         Assert.Equal(width - gap, frame.Bounds.Width, 0.5);

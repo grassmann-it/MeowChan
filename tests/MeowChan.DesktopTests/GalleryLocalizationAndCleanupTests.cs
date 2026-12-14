@@ -89,8 +89,9 @@ public sealed class GalleryLocalizationAndCleanupTests : IDisposable
     }
 
     [Fact]
-    public void PostAssociationLocationAndSha256UseLocalizedCatalogKeys()
+    public void PostAssociationLocationAndSha256UseLocalizedCatalogKeys() => BooruComponentDispatcher.Run(() =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         GalleryEntry withAttachment = CreateEntry(
             new CapturedPost("9876", 1, PostFieldPresence.None),
             new CapturedAttachment(2, "m1"));
@@ -116,7 +117,7 @@ public sealed class GalleryLocalizationAndCleanupTests : IDisposable
         string viewer = ReadSource("Desktop/GalleryViewer.cs");
         Assert.Contains("Texts.T(\"media.fact.sha256\")", viewer);
         Assert.DoesNotContain("facts.Add(\"SHA-256\"", viewer);
-    }
+    });
 
     [Fact]
     public void QualityLineUsesLocalizedZoomPercentDimensionsAndSegments()
