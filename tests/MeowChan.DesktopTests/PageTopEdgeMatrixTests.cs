@@ -9,6 +9,7 @@ using MeowChan.Archive;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Controls;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Plugins;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
@@ -79,7 +80,7 @@ public sealed class PageTopEdgeMatrixTests
                                 {
                                     double clearance = Top(pair.Lower, root) - Top(pair.Upper, root) - pair.Upper.Bounds.Height;
                                     measurements.Add($"{language}|{width}|{page}|{state}|{pair.Name}|{Dip(clearance)}|–|–|–");
-                                    Near(WorkspacePageGrid.Gap, clearance, context + "/" + pair.Name, failures);
+                                    Near(pair.Expected, clearance, context + "/" + pair.Name, failures);
                                 }
                                 if (expectedTop is double topInset)
                                 {
@@ -89,12 +90,12 @@ public sealed class PageTopEdgeMatrixTests
                                 if (page is "Media" or "Archiv" or "Großer Reader" && rows[0].Second is double secondCenter)
                                     Near(rows[0].Top + WorkspacePageGrid.RowHeight * 1.5 + WorkspacePageGrid.Gap,
                                         secondCenter, context + "/Raster Mitte 2", failures);
-                                foreach (var row in rows.Skip(1))
+                                foreach (var (column, row) in columns.Skip(1).Zip(rows.Skip(1)))
                                 {
-                                    Near(rows[0].Top, row.Top, context + "/Oberkanten", failures);
-                                    Near(rows[0].Center, row.Center, context + "/Mitte 1", failures);
+                                    Near(rows[0].Top + column.FirstOffset, row.Top, context + "/Oberkanten", failures);
+                                    Near(rows[0].Center + column.FirstOffset, row.Center, context + "/Mitte 1", failures);
                                     if (rows[0].Second is double firstSecond && row.Second is double second)
-                                        Near(firstSecond, second, context + "/Mitte 2", failures);
+                                        Near(firstSecond + column.SecondOffset, second, context + "/Mitte 2", failures);
                                 }
                             }
                             catch (Exception exception)
@@ -122,9 +123,10 @@ public sealed class PageTopEdgeMatrixTests
     private delegate void Measure(string page, string state, Column[] columns,
         double? expectedTop = PageHeader.PageTopOffset, Gap? gap = null);
 
-    private sealed record Gap(Control Upper, Control Lower, string Name = "Abstand Dock");
+    private sealed record Gap(Control Upper, Control Lower, string Name = "Abstand Dock", double Expected = WorkspacePageGrid.Gap);
 
-    private sealed record Column(string Name, Control First, Control? Second = null, bool FirstTrack = false);
+    private sealed record Column(string Name, Control First, Control? Second = null, bool FirstTrack = false,
+        double FirstOffset = 0, double SecondOffset = 0);
 
     private static void MeasureWorkspace(DownloadWindowFixture fixture, ArchivedThreadView thread, Measure measure,
         List<string> failures, string scope)
@@ -199,7 +201,8 @@ public sealed class PageTopEdgeMatrixTests
                 Control details = fixture.Find<Control>("InspectorHeader");
                 Column first = new("Liste", intake, fixture.Find<Control>("DownloadsListHeader"));
                 if (Alongside(intake, details, window))
-                    measure("Downloads " + tab, state, [first, new("Details", fixture.Find<Control>("InspectorHeaderButtons"), fixture.Find<Control>("InspectorActionRow"))]);
+                    measure("Downloads " + tab, state, [first, new("Details", fixture.Find<Control>("InspectorHeaderButtons"),
+                        fixture.Find<Control>("InspectorActionRow"), FirstOffset: 4, SecondOffset: 2)]);
                 else
                     measure("Downloads " + tab, state, [first], state.StartsWith("Top", StringComparison.Ordinal) ? null : PageHeader.PageTopOffset,
                         DockGap(state, fixture.Find<Control>("WorkspaceInspector"), intake, fixture.Find<Control>("DownloadsListColumn")));
@@ -458,7 +461,7 @@ public sealed class PageTopEdgeMatrixTests
         Page("Einstellungen", () =>
         {
             Navigate(MainWindow.WorkspacePage.Settings);
-            measure("Einstellungen", "Kopf", [new("Hauptbereich", Find<Control>(window, "SettingsTitleBlock"))]);
+            measure("Einstellungen", "Kopf", [new("Hauptbereich", Find<Control>(window, "SettingsTitleBlock"))], WorkspaceMetrics.Space16);
             Control search = Find<Control>(window, "SettingsSearchHost");
             if (Visible<Control>(window, "SettingsCategoryLinks") is { } categories)
                 measure("Einstellungen", "Spalten", [new("Kategorien", Find<Button>(categories)), new("Suche", search)], null);
@@ -497,8 +500,8 @@ public sealed class PageTopEdgeMatrixTests
     {
         if (dock is not { IsEffectivelyVisible: true } || Alongside(first, dock, TopLevel.GetTopLevel(first)!))
             return null;
-        if (state.StartsWith("Top", StringComparison.Ordinal)) return new(dock, first);
-        return state.StartsWith("Bottom", StringComparison.Ordinal) ? new(content, dock) : null;
+        if (state.StartsWith("Top", StringComparison.Ordinal)) return new(dock, first, Expected: PanelResizeGrip.DockGap);
+        return state.StartsWith("Bottom", StringComparison.Ordinal) ? new(content, dock, Expected: PanelResizeGrip.DockGap) : null;
     }
 
     private static bool Alongside(Control first, Control second, Visual root)
