@@ -10,6 +10,7 @@ namespace MeowChan.Desktop.Controls;
 
 internal sealed class PanelCloseButton : Button
 {
+    private IDisposable? _strokeBinding;
     protected override Type StyleKeyOverride => typeof(Button);
 
     internal const int Size = 28;
@@ -20,7 +21,7 @@ internal sealed class PanelCloseButton : Button
         MinWidth = MinHeight = 0;
         Padding = BorderThickness = default;
         Path icon = WorkspaceIcons.CreatePath(WorkspaceIcons.Close, inheritForeground: false);
-        icon[!Shape.StrokeProperty] = new DynamicResourceExtension("Workspace.Muted");
+        BindStroke(icon, "Workspace.Muted");
         Content = icon;
         WorkspaceIcons.MakeSquare(this, WorkspaceIcons.Close, "", subtle: false);
         Classes.Add("panel-close");
@@ -31,7 +32,13 @@ internal sealed class PanelCloseButton : Button
     internal void SetOverlayInk(bool overlay)
     {
         if (Content is Path icon)
-            icon[!Shape.StrokeProperty] = new DynamicResourceExtension(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.Muted");
+            BindStroke(icon, overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.Muted");
+    }
+
+    private void BindStroke(Path icon, string resourceKey)
+    {
+        _strokeBinding?.Dispose();
+        _strokeBinding = icon.Bind(Shape.StrokeProperty, new DynamicResourceExtension(resourceKey));
     }
 
     internal void LocalizeWithEscape(string label) => Localize(label,

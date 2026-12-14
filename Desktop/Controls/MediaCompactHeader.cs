@@ -160,6 +160,7 @@ internal sealed class MediaCompactHeader : Grid
     {
         if (_stageOverlay == overlay && ReferenceEquals(_stageSummary, summary)) return;
         _stageOverlay = overlay;
+        Integrity.SetOverlayInk(overlay);
         if (_stageSummary != null) Children.Remove(_stageSummary);
         _stageSummary = summary;
         if (summary != null) Children.Add(summary);

@@ -210,9 +210,11 @@ internal sealed partial class ReaderMediaSidebar
             _header.SetStageOverlay(false, null);
             stage.Sections.SetTabSummary(_stageFactSummary);
         }
+        _headBar.Classes.Set("media-sidebar-overlay", false);
+        _headBar.Classes.Set("dock-controls-fade", overlay);
         _headBar.Classes.Set("dock-controls-overlay", overlay);
         _headBar.Classes.Set("dock-controls-scrim", overlay);
-        if (overlay) _headBar.ClearValue(BackgroundProperty);
+        SetHeadBarBackground(overlay ? null : "Workspace.Panel");
         Close.SetOverlayInk(overlay);
         UpdateCompactTransportInset();
     }

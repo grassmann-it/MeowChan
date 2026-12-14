@@ -57,7 +57,8 @@ internal sealed partial class ReaderMediaSidebar
 
     private readonly ArchiveFavoriteButton _headerFavorite = new() { Name = "ReaderMediaSidebarFavorite" };
     internal ToggleButton InfoToggle { get; } = new() { Name = "ReaderMediaSidebarInfoToggle" };
-    private readonly Border _headBar = OverlayBar("ReaderMediaSidebarHeadOverlay", VerticalAlignment.Top, "Workspace.Shape.Radius.ControlTop");
+    private readonly Border _headBar = OverlayBar("ReaderMediaSidebarHeadOverlay", VerticalAlignment.Top, "Workspace.Shape.Radius.ControlTop", bindBackground: false);
+    private IDisposable? _headBarBackgroundBinding;
     private readonly Border _details = OverlayBar("ReaderMediaSidebarOverlay", VerticalAlignment.Bottom, "Workspace.Shape.Radius.ControlBottom");
     private readonly Border _closeFace = new()
     {
@@ -187,12 +188,25 @@ internal sealed partial class ReaderMediaSidebar
         RevealBars();
     }
 
-    private static Border OverlayBar(string name, VerticalAlignment alignment, string cornersKey) => new()
+    private static Border OverlayBar(string name, VerticalAlignment alignment, string cornersKey, bool bindBackground = true)
     {
-        Name = name, VerticalAlignment = alignment, Classes = { "media-sidebar-overlay" },
-        [!BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaBarScrim"),
-        [!CornerRadiusProperty] = new DynamicResourceExtension(cornersKey)
-    };
+        Border bar = new()
+        {
+            Name = name, VerticalAlignment = alignment, Classes = { "media-sidebar-overlay" },
+            [!CornerRadiusProperty] = new DynamicResourceExtension(cornersKey)
+        };
+        if (bindBackground) bar[!BackgroundProperty] = new DynamicResourceExtension("Workspace.MediaBarScrim");
+        return bar;
+    }
+
+    private void SetHeadBarBackground(string? resourceKey)
+    {
+        _headBarBackgroundBinding?.Dispose();
+        _headBarBackgroundBinding = null;
+        _headBar.ClearValue(BackgroundProperty);
+        if (resourceKey != null)
+            _headBarBackgroundBinding = _headBar.Bind(BackgroundProperty, new DynamicResourceExtension(resourceKey));
+    }
 
     internal void ConfigureInfo(ReaderMediaPreferences preferences)
     {
@@ -546,6 +560,7 @@ internal sealed partial class ReaderMediaSidebar
     private void InitializeInfo()
     {
         InitializeFactsFlyout();
+        SetHeadBarBackground("Workspace.MediaBarScrim");
         _headBar.Child = BarScope(_header);
         foreach (Control control in new Control[] { _expandedRows, _infoBar.Expand, _allTags })
             AutomationProperties.SetAutomationId(control, control.Name);
@@ -962,8 +977,9 @@ internal sealed partial class ReaderMediaSidebar
             (_closeFace.Parent as Panel)?.Children.Remove(_closeFace);
             head.Children.Add(_headBar);
             if (!_usesSectionPostDock) head.Children.Add(_closeFace);
-            _headBar.Classes.Set("media-sidebar-overlay", overlay);
-            _headBar[!BackgroundProperty] = new DynamicResourceExtension(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
+            _headBar.Classes.Set("media-sidebar-overlay", overlay && !UsesCompactStage);
+            if (!UsesCompactStage)
+                SetHeadBarBackground(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
             // r87: a dock stage starts directly under its header (design 2.3, no inset).
             _card.Margin = overlay || _frameOnly || _dockStage ? default : new Thickness(0, WorkspaceMetrics.Space8, 0, 0);
         }
