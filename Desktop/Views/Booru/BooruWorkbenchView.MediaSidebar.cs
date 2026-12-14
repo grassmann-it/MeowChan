@@ -1334,7 +1334,8 @@ internal sealed partial class BooruWorkbenchView
         _mediaSidebar.PresentArchiveAction(archiveEntry);
 
         var menuHost = _sidebarPostMenu = ContextMenuHost.ForMedia(more, () => Current()
-            ? BuildResultMediaMenu(result, more, Current, () => CanOpenResultMedia(result) && OpenGallery(result.PostId))
+            ? BuildResultMediaMenu(result, more, Current, () => CanOpenResultMedia(result) && OpenGallery(result.PostId),
+                extendMenu: inGallery ? menu => AddGalleryWindowActions(menu.Section(), result.Target, Current) : null)
             : null, () => { if (Current()) more.Focus(WorkspaceFocusInput.Current); },
             toggle: true, placement: PlacementMode.TopEdgeAlignedRight);
         more.Click += (_, _) => { if (Current()) menuHost.Activate(); };
