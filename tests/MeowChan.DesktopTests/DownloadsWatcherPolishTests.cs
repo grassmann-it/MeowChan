@@ -308,6 +308,7 @@ public sealed class DownloadsWatcherPolishTests
         fixture.ShowThreads([entry], 1);
         fixture.Select(1);
         fixture.CallWindow("OpenWorkspaceDetails");
+        fixture.SelectInspectorTab("InspectorPostTab");
         fixture.Layout();
         string[] names =
         [
@@ -319,7 +320,7 @@ public sealed class DownloadsWatcherPolishTests
         Control[] controls = names.Select(fixture.Find<Control>).ToArray();
         Rect[] Measure() => controls.Select(control => BoundsIn(control, fixture.Window)).ToArray();
         Rect[] initial = Measure();
-        Control title = fixture.Find<Control>("InspectorTitle");
+        Control title = fixture.Find<Control>("InspectorThreadTitleLink");
         Rect initialTitle = BoundsIn(title, fixture.Window);
         ThreadStatus status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
         Button button = status.MenuButton;
@@ -374,7 +375,8 @@ public sealed class DownloadsWatcherPolishTests
             Rect titleBounds = BoundsIn(title, fixture.Window);
             Assert.Equal(initialTitle.Position, titleBounds.Position);
             Assert.Equal(initialTitle.Height, titleBounds.Height);
-            Assert.True(source.Center.Y > titleBounds.Center.Y);
+            Assert.InRange(Math.Abs(source.Center.Y - titleBounds.Center.Y), 0, 1);
+            Assert.True(source.Left >= titleBounds.Right);
             Assert.InRange(Math.Abs(source.Center.Y - badge.Center.Y), 0, 1);
             Assert.InRange(badge.Left - source.Right, 0, 8);
             Assert.InRange(Math.Abs(BoundsIn(label, fixture.Window).Center.Y - badge.Center.Y), 0, 1);
@@ -508,7 +510,7 @@ public sealed class DownloadsWatcherPolishTests
                     window.UpdateLayout();
                     await BooruTestSupport.WaitAsync(() => AutomationProperties.GetName(findings.ContainerFromIndex(0)!)
                         ?.Contains(Texts.T("downloads.watcher.finding.Local"), StringComparison.Ordinal) == true, language);
-                    Assert.InRange(inspector.Bounds.Width, 559, 561);
+                    Assert.InRange(inspector.Bounds.Width, 479, 481);
                     for (int index = 0; index < expected.Length; index++)
                     {
                         ListBoxItem container = Assert.IsType<ListBoxItem>(findings.ContainerFromIndex(index));
