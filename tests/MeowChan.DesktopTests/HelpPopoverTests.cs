@@ -173,7 +173,7 @@ public sealed class HelpPopoverTests : IDisposable
         Assert.Equal("Transparent", Setter(styles, "Button.help-round", "BorderBrush"));
         Assert.Equal("32", Assert.Single(styles.Descendants(X + "Double"), e => (string?)e.Attribute(X + "Key") == "Workspace.Size.Control").Value.Trim());
         Assert.Equal("{StaticResource Workspace.Inset.Popover}", Setter(styles, "FlyoutPresenter.help-popover", "Padding"));
-        Assert.Equal("{DynamicResource Workspace.ControlBorder}", Setter(styles, "FlyoutPresenter.help-popover", "BorderBrush"));
+        Assert.Equal("{DynamicResource Workspace.Elevation.E4.Contour}", Setter(styles, "FlyoutPresenter.help-popover", "BorderBrush"));
     }
 
     [Fact]
