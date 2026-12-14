@@ -67,6 +67,13 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     private bool _opening;
     private bool _dialogItems;
     private bool _dialogList;
+    private int _arrowDebounceMs = Config.GridArrowDebounceMillisecondsDefault;
+    private QueryDebounce? _arrowDebounce;
+    private int _pendingArrowPreviewIndex = -1;
+    private bool _suppressArrowPreviewSync;
+    internal TimeProvider? ArrowDebounceClock { get; set; }
+    internal Action<Action>? ArrowDebouncePost { get; set; }
+    internal int ArrowDebounceMilliseconds => _arrowDebounceMs;
     internal Action? DialogActivate { get; set; }
     internal Action? DialogToggleStage { get; set; }
 
@@ -120,7 +127,11 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         {
             if (SelectedIndex >= 0) _cursorIndex = SelectedIndex;
             _largePreview.Clear();
-            if (!_preservePreviewSelection) UpdatePreviewSelection();
+            if (!_preservePreviewSelection && !_suppressArrowPreviewSync)
+            {
+                CancelArrowDebounce();
+                UpdatePreviewSelection();
+            }
         };
         LostFocus += (_, _) =>
         {
@@ -180,6 +191,31 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     internal void ConfigureLargePreview(int delayMilliseconds, int maximumEdgePixels)
         => _largePreview.Configure(true, delayMilliseconds, maximumEdgePixels);
 
+    internal void ConfigureArrowDebounce(int delayMilliseconds)
+    {
+        int clamped = Math.Clamp(delayMilliseconds, Config.GridArrowDebounceMillisecondsMinimum, Config.GridArrowDebounceMillisecondsMaximum);
+        if (_arrowDebounceMs == clamped) return;
+        _arrowDebounceMs = clamped;
+        if (clamped == 0 && _pendingArrowPreviewIndex >= 0)
+        {
+            CancelArrowDebounce();
+            UpdatePreviewSelection();
+        }
+    }
+
+    private QueryDebounce EnsureArrowDebounce() => _arrowDebounce ??= new QueryDebounce(() =>
+    {
+        if (_pendingArrowPreviewIndex < 0) return;
+        _pendingArrowPreviewIndex = -1;
+        UpdatePreviewSelection();
+    }, ArrowDebounceClock, ArrowDebouncePost);
+
+    private void CancelArrowDebounce()
+    {
+        _pendingArrowPreviewIndex = -1;
+        _arrowDebounce?.Cancel();
+    }
+
     internal void DismissLargePreview() => _largePreview.Clear();
 
     internal Func<GalleryEntry, bool>? PreviewAllowed { get; set; }
@@ -228,6 +264,9 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        CancelArrowDebounce();
+        _arrowDebounce?.Dispose();
+        _arrowDebounce = null;
         if (_scaleOwner != null) _scaleOwner.ScalingChanged -= OnScalingChanged;
         ShortcutService.Changed -= RefreshPreviewHints;
         _scaleOwner = null;
@@ -314,6 +353,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     internal void SelectPreviewIndex(int index)
     {
+        CancelArrowDebounce();
         SelectedIndex = index;
         UpdatePreviewSelection();
     }
@@ -376,6 +416,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
 
     internal void ClearEntries()
     {
+        CancelArrowDebounce();
         _tileMenu.Close();
         _largePreview.Clear();
         _pendingFocus = null;
@@ -394,6 +435,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _paused = paused;
         if (paused)
         {
+            CancelArrowDebounce();
             _tileMenu.Close();
             _largePreview.Clear();
         }
@@ -455,6 +497,30 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     {
         if ((uint)index >= (uint)_entries.Count) return;
         SelectPreviewIndex(index);
+        RevealAndFocusItem(index);
+    }
+
+    private void FocusItemWithDebouncedPreview(int index)
+    {
+        if ((uint)index >= (uint)_entries.Count) return;
+        _suppressArrowPreviewSync = true;
+        try { SelectedIndex = index; }
+        finally { _suppressArrowPreviewSync = false; }
+        RevealAndFocusItem(index);
+        GalleryEntryKey? targetKey = (SelectedItem as GalleryEntry)?.EntryKey;
+        if (targetKey == _previewEntryKey)
+        {
+            CancelArrowDebounce();
+        }
+        else
+        {
+            _pendingArrowPreviewIndex = index;
+            EnsureArrowDebounce().Request(TimeSpan.FromMilliseconds(_arrowDebounceMs));
+        }
+    }
+
+    private void RevealAndFocusItem(int index)
+    {
         ScrollIntoView(index);
         if (ContainerFromIndex(index) is { } known)
         {
@@ -552,7 +618,13 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             {
                 index = _panel.NavigationIndex(target, Math.Max(0, SelectedIndex));
             }
-            if (index >= 0) FocusItem(index);
+            if (index >= 0)
+            {
+                bool debounceArrow = !UseKeyedItems && !_dialogItems && _arrowDebounceMs > 0
+                    && e.Key is Key.Left or Key.Right or Key.Up or Key.Down;
+                if (debounceArrow) FocusItemWithDebouncedPreview(index);
+                else FocusItem(index);
+            }
             e.Handled = true;
         }
         else if (e.Key is Key.Enter or Key.Space

@@ -1746,6 +1746,7 @@ namespace MeowChan
             ToastMaximumSeconds = Math.Clamp(ToastMaximumSeconds, ToastMaximumSecondsMinimum, ToastMaximumSecondsMaximum);
             TileHoverDelayMilliseconds = Math.Clamp(TileHoverDelayMilliseconds, TileHoverDelayMillisecondsMinimum, TileHoverDelayMillisecondsMaximum);
             TileHoverMaximumEdgePixels = Math.Clamp(TileHoverMaximumEdgePixels, TileHoverMaximumEdgePixelsMinimum, TileHoverMaximumEdgePixelsMaximum);
+            GridArrowDebounceMilliseconds = Math.Clamp(GridArrowDebounceMilliseconds, GridArrowDebounceMillisecondsMinimum, GridArrowDebounceMillisecondsMaximum);
             ClampAccentEffectsOnDeserialized();
 
             // These settings were retired before extension data was introduced.
@@ -2602,6 +2603,8 @@ namespace MeowChan
                 throw new ArgumentOutOfRangeException(nameof(TileHoverDelayMilliseconds), "The tile hover preview delay must be between 50 and 3000 milliseconds.");
             if (TileHoverMaximumEdgePixels is < TileHoverMaximumEdgePixelsMinimum or > TileHoverMaximumEdgePixelsMaximum)
                 throw new ArgumentOutOfRangeException(nameof(TileHoverMaximumEdgePixels), "The tile hover preview edge must be between 160 and 1200 pixels.");
+            if (GridArrowDebounceMilliseconds is < GridArrowDebounceMillisecondsMinimum or > GridArrowDebounceMillisecondsMaximum)
+                throw new ArgumentOutOfRangeException(nameof(GridArrowDebounceMilliseconds), "The grid arrow-key preview delay must be between 0 and 1000 milliseconds.");
             if (ReaderFindHistoryLimit is < ReaderFindHistoryLimitMinimum or > ReaderFindHistoryLimitMaximum)
                 throw new ArgumentOutOfRangeException(nameof(ReaderFindHistoryLimit), "The reader find history limit must be between 0 and 50.");
             if (ReaderTagQuickSuggestionLimit is < ReaderTagQuickSuggestionLimitMinimum or > ReaderTagQuickSuggestionLimitMaximum)
@@ -3726,6 +3729,7 @@ namespace MeowChan
                 ToastMaximumSeconds = ToastMaximumSeconds,
                 TileHoverDelayMilliseconds = TileHoverDelayMilliseconds,
                 TileHoverMaximumEdgePixels = TileHoverMaximumEdgePixels,
+                GridArrowDebounceMilliseconds = GridArrowDebounceMilliseconds,
                 GalleryContextOpen = GalleryContextOpen,
                 GalleryThreadDockExpanded = GalleryThreadDockExpanded,
                 ArchiveSplitWidth = ArchiveSplitWidth,
@@ -4273,6 +4277,7 @@ namespace MeowChan
             ToastMaximumSeconds = source.ToastMaximumSeconds;
             TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds;
             TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels;
+            GridArrowDebounceMilliseconds = source.GridArrowDebounceMilliseconds;
             GalleryContextOpen = source.GalleryContextOpen;
             GalleryThreadDockExpanded = source.GalleryThreadDockExpanded;
             ArchiveSplitWidth = source.ArchiveSplitWidth;
@@ -4822,6 +4827,7 @@ namespace MeowChan
             ToastMaximumSeconds = source.ToastMaximumSeconds;
             TileHoverDelayMilliseconds = source.TileHoverDelayMilliseconds;
             TileHoverMaximumEdgePixels = source.TileHoverMaximumEdgePixels;
+            GridArrowDebounceMilliseconds = source.GridArrowDebounceMilliseconds;
 
             source.ImportedSettings?.Apply(source, this, includeDownloadPath: false);
         }

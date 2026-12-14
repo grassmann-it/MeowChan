@@ -8448,6 +8448,8 @@
     "budgets.tileHoverDelayMillisecondsHint": "타일 위에 포인터가 머물러야 미리보기가 나타나기까지의 시간입니다. 늘리면 격자 위를 이동할 때 미리보기가 나타나지 않고, 줄이면 더 빨리 나타납니다. 기본값: {0}밀리초. 범위: {1}–{2}밀리초.",
     "budgets.tileHoverMaximumEdgePixels": "타일 미리보기 최대 변 (픽셀)",
     "budgets.tileHoverMaximumEdgePixelsHint": "미리보기의 최대 변 길이입니다. 더 큰 이미지는 맞추기 위해 축소됩니다. 미리보기는 타일 자체의 두 배를 넘지 않습니다. 기본값: {0}픽셀. 범위: {1}–{2}픽셀.",
+    "budgets.gridArrowDebounceMilliseconds": "방향키 이동 후 스테이지 미리보기 지연 (밀리초)",
+    "budgets.gridArrowDebounceMillisecondsHint": "격자에서 방향키로 이동한 뒤 스테이지가 해당 미디어를 불러오기 전까지 포커스가 타일에 머물러야 하는 시간입니다 (0 = 즉시 불러오기). 방향키를 길게 누르면 중간 타일을 건너뛰고 마지막으로 포커스된 미디어만 불러오며, Enter 키는 항상 즉시 불러옵니다. 기본값: {0}밀리초. 범위: {1}–{2}밀리초.",
     "budgets.filenameSearchPageSize": "파일 이름 검색: 페이지당 행 수",
     "budgets.filenameSearchPageSizeHint": "아카이브 파일 이름 검색이 페이지를 넘기기 전에 한 번에 표시하는 원본 이름 일치 행 수입니다. 큰 페이지는 탐색 중에 더 많은 메모리를 사용합니다. 기본값: {0}. 범위: {1}–{2}.",
     "budgets.mediaHashSearchPageSize": "미디어 해시 검색: 페이지당 행 수",

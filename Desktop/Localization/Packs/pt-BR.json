@@ -8606,6 +8606,8 @@
     "budgets.tileHoverDelayMillisecondsHint": "Quanto tempo o ponteiro precisa ficar sobre um bloco antes de a prévia aparecer. Aumente para evitar prévias ao mover pelo grid; reduza para prévias mais rápidas. Padrão: {0} ms. Faixa: {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Prévia dos blocos, borda máxima (pixels)",
     "budgets.tileHoverMaximumEdgePixelsHint": "Maior comprimento de borda da prévia; imagens maiores são reduzidas para caber. A prévia nunca é maior que o dobro do próprio bloco. Padrão: {0} px. Faixa: {1}–{2} px.",
+    "budgets.gridArrowDebounceMilliseconds": "Atraso da prévia no palco pelas setas (ms)",
+    "budgets.gridArrowDebounceMillisecondsHint": "Quanto tempo o foco precisa permanecer em um bloco do grid após mover com as setas antes de o palco carregar essa mídia (0 = carregar na hora). Segurar uma seta pula os blocos intermediários e carrega apenas a última mídia focada; Enter sempre carrega imediatamente. Padrão: {0} ms. Faixa: {1}–{2} ms.",
     "budgets.filenameSearchPageSize": "Busca por nome de arquivo: linhas por página",
     "budgets.filenameSearchPageSizeHint": "Quantas correspondências de nomes originais a busca de nomes do acervo mostra de uma vez antes de paginar. Páginas maiores precisam de mais memória durante a navegação. Padrão: {0}. Faixa: {1}–{2}.",
     "budgets.mediaHashSearchPageSize": "Busca por hash de mídia: linhas por página",

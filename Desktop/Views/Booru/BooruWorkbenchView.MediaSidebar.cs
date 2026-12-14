@@ -176,6 +176,9 @@ internal sealed partial class BooruWorkbenchView
     internal void ConfigureMediaSidebarDetails(Config.BooruDetailOptions options) =>
         _mediaSidebar.ConfigureDetails(options);
 
+    internal void ConfigureGridArrowDebounce(int delayMilliseconds) =>
+        _galleryHitsDock.ConfigureArrowDebounce(delayMilliseconds);
+
     internal void ConfigureMediaSidebarStageWidth(Func<double?> read, Func<double?, Task> save) =>
         _mediaSidebar.ConfigureStageWidth(read, save);
 

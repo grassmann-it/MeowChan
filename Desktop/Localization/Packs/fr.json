@@ -8600,6 +8600,8 @@
     "budgets.tileHoverDelayMillisecondsHint": "Durée pendant laquelle le pointeur doit rester sur une vignette avant que son aperçu n’apparaisse. Augmentez-la pour éviter les aperçus lors des déplacements dans la grille ; réduisez-la pour des aperçus plus rapides. Par défaut : {0} ms. Plage : {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Taille maximale de l’aperçu des vignettes (pixels)",
     "budgets.tileHoverMaximumEdgePixelsHint": "Plus grande dimension de l’aperçu ; les images plus grandes sont réduites pour tenir. L’aperçu n’est jamais plus grand que le double de la vignette elle-même. Par défaut : {0} px. Plage : {1}–{2} px.",
+    "budgets.gridArrowDebounceMilliseconds": "Délai d’affichage sur scène aux touches fléchées (ms)",
+    "budgets.gridArrowDebounceMillisecondsHint": "Durée pendant laquelle le focus doit rester sur une vignette de la grille après un déplacement aux flèches avant que la scène ne charge ce média (0 = chargement immédiat). Maintenir une flèche ignore les vignettes intermédiaires et ne charge que le dernier média ciblé ; Entrée charge toujours immédiatement. Par défaut : {0} ms. Plage : {1}–{2} ms.",
     "budgets.filenameSearchPageSize": "Recherche par nom de fichier : lignes par page",
     "budgets.filenameSearchPageSizeHint": "Nombre de correspondances de noms d’origine que la recherche de noms d’archive affiche à la fois avant pagination. Les grandes pages demandent plus de mémoire pendant la navigation. Par défaut : {0}. Plage : {1}–{2}.",
     "budgets.mediaHashSearchPageSize": "Recherche par hash de média : lignes par page",

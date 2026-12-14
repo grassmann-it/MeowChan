@@ -8606,6 +8606,8 @@
     "budgets.tileHoverDelayMillisecondsHint": "Per quanto tempo il puntatore deve restare su una tessera prima che compaia la sua anteprima. Aumentalo per evitare anteprime mentre ti sposti nella griglia; riducilo per anteprime più rapide. Predefinito: {0} ms. Intervallo: {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Dimensione massima anteprima tessere (pixel)",
     "budgets.tileHoverMaximumEdgePixelsHint": "Lato più grande dell’anteprima; le immagini più grandi vengono ridotte per adattarsi. L’anteprima non è mai più grande del doppio della tessera stessa. Predefinito: {0} px. Intervallo: {1}–{2} px.",
+    "budgets.gridArrowDebounceMilliseconds": "Ritardo anteprima sul palco con i tasti freccia (ms)",
+    "budgets.gridArrowDebounceMillisecondsHint": "Per quanto tempo il fuoco deve restare su una tessera della griglia dopo uno spostamento con le frecce prima che il palco carichi il contenuto (0 = carica subito). Tenendo premuta una freccia si saltano le tessere intermedie e si carica solo l’ultimo elemento selezionato; Invio carica sempre subito. Predefinito: {0} ms. Intervallo: {1}–{2} ms.",
     "budgets.filenameSearchPageSize": "Ricerca per nome file: righe per pagina",
     "budgets.filenameSearchPageSizeHint": "Quante corrispondenze di nomi originali mostra insieme la ricerca dei nomi nell'archivio prima di passare alla pagina successiva. Le pagine più grandi richiedono più memoria durante lo scorrimento. Predefinito: {0}. Intervallo: {1}–{2}.",
     "budgets.mediaHashSearchPageSize": "Ricerca per hash dei media: righe per pagina",

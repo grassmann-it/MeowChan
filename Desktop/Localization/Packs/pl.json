@@ -8683,6 +8683,8 @@
     "budgets.tileHoverDelayMillisecondsHint": "Jak długo wskaźnik musi pozostać nad kafelkiem, zanim pojawi się jego podgląd. Zwiększ, aby podglądy nie pojawiały się przy przesuwaniu po siatce; zmniejsz, aby podglądy pojawiały się szybciej. Domyślnie: {0} ms. Zakres: {1}–{2} ms.",
     "budgets.tileHoverMaximumEdgePixels": "Maksymalna krawędź podglądu kafelków (piksele)",
     "budgets.tileHoverMaximumEdgePixelsHint": "Największa długość krawędzi podglądu; większe obrazy są zmniejszane, aby się zmieściły. Podgląd nigdy nie jest większy niż dwukrotność samego kafelka. Domyślnie: {0} px. Zakres: {1}–{2} px.",
+    "budgets.gridArrowDebounceMilliseconds": "Opóźnienie podglądu na scenie dla klawiszy strzałek (ms)",
+    "budgets.gridArrowDebounceMillisecondsHint": "Jak długo fokus po ruchu strzałką w siatce musi pozostać na kafelku, zanim scena wczyta to medium (0 = wczytaj od razu). Przytrzymanie strzałki pomija pośrednie kafelki i wczytuje tylko ostatnio zaznaczone medium; Enter zawsze wczytuje natychmiast. Domyślnie: {0} ms. Zakres: {1}–{2} ms.",
     "budgets.filenameSearchPageSize": "Wyszukiwanie po nazwie pliku: wierszy na stronę",
     "budgets.filenameSearchPageSizeHint": "Ile trafień nazw oryginalnych pokazuje jednocześnie wyszukiwanie nazw w archiwum przed przewijaniem. Większe strony zużywają więcej pamięci podczas przewijania. Domyślnie: {0}. Zakres: {1}–{2}.",
     "budgets.mediaHashSearchPageSize": "Wyszukiwanie po skrócie medium: wierszy na stronę",

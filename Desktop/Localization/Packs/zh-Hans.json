@@ -8448,6 +8448,8 @@
     "budgets.tileHoverDelayMillisecondsHint": "指针需要在媒体磁贴上停留多久，预览才会出现。调大可避免在网格上移动时弹出预览；调小则预览出现更快。默认：{0} 毫秒。范围：{1}–{2} 毫秒。",
     "budgets.tileHoverMaximumEdgePixels": "磁贴预览最大边长（像素）",
     "budgets.tileHoverMaximumEdgePixelsHint": "预览的最大边长；更大的图片会缩小以适应。预览不会超过磁贴本身的两倍。默认：{0} 像素。范围：{1}–{2} 像素。",
+    "budgets.gridArrowDebounceMilliseconds": "方向键切换舞台预览延迟（毫秒）",
+    "budgets.gridArrowDebounceMillisecondsHint": "在网格中用方向键移动焦点后，需在磁贴上停留多久舞台才会加载该媒体（0 = 立即加载）。按住方向键会跳过中间磁贴，仅加载最后聚焦的媒体；按 Enter 始终立即加载。默认：{0} 毫秒。范围：{1}–{2} 毫秒。",
     "budgets.filenameSearchPageSize": "文件名搜索：每页行数",
     "budgets.filenameSearchPageSizeHint": "归档文件名搜索在翻页前一次显示的原始文件名匹配行数。较大的页面在浏览时占用更多内存。默认：{0}。范围：{1}–{2}。",
     "budgets.mediaHashSearchPageSize": "媒体哈希搜索：每页行数",

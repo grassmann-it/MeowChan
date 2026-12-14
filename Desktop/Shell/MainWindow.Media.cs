@@ -123,12 +123,16 @@ public partial class MainWindow
         // f-H3: the hover limits of the media and Booru tile previews and of both inspector grids follow
         // the profile's feedback limits; this runs on startup and after every settings save.
         Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
+        int arrowDebounceMs = _session.Config.ClampedGridArrowDebounceMilliseconds;
         _mediaPage?.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        _mediaPage?.ConfigureArrowDebounce(arrowDebounceMs);
         if (_mediaPage is { } media) media.ReadAutomaticPanelWidthPercent = () => _session.Config.MediaPanelAutoWidthPercent;
         _mediaPage?.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         _booruPage?.View.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        _booruPage?.View.ConfigureGridArrowDebounce(arrowDebounceMs);
         _booruPage?.View.RefreshVideoPlaybackSettings();
         InspectorMediaGrid.ConfigureLargePreview(feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        InspectorMediaGrid.ConfigureArrowDebounce(arrowDebounceMs);
         _mediaPage?.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         _booruPage?.View.ConfigureMediaSidebarDetails(Config.GetBooruDetailOptions(_session.Config));
         _booruPage?.View.RefreshMediaSidebarPreferences();
@@ -153,6 +157,7 @@ public partial class MainWindow
     {
         Config.FeedbackLimitOptions feedback = _session.Config.GetFeedbackLimitOptions().Clamped();
         page.ConfigureTileHoverPreview(_session.Config.TileHoverPreview, feedback.TileHoverDelayMilliseconds, feedback.TileHoverMaximumEdgePixels);
+        page.ConfigureArrowDebounce(_session.Config.ClampedGridArrowDebounceMilliseconds);
         page.ConfigurePanelDrag(_session.Config.MediaPanelDrag);
         page.ConfigurePanelInfo(ReaderMediaPreferences.From(_session.Config));
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_session.Config);

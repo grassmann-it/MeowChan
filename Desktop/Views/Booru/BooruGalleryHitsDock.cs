@@ -70,6 +70,13 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
     private bool _revealQueued;
     private string? _language;
     private TopLevel? _scaleOwner;
+    private int _arrowDebounceMs = Config.GridArrowDebounceMillisecondsDefault;
+    private QueryDebounce? _arrowDebounce;
+    private string? _pendingArrowPost;
+
+    internal TimeProvider? ArrowDebounceClock { get; set; }
+    internal Action<Action>? ArrowDebouncePost { get; set; }
+    internal int ArrowDebounceMilliseconds => _arrowDebounceMs;
 
     internal Func<BooruPostView, BooruPreviewTreatment>? Treatment { get; set; }
     internal Func<BooruPostView, bool>? AllowsMedia { get; set; }
@@ -95,6 +102,31 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         TileInfo = info;
         foreach (HitCell cell in _realized.Values) cell.ConfigureTiles(fit, info);
         _panel.InvalidateMeasure();
+    }
+
+    internal void ConfigureArrowDebounce(int delayMilliseconds)
+    {
+        int clamped = Math.Clamp(delayMilliseconds, Config.GridArrowDebounceMillisecondsMinimum, Config.GridArrowDebounceMillisecondsMaximum);
+        if (_arrowDebounceMs == clamped) return;
+        _arrowDebounceMs = clamped;
+        if (clamped == 0 && _pendingArrowPost is { } pending)
+        {
+            CancelArrowDebounce();
+            if (IndexOf(pending) >= 0) ActivatePost?.Invoke(pending);
+        }
+    }
+
+    private QueryDebounce EnsureArrowDebounce() => _arrowDebounce ??= new QueryDebounce(() =>
+    {
+        if (_disposed || !_expanded || _pendingArrowPost is not { } postId) return;
+        _pendingArrowPost = null;
+        if (IndexOf(postId) >= 0) ActivatePost?.Invoke(postId);
+    }, ArrowDebounceClock, ArrowDebouncePost);
+
+    private void CancelArrowDebounce()
+    {
+        _pendingArrowPost = null;
+        _arrowDebounce?.Cancel();
     }
 
     internal int RealizedCount => _realized.Count;
@@ -177,6 +209,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || ShortcutService.IsCapturing) return;
+            CancelArrowDebounce();
             e.Handled = true;
             FocusStage?.Invoke();
         };
@@ -254,6 +287,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         _expanded = expanded;
         if (!expanded)
         {
+            CancelArrowDebounce();
             if (_panel.IsFocused && !_disclosure.Focus(NavigationMethod.Tab)) FocusStage?.Invoke();
             _pendingReveal = -1;
             ClearCells();
@@ -272,12 +306,16 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         _current = IndexOf(currentPost);
         if (pageChanged)
         {
+            CancelArrowDebounce();
             ClearCells();
             _pendingReveal = -1;
             _focusedPost = currentPost;
         }
         else if (previousCurrent != _current || IndexOf(_focusedPost) < 0)
+        {
+            CancelArrowDebounce();
             _focusedPost = currentPost;
+        }
         UpdateText();
 
         if (!_expanded) return;
@@ -346,6 +384,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
     internal void Clear()
     {
         if (_disposed) return;
+        CancelArrowDebounce();
         _rows = [];
         _revision = null;
         _current = _pendingReveal = -1;
@@ -365,6 +404,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         if (_disposed) return;
         Clear();
         _disposed = true;
+        _arrowDebounce?.Dispose();
         _thumbnails.Loaded -= ThumbnailLoaded;
         _thumbnails.Dispose();
         _pool.Clear();
@@ -424,6 +464,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         if (e.KeyModifiers != KeyModifiers.None) return;
         if (ItemActivation.IsPrimaryKey(e))
         {
+            CancelArrowDebounce();
             ActivatePost?.Invoke(_rows[index].Post.PostId);
             e.Handled = true;
             return;
@@ -437,15 +478,35 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         };
         if (delta is not { } step) return;
         int next = Math.Clamp(index + step, 0, _rows.Length - 1);
-        _focusedPost = _rows[next].Post.PostId;
+        string nextPostId = _rows[next].Post.PostId;
+        bool focusChanged = _focusedPost != nextPostId;
+        _focusedPost = nextPostId;
         UpdateHighlights();
         Reveal(next);
+        if (focusChanged && (_current < 0 || _rows[_current].Post.PostId != nextPostId))
+        {
+            if (_arrowDebounceMs <= 0)
+            {
+                CancelArrowDebounce();
+                ActivatePost?.Invoke(nextPostId);
+            }
+            else
+            {
+                _pendingArrowPost = nextPostId;
+                EnsureArrowDebounce().Request(TimeSpan.FromMilliseconds(_arrowDebounceMs));
+            }
+        }
+        else if (_current >= 0 && _rows[_current].Post.PostId == nextPostId)
+        {
+            CancelArrowDebounce();
+        }
         e.Handled = true;
     }
 
     private void Activate(HitCell cell)
     {
         if (cell.PostId is not { } id) return;
+        CancelArrowDebounce();
         _focusedPost = id;
         _panel.Focus(NavigationMethod.Pointer);
         UpdateHighlights();
