@@ -302,6 +302,7 @@ public sealed partial class MediaPage : UserControl
                 ThumbnailAllowed = AllowsThumbnail,
                 ThumbnailTreatment = BooruPreviewTreatmentForTile, HoverPreview = _tileHoverPreview, ThumbnailRelease = MediaTileThumbnails.Release,
                 ThumbnailHandover = TakeHandedOverThumbnail, ThreadFilter = FilterToThread, TagFilter = FilterToTag, TagExclude = ExcludeTag,
+                RestoreTagMenuFocus = () => FocusGrid(method: WorkspaceFocusInput.Current),
                 ShowOccurrences = ShowOccurrences, FavoriteToggle = ToggleTileFavoriteAsync, CanToggleFavorite = () => ExecuteMediaMenuActionAsync != null,
                 InTagQueue = IsInTagQueue, EditTags = EditTagsOfTile,
                 OpenTagging = () => OpenTaggingPage?.Invoke(), CanOpenTagging = () => OpenTaggingPage != null

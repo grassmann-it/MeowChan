@@ -19,6 +19,7 @@ internal sealed partial class MediaLibraryTileView
 
     /// <summary>Set by the page: whether the Tagging page can be opened now (asked at every pointer move over the badge).</summary>
     internal Func<bool>? CanOpenTagging { get; set; }
+    internal Action? RestoreTagMenuFocus { get; set; }
 
     private void InitializeAffordances()
     {
@@ -65,6 +66,13 @@ internal sealed partial class MediaLibraryTileView
         if (chip.Tag is not PrivateTagDefinition tag) return null;
         Guid id = tag.Id.Value;
         string name = tag.Name.Display;
-        return TagPickerMenu.Compose(name, () => TagFilter?.Invoke(id), () => TagExclude?.Invoke(id), () => _ = MenuClipboard.CopyAsync(this, name));
+        return TagPickerMenu.Compose(name, () => Filter(TagFilter), () => Filter(TagExclude), () => _ = MenuClipboard.CopyAsync(this, name));
+
+        void Filter(Action<Guid>? apply)
+        {
+            if (apply == null) return;
+            apply(id);
+            RestoreTagMenuFocus?.Invoke();
+        }
     }
 }
