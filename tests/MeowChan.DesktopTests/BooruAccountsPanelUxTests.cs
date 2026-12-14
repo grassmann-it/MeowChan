@@ -110,22 +110,25 @@ public sealed class BooruAccountsPanelUxTests : IDisposable
             Assert.Equal(helpUri.AbsoluteUri, ToolTip.GetTip(help));
             Assert.Contains("link", help.Classes);
             Assert.Same(Assert.IsType<TextBlock>(AutomationProperties.GetLabeledBy(key)).Parent, help.Parent);
+            Rect panelBounds = Box(panel);
             Rect keyBounds = Box(key);
+            Assert.InRange(keyBounds.Width - Math.Min(400, panelBounds.Width), -1, 1);
             Assert.True(Box(help).Bottom <= keyBounds.Top);
             Assert.True(Box(help).Left > keyBounds.Left);
             AssertRow(test, save);
             AssertRow(grant, grantWatcher, revoke);
             Assert.True(Box(test).Left > keyBounds.Left);
-            Assert.InRange(Box(save).Right - keyBounds.Right, -1, 1);
-            Assert.InRange(Box(grant).Left - keyBounds.Left, -1, 1);
-            Assert.InRange(Box(revoke).Right - keyBounds.Right, -1, 1);
+            Assert.InRange(Box(save).Right - panelBounds.Right, -1, 1);
+            Assert.InRange(Box(grant).Left - panelBounds.Left, -1, 1);
+            Assert.InRange(Box(revoke).Right - panelBounds.Right, -1, 1);
             BooruReviewTestPlatform.Resize(window, 500);
             ContextGestures.Settle(window);
-            Rect narrowField = Box(key);
+            Rect narrowPanel = Box(panel);
+            Assert.InRange(Box(key).Width - Math.Min(400, narrowPanel.Width), -1, 1);
             foreach (Button button in new[] { grant, grantWatcher, revoke })
             {
-                Assert.InRange(Box(button).Left - narrowField.Left, -1, 1);
-                Assert.InRange(Box(button).Right - narrowField.Right, -1, 1);
+                Assert.InRange(Box(button).Left - narrowPanel.Left, -1, 1);
+                Assert.InRange(Box(button).Right - narrowPanel.Right, -1, 1);
                 Assert.InRange(Box(button).Height - Box(grant).Height, -1, 1);
             }
             Assert.True(Box(grant).Bottom < Box(grantWatcher).Top && Box(grantWatcher).Bottom < Box(revoke).Top);
