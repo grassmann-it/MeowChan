@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MeowChan.Archive;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls;
 using MeowChan.Gallery;
 using MeowChan.Storage;
 using SkiaSharp;
@@ -141,9 +142,11 @@ public sealed class GallerySpreadPlanTests
             Assert.Contains("workspace-overlay", missingCard.Classes);
             Assert.False(missingCard.IsHitTestVisible);
             Assert.Equal(320, missingCard.MaxWidth);
-            StackPanel missingStack = Assert.IsType<StackPanel>(missingCard.Child);
-            Assert.Equal(WorkspaceMetrics.Space8, missingStack.Spacing);
-            Assert.Equal(2, missingStack.Children.Count);
+            WorkspaceEmptyState missingState = Assert.IsType<WorkspaceEmptyState>(missingCard.Child);
+            Assert.True(missingState.IsError);
+            Assert.Same(missingText, missingState.Sentence);
+            Assert.Null(missingState.Action);
+            Assert.Equal(2, missingState.Children.Count(control => control.IsVisible));
 
             T Row<T>(string id) where T : ToggleButton =>
                 Assert.Single(viewer.OverflowItems.OfType<T>(),

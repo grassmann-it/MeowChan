@@ -107,11 +107,14 @@ public sealed class GalleryTagSidebarHierarchyTests
                     Settle(window);
                     Rect header = In(dock.Header, frame);
                     Rect input = In(surface.Input, frame);
+                    ScrollBar bar = VerticalBar(flow);
+                    Rect scrollTrack = In(bar, frame);
                     Button suggestionHelp = ByName<HelpButton>(surface, "GalleryTagPanelSuggestionsHelp");
                     Assert.True(input.Bottom <= In(surface.AssignedButtons[0].Chip, frame).Top);
                     Assert.True(In(surface.AssignedButtons[^1].Chip, frame).Bottom <= In(suggestionHelp, frame).Top);
                     Assert.Equal(input.Left, header.Left, 0.5);
-                    Assert.Equal(input.Right, header.Right, 0.5);
+                    Assert.Equal(input.Right, scrollTrack.Left, 0.5);
+                    Assert.Equal(scrollTrack.Right, header.Right, 0.5);
                     Assert.Equal(32, header.Height, 0.5);
                     Assert.Equal(header.Right - 8, In(ByName<Control>(dock, "PART_Chevron"), frame).Right, 0.5);
                     Assert.Equal(new Thickness(1), ByName<ContentPresenter>(dock.Header, "PART_ContentPresenter").BorderThickness);
@@ -120,9 +123,7 @@ public sealed class GalleryTagSidebarHierarchyTests
                     Assert.True(dock.Bounds.Height <= surface.Bounds.Height / 2 + 0.5);
                     Assert.True(flow.Bounds.Height >= 160);
                     Assert.True(dockFlow.Extent.Height > dockFlow.Viewport.Height);
-                    ScrollBar bar = VerticalBar(flow);
-                    Assert.True(In(bar, frame).Left >= input.Right - 0.5);
-                    Assert.True(In(bar, frame).Right <= frame.Bounds.Width - 4 + 0.5);
+                    Assert.True(scrollTrack.Right <= frame.Bounds.Width - 4 + 0.5);
 
                     Button[] actions = new[] { "GalleryStampTagAll", "GalleryStampStampAll", "GalleryMarkAll", "GalleryStampApply" }
                         .Select(name => ByName<Button>(dock, name)).ToArray();
