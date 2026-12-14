@@ -2978,10 +2978,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 {
                     Assert.True(picture.Width > 0 && picture.Height > 0);
                     Assert.True(frame.Inflate(1).Contains(picture));
-                    Size source = Assert.IsAssignableFrom<Bitmap>(stage.Picture.Source).Size;
-                    double scale = Math.Min(1, Math.Min(frame.Width / source.Width, frame.Height / source.Height));
-                    Assert.Equal(source.Width * scale, picture.Width, tolerance: 1);
-                    Assert.Equal(source.Height * scale, picture.Height, tolerance: 1);
+                    if (stage.Frame.GetVisualParent() is ReaderMediaSidebar.VideoFrame { Aspect: not null })
+                    {
+                        Assert.Equal(frame.Width, picture.Width, tolerance: 1);
+                        Assert.Equal(frame.Height, picture.Height, tolerance: 1);
+                    }
+                    else
+                    {
+                        Size source = Assert.IsAssignableFrom<Bitmap>(stage.Picture.Source).Size;
+                        double scale = Math.Min(1, Math.Min(frame.Width / source.Width, frame.Height / source.Height));
+                        Assert.Equal(source.Width * scale, picture.Width, tolerance: 1);
+                        Assert.Equal(source.Height * scale, picture.Height, tolerance: 1);
+                    }
                     Assert.Equal(frame.Center.X, picture.Center.X, tolerance: 1);
                     Assert.Equal(frame.Center.Y, picture.Center.Y, tolerance: 1);
                 }
@@ -3741,9 +3749,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             Assert.Equal(1, usage.Leases);
             Assert.Equal(MediaTileThumbnails.BitmapBytes(mediaStage.Shown!), usage.PrimaryBytes);
 
-            downloads.Find<Button>("DownloadsDetailsCollapse").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            await UntilAsync(downloads, () => sidebar.Shown == null && mediaStage.Shown == null,
-                "both stage pictures to release after collapsing Details");
+            downloads.Find<Button>("InspectorCloseButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => !downloads.Find<Border>("WorkspaceInspector").IsEffectivelyVisible
+                && sidebar.Shown == null && mediaStage.Shown == null, "both stage pictures to release after closing Details");
             Assert.Equal(0, PreviewPixelBudget.Shared.Snapshot(PreviewOwner.DownloadsSplit).Leases);
         }, configure: config =>
         {

@@ -1949,7 +1949,8 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 Assert.True(grip.ResizeKey!(Key.Up));
                 Settle(window, 950, 900);
                 Assert.Equal(Config.TaggingPanelDockHeightDefault + (int)AdaptiveMediaDockRules.KeyStep, page.PanelDockHeight);
-                Assert.Equal(page.PanelDockHeight, panel.Bounds.Height, 1);
+                Assert.Equal(page.PanelDockHeight, dockHost.RowDefinitions[Grid.GetRow(panel)].ActualHeight, tolerance: 1);
+                Assert.Equal(page.PanelDockHeight, panel.Bounds.Height + panel.Margin.Top + panel.Margin.Bottom, tolerance: 1);
                 Assert.Equal(372, sharedWidth);
                 Assert.Empty(savedWidths);
                 Assert.Contains(savedDock, item => item.Height == page.PanelDockHeight);

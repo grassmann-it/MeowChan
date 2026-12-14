@@ -13,6 +13,7 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Favorites;
 using MeowChan.Gallery;
+using MeowChan.Ratings;
 using MeowChan.Tags;
 
 namespace MeowChan.DesktopTests;
