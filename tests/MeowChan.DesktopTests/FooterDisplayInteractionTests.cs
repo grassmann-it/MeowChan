@@ -246,11 +246,16 @@ public sealed class FooterDisplayInteractionTests
         }
     }, workspaceMode: "Barebones");
 
+    public static IEnumerable<object[]> FooterLayouts()
+    {
+        foreach (string workspaceMode in new[] { "Advanced", "Simple", "Barebones" })
+        foreach (string language in Texts.BundledPackCodes().Concat(new[] { "en", "de" }))
+            yield return [workspaceMode, language];
+    }
+
     [Theory]
-    [InlineData("Advanced")]
-    [InlineData("Simple")]
-    [InlineData("Barebones")]
-    public void FooterTabsFitTheirContentAndKeepEqualGapsWhenThePageChanges(string workspaceMode) =>
+    [MemberData(nameof(FooterLayouts))]
+    public void FooterTabsFitTheirContentAndKeepEqualGapsWhenThePageChanges(string workspaceMode, string language) =>
         WithWindow(async (window, _, _, _) =>
         {
             // Exercise the same strip both with the default order and with an active page represented by More.
@@ -261,107 +266,105 @@ public sealed class FooterDisplayInteractionTests
             WorkspaceNavigationTab downloads = Find<WorkspaceNavigationTab>(window, "DownloadsNavigationButton");
             WorkspaceNavigationTab settings = Find<WorkspaceNavigationTab>(window, "SettingsNavigationButton");
             WorkspaceNavigationTab more = Find<WorkspaceNavigationTab>(window, "ToolsNavigationButton");
+            Texts.SetLanguage(language);
+            Assert.Equal(language, Texts.Language);
+            bool checkPageSwitch = language is "en" or "de" or "ru" or "ja";
             foreach (bool hideArchive in new[] { false, true })
             {
+                if (hideArchive && !checkPageSwitch) continue;
                 if (hideArchive) await window.SetFooterPageVisibleAsync("archive", false);
-                foreach (string language in Texts.Languages.Select(language => language.Code).ToArray())
+                foreach (double width in new[] { 1920, 1380, 960, 900 })
                 {
-                    bool checkPageSwitch = language is "en" or "de" or "ru" or "ja";
-                    if (hideArchive && !checkPageSwitch) continue;
-                    Texts.SetLanguage(language);
-                    foreach (double width in new[] { 1920, 1380, 960, 900 })
+                    BooruReviewTestPlatform.Resize(window, width);
+                    Layout(window);
+                    Assert.Equal(width, window.ClientSize.Width);
+                    Assert.Equal(40d, footer.Bounds.Height);
+                    Assert.Equal(40d, title.Bounds.Height);
+                    Assert.Equal(default, title.BorderThickness);
+                    Assert.Equal(default, footer.BorderThickness);
+                    Assert.Equal(4d, buttons.Spacing);
+                    Rect mode = BoundsIn(modes, footer);
+                    var selection = Assert.Single(modes.GetVisualDescendants().OfType<ContentPresenter>(),
+                        part => part.Name == "ContentPresenter" && ReferenceEquals(part.TemplatedParent, modes));
+                    string modeLabel = Texts.T("mode." + workspaceMode.ToLowerInvariant());
+                    Assert.Equal(Texts.T("shell.mode") + " · " + modeLabel, ToolTip.GetTip(modes));
+                    if (width < 1100)
                     {
-                        BooruReviewTestPlatform.Resize(window, width);
+                        Assert.Equal(40d, mode.Width);
+                        Border icon = Assert.IsType<Border>(selection.Child);
+                        Assert.True(icon.IsEffectivelyVisible);
+                        Assert.Equal("columns", MenuIcons.KeyOf(icon));
+                        Assert.NotNull(Assert.IsType<ImageBrush>(icon.OpacityMask).Source);
+                        Assert.True(icon.Bounds.Width > 0 && icon.Bounds.Height > 0);
+                        Rect glyph = BoundsIn(icon, footer);
+                        Assert.True(mode.Contains(glyph));
+                        Assert.InRange(glyph.Center.X, mode.Center.X - 1, mode.Center.X + 1);
+                        Assert.False(Assert.Single(modes.GetVisualDescendants().OfType<IconGlyph>(),
+                            part => part.Name == "DropDownGlyph").IsEffectivelyVisible);
+                    }
+                    else
+                    {
+                        Assert.True(mode.Width >= 140);
+                        TextBlock label = Assert.IsType<TextBlock>(selection.Child);
+                        Assert.Equal(modeLabel, label.Text);
+                        Assert.Equal(TextTrimming.None, label.TextTrimming);
+                        Assert.True(mode.Contains(BoundsIn(label, footer)));
+                        Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
+                    }
+                    double modeRight = footer.Bounds.Width - footer.Padding.Right;
+                    Assert.InRange(mode.Right, modeRight - 1, modeRight + 1);
+
+                    WorkspaceNavigationTab[] visible = buttons.Children.Where(child => child.IsVisible)
+                        .Select(child => Assert.IsType<WorkspaceNavigationTab>(child)).ToArray();
+                    Assert.Contains(downloads, visible);
+                    Assert.Contains(settings, visible);
+                    if (hideArchive) Assert.Contains(more, visible);
+                    double inset = downloads.Padding.Left;
+                    Assert.InRange(inset, 8, 16);
+                    if (width == 1920)
+                    {
+                        Assert.Equal(16d, inset);
+                        foreach (WorkspaceNavigationTab tab in visible)
+                        {
+                            IconLabel face = Assert.IsType<IconLabel>(tab.Content);
+                            double widthWithLabel = face.WidthForLabel(true) + 2 * inset;
+                            Assert.InRange(tab.Bounds.Width, widthWithLabel - 1, widthWithLabel + 1);
+                        }
+                    }
+                    var before = MeasureFooterContent(visible, footer, inset, labelsRequired: width == 1920);
+                    Rect first = before[0].Button, last = before[^1].Button;
+                    double gap = before[1].Start - before[0].End;
+                    Assert.InRange(gap, 2 * inset + buttons.Spacing - 1, 2 * inset + buttons.Spacing + 1);
+                    for (int index = 1; index < before.Length; index++)
+                        Assert.InRange(before[index].Start - before[index - 1].End, gap - 1, gap + 1);
+                    double rightEdge = mode.Left - ((Grid)buttons.Parent!).ColumnSpacing;
+                    Assert.InRange(last.Right, 0, rightEdge + 1);
+                    double halfWidth = (last.Right - first.Left) / 2;
+                    double center = Math.Min(footer.Bounds.Width / 2, rightEdge - halfWidth);
+                    Assert.InRange(first.Left + halfWidth, center - 1, center + 1);
+
+                    if (checkPageSwitch)
+                    {
+                        MenuFlyout flyout = Assert.IsType<MenuFlyout>(more.Flyout);
+                        if (hideArchive)
+                        {
+                            MenuItem archive = Assert.Single(flyout.Items.OfType<MenuItem>(), item => Equals(item.Tag, "nav.archive"));
+                            Assert.True(archive.IsVisible);
+                            archive.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                        }
+                        else settings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Layout(window);
-                        Assert.Equal(width, window.ClientSize.Width);
-                        Assert.Equal(40d, footer.Bounds.Height);
-                        Assert.Equal(40d, title.Bounds.Height);
-                        Assert.Equal(default, title.BorderThickness);
-                        Assert.Equal(default, footer.BorderThickness);
-                        Assert.Equal(4d, buttons.Spacing);
-                        Rect mode = BoundsIn(modes, footer);
-                        var selection = Assert.Single(modes.GetVisualDescendants().OfType<ContentPresenter>(),
-                            part => part.Name == "ContentPresenter" && ReferenceEquals(part.TemplatedParent, modes));
-                        string modeLabel = Texts.T("mode." + workspaceMode.ToLowerInvariant());
-                        Assert.Equal(Texts.T("shell.mode") + " · " + modeLabel, ToolTip.GetTip(modes));
-                        if (width < 1100)
-                        {
-                            Assert.Equal(40d, mode.Width);
-                            Border icon = Assert.IsType<Border>(selection.Child);
-                            Assert.True(icon.IsEffectivelyVisible);
-                            Assert.Equal("columns", MenuIcons.KeyOf(icon));
-                            Assert.NotNull(Assert.IsType<ImageBrush>(icon.OpacityMask).Source);
-                            Assert.True(icon.Bounds.Width > 0 && icon.Bounds.Height > 0);
-                            Rect glyph = BoundsIn(icon, footer);
-                            Assert.True(mode.Contains(glyph));
-                            Assert.InRange(glyph.Center.X, mode.Center.X - 1, mode.Center.X + 1);
-                            Assert.False(Assert.Single(modes.GetVisualDescendants().OfType<IconGlyph>(),
-                                part => part.Name == "DropDownGlyph").IsEffectivelyVisible);
-                        }
-                        else
-                        {
-                            Assert.True(mode.Width >= 140);
-                            TextBlock label = Assert.IsType<TextBlock>(selection.Child);
-                            Assert.Equal(modeLabel, label.Text);
-                            Assert.Equal(TextTrimming.None, label.TextTrimming);
-                            Assert.True(mode.Contains(BoundsIn(label, footer)));
-                            Assert.InRange(label.TextLayout.Width, 1, label.Bounds.Width + 1);
-                        }
-                        double modeRight = footer.Bounds.Width - footer.Padding.Right;
-                        Assert.InRange(mode.Right, modeRight - 1, modeRight + 1);
-
-                        WorkspaceNavigationTab[] visible = buttons.Children.Where(child => child.IsVisible)
-                            .Select(child => Assert.IsType<WorkspaceNavigationTab>(child)).ToArray();
-                        Assert.Contains(downloads, visible);
-                        Assert.Contains(settings, visible);
-                        if (hideArchive) Assert.Contains(more, visible);
-                        double inset = downloads.Padding.Left;
-                        Assert.InRange(inset, 8, 16);
-                        if (width == 1920)
-                        {
-                            Assert.Equal(16d, inset);
-                            foreach (WorkspaceNavigationTab tab in visible)
-                            {
-                                IconLabel face = Assert.IsType<IconLabel>(tab.Content);
-                                double widthWithLabel = face.WidthForLabel(true) + 2 * inset;
-                                Assert.InRange(tab.Bounds.Width, widthWithLabel - 1, widthWithLabel + 1);
-                            }
-                        }
-                        var before = MeasureFooterContent(visible, footer, inset, labelsRequired: width == 1920);
-                        Rect first = before[0].Button, last = before[^1].Button;
-                        double gap = before[1].Start - before[0].End;
-                        Assert.InRange(gap, 2 * inset + buttons.Spacing - 1, 2 * inset + buttons.Spacing + 1);
-                        for (int index = 1; index < before.Length; index++)
-                            Assert.InRange(before[index].Start - before[index - 1].End, gap - 1, gap + 1);
-                        double rightEdge = mode.Left - ((Grid)buttons.Parent!).ColumnSpacing;
-                        Assert.InRange(last.Right, 0, rightEdge + 1);
-                        double halfWidth = (last.Right - first.Left) / 2;
-                        double center = Math.Min(footer.Bounds.Width / 2, rightEdge - halfWidth);
-                        Assert.InRange(first.Left + halfWidth, center - 1, center + 1);
-
-                        if (checkPageSwitch)
-                        {
-                            MenuFlyout flyout = Assert.IsType<MenuFlyout>(more.Flyout);
-                            if (hideArchive)
-                            {
-                                MenuItem archive = Assert.Single(flyout.Items.OfType<MenuItem>(), item => Equals(item.Tag, "nav.archive"));
-                                Assert.True(archive.IsVisible);
-                                archive.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                            }
-                            else settings.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                            Layout(window);
-                            Assert.Equal(hideArchive ? MainWindow.WorkspacePage.Archive : MainWindow.WorkspacePage.Settings, window.SelectedPage);
-                            Assert.Equal(visible, buttons.Children.OfType<WorkspaceNavigationTab>().Where(button => button.IsVisible));
-                            WorkspaceNavigationTab active = Assert.Single(visible, button => button.IsSelected);
-                            Assert.Same(hideArchive ? more : settings, active);
-                            ContentPresenter face = Assert.IsAssignableFrom<ContentPresenter>(active.Presenter);
-                            Assert.Equal(new Thickness(0, 0, 0, 2), face.BorderThickness);
-                            Assert.Equal(active.Bounds.Width, face.Bounds.Width);
-                            Assert.Equal(before, MeasureFooterContent(visible, footer, inset, labelsRequired: width == 1920));
-                            downloads.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                            Layout(window);
-                            Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
-                        }
+                        Assert.Equal(hideArchive ? MainWindow.WorkspacePage.Archive : MainWindow.WorkspacePage.Settings, window.SelectedPage);
+                        Assert.Equal(visible, buttons.Children.OfType<WorkspaceNavigationTab>().Where(button => button.IsVisible));
+                        WorkspaceNavigationTab active = Assert.Single(visible, button => button.IsSelected);
+                        Assert.Same(hideArchive ? more : settings, active);
+                        ContentPresenter face = Assert.IsAssignableFrom<ContentPresenter>(active.Presenter);
+                        Assert.Equal(new Thickness(0, 0, 0, 2), face.BorderThickness);
+                        Assert.Equal(active.Bounds.Width, face.Bounds.Width);
+                        Assert.Equal(before, MeasureFooterContent(visible, footer, inset, labelsRequired: width == 1920));
+                        downloads.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Layout(window);
+                        Assert.Equal(MainWindow.WorkspacePage.Downloads, window.SelectedPage);
                     }
                 }
             }
