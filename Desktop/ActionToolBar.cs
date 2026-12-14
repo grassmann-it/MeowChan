@@ -681,8 +681,9 @@ public sealed partial class ActionToolBar : ToolBar, Controls.IPageHeaderOverflo
             {
                 _lastOverflowFocus = _generatedItems.FirstOrDefault(item =>
                     OverflowPresentation(item).IsKeyboardFocusWithin) ?? _lastOverflowFocus;
-                more.IsChecked = false;
+                // Move focus before closing the popup can restore it without the keyboard modality.
                 more.Focus(NavigationMethod.Tab);
+                more.IsChecked = false;
             }
             e.Handled = true; return;
         }
