@@ -338,12 +338,14 @@ public sealed class SelectionContextGestureTests
                 if (macControlClick) ContextGestures.ControlClick(grid, empty); else ContextGestures.RightClick(grid, empty);
                 Assert.Equal(watches.Select(row => row.WatchId), grid.SelectedItems.Cast<ThreadRow>().Select(row => row.WatchId));
                 Assert.False(grid.ContextMenu?.IsOpen == true);
+                Assert.False(window.DownloadsView.IsOpen);
 
                 DataGridColumnHeader header = grid.GetVisualDescendants().OfType<DataGridColumnHeader>()
                     .First(item => item.IsEffectivelyVisible && item.Bounds.Width > 4);
                 ContextGestures.RightClick(header);
                 Assert.Equal(2, grid.SelectedItems.Count);
-                Assert.True(header.ContextMenu?.IsOpen);
+                Assert.True(window.DownloadsView.IsOpen);
+                Assert.NotNull(window.DownloadsView.Flyout.Target);
                 Assert.False(grid.ContextMenu?.IsOpen == true);
             }
             finally { ContextClick.MacOSForTests = null; }

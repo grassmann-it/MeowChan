@@ -108,7 +108,8 @@ public sealed class SettingsUiH5Tests
         Assert.True(row.ColumnDefinitions[0].Width.IsStar);
         Assert.Equal(inline ? 280 : 0, row.ColumnDefinitions[1].Width.Value);
         Assert.Equal(inline ? 24 : 0, row.ColumnSpacing);
-        Assert.Equal(row.Children.Count > 2 ? 3 : 2, row.RowDefinitions.Count);
+        Assert.Equal(row.Children.Any(child => Grid.GetRow(child) == 2) ? 3 : 2, row.RowDefinitions.Count);
+        Assert.All(row.Children, child => Assert.InRange(Grid.GetRow(child), 0, row.RowDefinitions.Count - 1));
         Assert.All(row.RowDefinitions, definition => Assert.True(definition.Height.IsAuto));
         Control input = row.Children[1];
         Assert.Equal(inline ? 1 : 0, Grid.GetColumn(input));
