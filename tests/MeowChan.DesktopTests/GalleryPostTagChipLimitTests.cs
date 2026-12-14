@@ -50,7 +50,8 @@ public sealed class GalleryPostTagChipLimitTests : IDisposable
     [InlineData("100", 100)]
     [InlineData("1", 5)]
     [InlineData("100000", 200)]
-    [InlineData("1.5", 30)]
+    [InlineData("1.5", 5)]
+    [InlineData("15.5", 30)]
     [InlineData("\"x\"", 30)]
     [InlineData("{}", 30)]
     public void LoadingRepairsOnlyThePreference(string raw, int expected)
