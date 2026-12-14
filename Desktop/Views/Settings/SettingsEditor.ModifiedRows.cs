@@ -283,7 +283,7 @@ public partial class SettingsEditor
                 IsHitTestVisible = false, IsVisible = false
             };
             // Overlay the existing grid so the marker never changes the label or action columns.
-            Grid.SetRowSpan(mark, content.RowDefinitions.Count);
+            Grid.SetRowSpan(mark, Math.Max(1, content.RowDefinitions.Count));
             content.Children.Add(mark);
             slot.Dot = mark;
             _modifiedMarks.Add(row, mark);
