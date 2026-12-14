@@ -349,10 +349,8 @@ public sealed class TaggingPagePanelTests
         MediaTagSubject.Local first = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(fixture.Items[0].ToLibraryEntry()));
         await fixture.Session.SetMediaSubjectTagAsync(tag, first, true);
         AssertSelection();
-        Assert.Equal(fixture.Items[0].Key, Assert.IsType<TaggingQueueRow>(fixture.Entry(1).DataContext).Key);
         fixture.ClickEntry(1);
         AssertSelection(1);
-        Assert.Equal(fixture.Items[1].Key, Assert.IsType<TaggingQueueRow>(fixture.Entry(2).DataContext).Key);
         fixture.ClickEntry(2, RawInputModifiers.Control);
         AssertSelection(1, 2);
 
@@ -413,6 +411,7 @@ public sealed class TaggingPagePanelTests
             TagQueueKey[] expected = numbers.Select(number => fixture.Items[number - 1].Key).ToArray();
             TagQueueKey[] actual = fixture.List.SelectedItems!.Cast<TaggingQueueRow>().Select(row => row.Key).ToArray();
             Assert.Equal(expected, actual);
+            Assert.Equal(expected.Length, fixture.List.Selection.SelectedIndexes.Count);
             Assert.Equal(expected.Length, fixture.Page.SelectedCount);
         }
 
@@ -1446,14 +1445,31 @@ public sealed class TaggingPagePanelTests
             ? text.Text ?? string.Empty : string.Empty;
         internal ToggleButton Star() => FindOrDefault<ToggleButton>(Panel, ThirdStarId) is { IsEffectivelyVisible: true } star
             ? star : Find<ToggleButton>(Panel, "ReaderMediaSidebarOverlayRatingRating3");
-        internal void ClickEntry(int number, RawInputModifiers modifiers = RawInputModifiers.None) => Click(Entry(number), modifiers);
-
-        internal void Click(Control target, RawInputModifiers modifiers = RawInputModifiers.None)
+        internal void ClickEntry(int number, RawInputModifiers modifiers = RawInputModifiers.None)
         {
+            TagQueueKey key = Items[number - 1].Key;
+            Pump();
+            Click(() =>
+            {
+                ListBox list = List;
+                TaggingQueueRow row = Assert.Single(list.Items.OfType<TaggingQueueRow>(), candidate => candidate.Key == key);
+                ListBoxItem item = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromItem(row));
+                Assert.Equal(key, Assert.IsType<TaggingQueueRow>(item.DataContext).Key);
+                return item;
+            }, modifiers);
+        }
+
+        internal void Click(Control target, RawInputModifiers modifiers = RawInputModifiers.None) => Click(() => target, modifiers);
+
+        private void Click(Func<Control> targetAtCurrentLayout, RawInputModifiers modifiers)
+        {
+            Control target = targetAtCurrentLayout();
             TopLevel root = TopLevel.GetTopLevel(target)!;
             Point center = BoundsIn(target, root).Center;
             root.MouseMove(center);
             Pump();
+            // A queued refresh can recycle the container during the move. Resolve the row again before pressing.
+            target = targetAtCurrentLayout();
             center = BoundsIn(target, root).Center;
             Assert.Contains(target, Assert.IsAssignableFrom<Visual>(root.InputHitTest(center)).GetSelfAndVisualAncestors());
             root.MouseDown(center, MouseButton.Left, modifiers);
