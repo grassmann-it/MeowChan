@@ -327,7 +327,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
         if (_maximumPreviewPixels == maximumPixels) return;
         _maximumPreviewPixels = maximumPixels;
         CancelPreload();
-        foreach (Row row in _realized) row.Media.SetMaximumPreviewPixels(maximumPixels);
+        foreach (Row row in _realized) row.Media?.SetMaximumPreviewPixels(maximumPixels);
         UpdatePreload();
     }
 
@@ -961,8 +961,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
         }
         bool split = SplitMode;
         if (!IsPostExpanded(post.Id)) TogglePost(post, item);
-        else if (split ? SplitMediaToggleVideo?.Invoke() == true : RowOf(item)?.Media.TryToggleCurrentVideo() == true) return;
-        else if ((split ? SplitMediaCurrent?.Invoke() : RowOf(item)?.Media.Current) is { } entry)
+        else if (split ? SplitMediaToggleVideo?.Invoke() == true : RowOf(item)?.Media?.TryToggleCurrentVideo() == true) return;
+        else if ((split ? SplitMediaCurrent?.Invoke() : RowOf(item)?.Media?.Current) is { } entry)
             MediaOpenRequested?.Invoke(entry, item);
     }
 
@@ -1107,7 +1107,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     e.Handled = true;
                     int delta = e.Key == Key.Right ? 1 : -1;
                     if (SplitMode) SplitMediaStep?.Invoke(delta);
-                    else RowOf(item)?.Media.Step(delta);
+                    else RowOf(item)?.Media?.Step(delta);
                     return;
                 case (Key.Tab, KeyModifiers.None):
                     // MR-04/05: Tab steps through the opened reply's own stops (quoted post's close button, "Replies", the reader button) and
@@ -1191,10 +1191,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             Name = "RecentPostNumber", TextWrapping = TextWrapping.NoWrap, MaxLines = 1, Classes = { "workspace-status-active", "media-post-small" }, FontWeight = FontWeight.SemiBold
         };
-        private readonly TextBlock _replyHeading = new()
-        {
-            Classes = { "workspace-meta" }, Margin = new Thickness(0, WorkspaceMetrics.Space12, 0, 0), IsVisible = false
-        };
         private readonly TextBlock _excerpt = new() { Name = "RecentPostExcerpt", TextWrapping = TextWrapping.Wrap, MaxLines = Config.InspectorExcerptLinesDefault, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly Border _thumbnailFrame = new()
         {
@@ -1211,44 +1207,19 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             Name = "RecentPostDisclosure", VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false
         };
-        // The text of an opened reply is the reader's own block: quotes are links, spoilers follow the display setting.
-        // It never scrolls inside the row (the list scrolls), so an opened post is complete.
-        private readonly TextBlock _subject = new()
-        {
-            Name = "RecentPostSubject", Classes = { "card-title" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
-        };
-        private readonly ReaderBodyTextBlock _body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false };
-        private readonly PostMediaView _media = new()
-        {
-            Name = "RecentPostMedia", IsVisible = false, FitInlineWidth = true, AutoplayOnSwap = true
-        };
         private readonly PostSummary _summary;
         private readonly StackPanel _summaryText;
         private readonly Control _summaryHeader;
-        private readonly Button _read, _gallery, _queue;
-        private readonly Button _more = new() { Name = "RecentPostMore", Classes = { "panel-action" } };
-        private readonly ActionLabelRow _actions;
-        private readonly ContextMenuHost _moreMenu;
-        // MR-05: "Replies" (one button per answering post) and the one compact quoted post, both between the text and the reader button.
-        private readonly PostReplies _replies = new()
-        {
-            Name = "RecentPostReplies", IsVisible = false, Spacing = WorkspaceMetrics.Space8
-        };
         private InspectorReplyList? _shownReplies;
         private string? _shownRepliesHostId;
         private int _shownRepliesVersion = -1;
         private string? _shownRepliesLanguage;
         private Button? _repliesToggle;
         private Button? _repliesMoreButton;
-        private readonly Border _nested = new() { Name = "RecentPostNested", IsVisible = false };
-        private readonly TextBlock _nestedMeta = new() { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-        private readonly ReaderBodyTextBlock _nestedBody = new() { Name = "RecentPostNestedText", TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Focusable = false };
-        internal Button NestedOpen { get; } = new() { Name = "RecentPostNestedOpen", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("external-link", 14) };
-        internal Button NestedClose { get; } = new() { Name = "RecentPostNestedClose", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("x", 14) };
-        private readonly PostDetails _details;
+        private PostDetails? _details;
         private readonly Action _resetThumbnailViewport;
         private double TextInset => DownloadsPosts && _thumbnailFrame.IsVisible ? ThumbnailSize + WorkspaceMetrics.Space12 : 0;
-        private bool FlowRepliesBesideImage => TextInset > 0 && !_nested.IsVisible && !_media.IsVisible
+        private bool FlowRepliesBesideImage => TextInset > 0 && _details is { Nested.IsVisible: false } && Media?.IsVisible != true
             && _owner._postsLayout.SideRepliesEnabled
             && _textWidth >= _owner._postsLayout.SidePostTextMinWidth + _owner._postsLayout.SideReplyMinWidth
             && _textWidth - TextInset >= _owner._postsLayout.SidePostTextMinWidth;
@@ -1256,8 +1227,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private bool _repliesBeside;
         private double _mediaWidth, _textWidth, _detailsTop, _detailsBottom, _postChrome;
         private double _leftColumnWidth, _repliesColumnWidth, _repliesColumnLeft;
-        internal bool RepliesBeside => _repliesBeside || _replies.HasReplyBeside;
-        internal bool HasVisibleReplies => _replies.IsVisible;
+        internal bool RepliesBeside => _repliesBeside || _details?.Replies.HasReplyBeside == true;
+        internal bool HasVisibleReplies => _details?.Replies.IsVisible == true;
         private double TextLeft => _mediaWidth + InspectorPostMediaLayout.PostColumnGap;
         private string? _actionsLanguage;
         [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "CA2213", Justification = "LoadThumbnailAsync disposes the request after the decode has left its gate.")]
@@ -1282,8 +1253,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
             {
                 _metadata.Classes.Add("media-post-small");
                 _excerpt.Classes.Add("workspace-body-text");
-                _body.Classes.Add("workspace-body-text");
-                if (owner.CompactReplies) _media.AutoplayOnSwap = false;
                 Grid meta = new() { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = WorkspaceMetrics.Space4,
                     Children = { _number, _metadata, _date } };
                 Grid.SetColumn(_date, 2);
@@ -1337,43 +1306,15 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _metadata.PropertyChanged += (_, e) => { if (e.Property == TextBlock.LineHeightProperty) RefreshSummaryHeight(); };
             _excerpt.PropertyChanged += (_, e) => { if (e.Property == TextBlock.LineHeightProperty) RefreshSummaryHeight(); };
             AutomationProperties.SetAccessibilityView(_disclosure, AccessibilityView.Raw);
-            AutomationProperties.SetLabeledBy(_body, _metadata);
-            _media.SetInViewport(false);
             _resetThumbnailViewport = ThumbnailViewport.Track(this, visible =>
             {
                 if (_inViewport == visible) return;
                 _inViewport = visible;
-                _media.SetInViewport(visible);
+                Media?.SetInViewport(visible);
                 _owner.UpdateReplyViewport();
                 RefreshThumbnail();
             });
 
-            ReaderBodyTextBlock.SetFoldThresholdLines(_body, ReaderDisplayLimits.FoldLinesMaximum);
-            _body.QuoteInvoked += (_, e) =>
-            {
-                if (Item is { } item) _owner.QuoteInvoked?.Invoke(e, item);
-            };
-            _body.LinkInvoked += (_, e) =>
-            {
-                if (Item is { } item) _owner.LinkInvoked?.Invoke(e, item);
-            };
-            // MR-04: a click on an image of the opened reply shows the gallery at that image.
-            _media.OpenGalleryRequested += entry =>
-            {
-                if (Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
-            };
-            _media.OpenReaderRequested += _ =>
-            {
-                if (DataContext is InspectorRecentPost post && Item is { } item) _owner.OpenPost(post, item);
-            };
-            _media.MediaAction = (action, entry) =>
-            {
-                if (Item is { DataContext: InspectorRecentPost post } item)
-                    _owner.ActionRequested?.Invoke(action, post.Id, entry, item);
-            };
-            _media.CanCopyPostLink = entry => entry.Post is { } post && _owner.CanCopyPostLink?.Invoke(post.PostId) == true;
-            _media.MediaMenuFactory = (entry, origin, current, openGallery, showInThread) =>
-                _owner.MediaMenuFactory?.Invoke(entry, origin, current, openGallery, showInThread);
             bool ThumbnailCurrent(GalleryEntry entry) => !_owner._paused && ReferenceEquals(_entry, entry)
                 && _thumbnailFrame.IsEffectivelyVisible && _owner.PreviewAllowed?.Invoke(entry) != false;
             void OpenThumbnail(GalleryEntry entry)
@@ -1399,30 +1340,52 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 e.Handled = true;
                 OpenThumbnail(entry);
             }, RoutingStrategies.Bubble);
-            _media.CurrentChanged += RefreshActions;
-            _media.SelectedIndexChanged += _ =>
+            Children.Add(_summary);
+        }
+
+        private PostDetails CreateDetails()
+        {
+            Button read = InspectorPreviewActions.Button("RecentPostRead", InspectorPreviewAction.Reader, () =>
             {
-                if (_owner._inlineMediaSelection is { } selected && _media.Current is { } current
-                    && selected.PostId == current.EntryKey.PostId)
-                    _owner._inlineMediaSelection = current.EntryKey;
+                if (DataContext is InspectorRecentPost post && Item is { } item) _owner.OpenPost(post, item);
+            });
+            Button gallery = InspectorPreviewActions.Button("RecentPostGallery", InspectorPreviewAction.Gallery,
+                () => InvokeAction(InspectorPreviewAction.Gallery));
+            Button queue = InspectorPreviewActions.Button("RecentPostQueue", InspectorPreviewAction.Queue,
+                () => InvokeAction(InspectorPreviewAction.Queue));
+            PostDetails details = new(this)
+            {
+                Name = "RecentPostDetails", Spacing = WorkspaceMetrics.Space8, IsVisible = false,
+                Read = read, Gallery = gallery, Queue = queue
             };
-            _body.QuoteHover += (_, e) => _owner.QuoteHovered?.Invoke(e, _body);
-            ReaderBodyTextBlock.SetFoldThresholdLines(_nestedBody, ReaderDisplayLimits.FoldLinesMaximum);
-            _nestedBody.QuoteInvoked += (_, e) =>
+            if (_owner.CompactReplies || DownloadsPosts) details.Body.Classes.Add("workspace-body-text");
+            AutomationProperties.SetLabeledBy(details.Body, _metadata);
+            ReaderBodyTextBlock.SetFoldThresholdLines(details.Body, ReaderDisplayLimits.FoldLinesMaximum);
+            details.Body.QuoteInvoked += (_, e) =>
             {
                 if (Item is { } item) _owner.QuoteInvoked?.Invoke(e, item);
             };
-            _nestedBody.QuoteHover += (_, e) => _owner.QuoteHovered?.Invoke(e, _nestedBody);
-            _nestedBody.LinkInvoked += (_, e) =>
+            details.Body.LinkInvoked += (_, e) =>
             {
                 if (Item is { } item) _owner.LinkInvoked?.Invoke(e, item);
             };
-            NestedOpen.Click += (_, e) =>
+            details.Body.QuoteHover += (_, e) => _owner.QuoteHovered?.Invoke(e, details.Body);
+            ReaderBodyTextBlock.SetFoldThresholdLines(details.NestedBody, ReaderDisplayLimits.FoldLinesMaximum);
+            details.NestedBody.QuoteInvoked += (_, e) =>
+            {
+                if (Item is { } item) _owner.QuoteInvoked?.Invoke(e, item);
+            };
+            details.NestedBody.QuoteHover += (_, e) => _owner.QuoteHovered?.Invoke(e, details.NestedBody);
+            details.NestedBody.LinkInvoked += (_, e) =>
+            {
+                if (Item is { } item) _owner.LinkInvoked?.Invoke(e, item);
+            };
+            details.NestedOpen.Click += (_, e) =>
             {
                 e.Handled = true;
                 if (_owner._nested is { } shown && Item is { } item) _owner.NestedReaderRequested?.Invoke(shown.Post.Id, item);
             };
-            NestedClose.Click += (_, e) =>
+            details.NestedClose.Click += (_, e) =>
             {
                 e.Handled = true;
                 if (DataContext is InspectorRecentPost post && Item is { } item)
@@ -1431,29 +1394,57 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     item.Focus();
                 }
             };
-            _nested.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space2, 0, WorkspaceMetrics.Space2);
-            _nested.BorderThickness = new Thickness(WorkspaceMetrics.Space2, 0, 0, 0);
-            _nested[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
-            _nestedMeta.Classes.Add("tnum");
+            details.Nested.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space2, 0, WorkspaceMetrics.Space2);
+            details.Nested.BorderThickness = new Thickness(WorkspaceMetrics.Space2, 0, 0, 0);
+            details.Nested[!Border.BorderBrushProperty] = new DynamicResourceExtension("Workspace.Accent");
+            details.NestedMeta.Classes.Add("tnum");
             var nestedHeader = new Grid
             {
                 ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = WorkspaceMetrics.Space4,
-                Children = { _nestedMeta, NestedOpen, NestedClose }
+                Children = { details.NestedMeta, details.NestedOpen, details.NestedClose }
             };
-            Grid.SetColumn(NestedOpen, 1);
-            Grid.SetColumn(NestedClose, 2);
-            _nested.Child = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { nestedHeader, _nestedBody } };
-            AutomationProperties.SetLabeledBy(_nestedBody, _nestedMeta);
-            _read = InspectorPreviewActions.Button("RecentPostRead", InspectorPreviewAction.Reader, () =>
+            Grid.SetColumn(details.NestedOpen, 1);
+            Grid.SetColumn(details.NestedClose, 2);
+            details.Nested.Child = new StackPanel { Spacing = WorkspaceMetrics.Space4, Children = { nestedHeader, details.NestedBody } };
+            AutomationProperties.SetLabeledBy(details.NestedBody, details.NestedMeta);
+            details.Children.Add(details.Subject);
+            if (!DownloadsPosts)
             {
-                if (DataContext is InspectorRecentPost post && Item is { } item) _owner.OpenPost(post, item);
-            });
-            _gallery = InspectorPreviewActions.Button("RecentPostGallery", InspectorPreviewAction.Gallery,
-                () => InvokeAction(InspectorPreviewAction.Gallery));
-            _queue = InspectorPreviewActions.Button("RecentPostQueue", InspectorPreviewAction.Queue,
-                () => InvokeAction(InspectorPreviewAction.Queue));
-            _moreMenu = new ContextMenuHost(_more, BuildMoreMenu, toggle: true);
-            _more.Click += (_, e) =>
+                PostMediaView media = new()
+                {
+                    Name = "RecentPostMedia", IsVisible = false, FitInlineWidth = true,
+                    AutoplayOnSwap = !_owner.CompactReplies
+                };
+                details.Media = media;
+                media.SetInViewport(_inViewport);
+                // MR-04: a click on an image of the opened reply shows the gallery at that image.
+                media.OpenGalleryRequested += entry =>
+                {
+                    if (Item is { } item) _owner.MediaOpenRequested?.Invoke(entry, item);
+                };
+                media.OpenReaderRequested += _ =>
+                {
+                    if (DataContext is InspectorRecentPost post && Item is { } item) _owner.OpenPost(post, item);
+                };
+                media.MediaAction = (action, entry) =>
+                {
+                    if (Item is { DataContext: InspectorRecentPost post } item)
+                        _owner.ActionRequested?.Invoke(action, post.Id, entry, item);
+                };
+                media.CanCopyPostLink = entry => entry.Post is { } post && _owner.CanCopyPostLink?.Invoke(post.PostId) == true;
+                media.MediaMenuFactory = (entry, origin, current, openGallery, showInThread) =>
+                    _owner.MediaMenuFactory?.Invoke(entry, origin, current, openGallery, showInThread);
+                media.CurrentChanged += RefreshActions;
+                media.SelectedIndexChanged += _ =>
+                {
+                    if (_owner._inlineMediaSelection is { } selected && media.Current is { } current
+                        && selected.PostId == current.EntryKey.PostId)
+                        _owner._inlineMediaSelection = current.EntryKey;
+                };
+                details.Children.Add(media);
+            }
+            details.MoreMenu = new ContextMenuHost(details.More, BuildMoreMenu, toggle: true);
+            details.More.Click += (_, e) =>
             {
                 e.Handled = true;
                 if (DataContext is not InspectorRecentPost post || Item is not { } item || !_owner.IsPostExpanded(post.Id)) return;
@@ -1461,21 +1452,20 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 bool canCopy = _owner.CanCopyPostLink?.Invoke(post.Id) == true;
                 if (InspectorPreviewActions.SingleSecondary(canCopy, entry != null) is { } action)
                     _owner.ActionRequested?.Invoke(action, post.Id, entry, item);
-                else _moreMenu.Activate();
+                else details.MoreMenu.Activate();
             };
-            // Label priority follows child order (K1 Reader, K2 Gallery, K3 Queue, More icon only). See minireader-actions-opus-2026-12-07.md §1.3.
-            _actions = new()
+            // Label priority follows child order (K1 Reader, K2 Gallery, K3 Queue, More icon only).
+            details.Actions = new()
             {
-                Name = "RecentPostActions", IsVisible = false, Children = { _read, _gallery, _queue, _more }
+                Name = "RecentPostActions", IsVisible = false,
+                Children = { details.Read, details.Gallery, details.Queue, details.More }
             };
-            _details = new PostDetails(this)
-            {
-                Name = "RecentPostDetails",
-                Spacing = WorkspaceMetrics.Space8, IsVisible = false,
-                Children = { _subject, _media, _body, _nested, _replies, _actions, _replyHeading }
-            };
-            Children.Add(_summary);
-            Children.Add(_details);
+            details.Children.Add(details.Body);
+            details.Children.Add(details.Nested);
+            details.Children.Add(details.Replies);
+            details.Children.Add(details.Actions);
+            details.Children.Add(details.ReplyHeading);
+            return details;
         }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -1490,14 +1480,14 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _owner._realized.Remove(this);
             ReleaseThumbnail();
             _entry = null;
-            _media.Release();
+            Media?.Release();
             base.OnDetachedFromVisualTree(e);
         }
 
         protected override void OnDataContextChanged(EventArgs e)
         {
             base.OnDataContextChanged(e);
-            _moreMenu?.Close();
+            _details?.MoreMenu.Close();
             if (!_owner._realized.Contains(this)) return;
             _owner.HideQuotePreview();
             _resetThumbnailViewport();
@@ -1509,22 +1499,32 @@ internal sealed class InspectorRecentPostList : MountedListBox
             using var phase = ScrollWorkProbe.Measure(ScrollWorkProbe.Phase.PostRowMeasure);
             double width = availableSize.Width;
             UpdateThumbnailSize(width);
+            if (_details is not { IsVisible: true } details)
+            {
+                if (_beside || _repliesBeside) _summary.InvalidateMeasure();
+                _beside = _repliesBeside = false;
+                _textWidth = width;
+                _summary.Measure(availableSize.WithHeight(double.PositiveInfinity));
+                return _summary.DesiredSize;
+            }
+
+            PostMediaView? media = details.Media;
             var previous = (_beside, _repliesBeside, _mediaWidth, _textWidth, _leftColumnWidth, _repliesColumnWidth, _repliesColumnLeft, _postChrome);
-            bool beside = !_owner.SplitMode && _details.IsVisible && _media.IsVisible && ReferenceEquals(DataContext, _owner.SelectedItem)
+            bool beside = !_owner.SplitMode && media is { IsVisible: true } && ReferenceEquals(DataContext, _owner.SelectedItem)
                 && InspectorPostMediaLayout.PostTextBeside(width, _beside);
             if (beside != _beside) _summary.InvalidateMeasure();
             _beside = beside;
-            _media.InlineRowWidth = width;
-            _mediaWidth = beside ? _media.InlineColumnWidth(InspectorPostMediaLayout.PostMediaColumnLimit(width),
+            if (media != null) media.InlineRowWidth = width;
+            _mediaWidth = beside ? media!.InlineColumnWidth(InspectorPostMediaLayout.PostMediaColumnLimit(width),
                 _owner.VisibleHeight) : width;
 
             bool repliesBeside = false;
             double leftColumnWidth = width;
             double replyColumnWidth = 0;
             double replyColumnLeft = 0;
-            if (DownloadsPosts && TextInset == 0 && !beside && _replies.IsVisible && DataContext is InspectorRecentPost post)
+            if (DownloadsPosts && TextInset == 0 && !beside && details.Replies.IsVisible && DataContext is InspectorRecentPost post)
             {
-                bool hasSubject = _subject.IsVisible;
+                bool hasSubject = details.Subject.IsVisible;
                 SideReplyPlacement candidate = DownloadsPostsLayoutRules.EvaluateSideReplies(
                     width,
                     TextInset,
@@ -1532,8 +1532,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     post.ExpandedText,
                     hasSubject,
                     hasReplies: true,
-                    hasNested: _nested.IsVisible,
-                    showsInlineMedia: _media.IsVisible,
+                    hasNested: details.Nested.IsVisible,
+                    showsInlineMedia: media?.IsVisible == true,
                     _owner._postsLayout);
                 if (candidate.Allowed)
                 {
@@ -1543,14 +1543,14 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     bool bodyOverflows = false;
                     if (hasSubject)
                     {
-                        _subject.Measure(new Size(candidate.LeftTextWidth, double.PositiveInfinity));
-                        if (_subject.DesiredSize.Width > candidate.LeftTextWidth + 0.5) bodyOverflows = true;
+                        details.Subject.Measure(new Size(candidate.LeftTextWidth, double.PositiveInfinity));
+                        if (details.Subject.DesiredSize.Width > candidate.LeftTextWidth + 0.5) bodyOverflows = true;
                     }
-                    if (_body.IsVisible)
+                    if (details.Body.IsVisible)
                     {
-                        _body.Measure(new Size(candidate.LeftTextWidth, double.PositiveInfinity));
-                        renderedLines = Math.Max(_body.LineCount, _body.TextLayout.TextLines.Count);
-                        if (_body.DesiredSize.Width > candidate.LeftTextWidth + 0.5) bodyOverflows = true;
+                        details.Body.Measure(new Size(candidate.LeftTextWidth, double.PositiveInfinity));
+                        renderedLines = Math.Max(details.Body.LineCount, details.Body.TextLayout.TextLines.Count);
+                        if (details.Body.DesiredSize.Width > candidate.LeftTextWidth + 0.5) bodyOverflows = true;
                     }
                     else if (_excerpt.IsVisible)
                     {
@@ -1573,28 +1573,28 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _repliesColumnWidth = replyColumnWidth;
             _repliesColumnLeft = replyColumnLeft;
 
-            _textWidth = beside ? Math.Min(width - TextLeft, InspectorPostMediaLayout.PostReadingWidth(_body.FontSize))
+            _textWidth = beside ? Math.Min(width - TextLeft, InspectorPostMediaLayout.PostReadingWidth(details.Body.FontSize))
                 : repliesBeside ? leftColumnWidth : width;
             bool compactOpening = _owner.CompactReplies && !_summary.IsVisible;
             if (!repliesBeside)
                 _summary.Measure(new Size(_textWidth, double.PositiveInfinity));
-            double stackedGap = DownloadsPosts && _replies.IsVisible && !SharesSplitHeader
+            double stackedGap = DownloadsPosts && details.Replies.IsVisible && !SharesSplitHeader
                 ? DownloadsPostsLayoutRules.StackedReplyTopGap
                 : WorkspaceMetrics.Space8;
             _detailsTop = repliesBeside ? 0
                 : SharesSplitHeader ? _summaryHeader.DesiredSize.Height + _summaryText.Spacing
-                : FlowRepliesBesideImage && _replies.IsVisible ? _summaryText.DesiredSize.Height + WorkspaceMetrics.Space8
-                : beside ? 0 : _summary.DesiredSize.Height + (_details.IsVisible && !compactOpening ? stackedGap : 0);
-            _detailsBottom = _details.IsVisible && !compactOpening && !SharesSplitHeader && !repliesBeside ? Space2 : 0;
-            ListBoxItem? item = _details.IsVisible ? Item : null;
+                : FlowRepliesBesideImage && details.Replies.IsVisible ? _summaryText.DesiredSize.Height + WorkspaceMetrics.Space8
+                : beside ? 0 : _summary.DesiredSize.Height + (!compactOpening ? stackedGap : 0);
+            _detailsBottom = !compactOpening && !SharesSplitHeader && !repliesBeside ? Space2 : 0;
+            ListBoxItem? item = Item;
             _postChrome = (beside || repliesBeside ? _summary.DesiredSize.Height : _detailsTop) + _detailsBottom
                 + (item?.Padding.Top ?? 0) + (item?.Padding.Bottom ?? 0)
                 + (item?.BorderThickness.Top ?? 0) + (item?.BorderThickness.Bottom ?? 0);
             if (previous != (_beside, _repliesBeside, _mediaWidth, _textWidth, _leftColumnWidth, _repliesColumnWidth, _repliesColumnLeft, _postChrome))
-                _details.InvalidateMeasure();
-            _details.Measure(new Size(width, double.PositiveInfinity));
-            double contentHeight = Math.Max(_summary.DesiredSize.Height, _detailsTop + _details.DesiredSize.Height);
-            return new Size(Math.Max(_summary.DesiredSize.Width, _details.DesiredSize.Width), contentHeight + _detailsBottom);
+                details.InvalidateMeasure();
+            details.Measure(new Size(width, double.PositiveInfinity));
+            double contentHeight = Math.Max(_summary.DesiredSize.Height, _detailsTop + details.DesiredSize.Height);
+            return new Size(Math.Max(_summary.DesiredSize.Width, details.DesiredSize.Width), contentHeight + _detailsBottom);
         }
 
         private bool HeaderFitsSingleLine(double leftTextWidth)
@@ -1616,7 +1616,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
             double summaryX = _beside ? TextLeft : 0;
             double summaryWidth = _beside ? _textWidth : _repliesBeside ? _leftColumnWidth : finalSize.Width;
             _summary.Arrange(new Rect(summaryX, 0, summaryWidth, headerHeight));
-            _details.Arrange(new Rect(0, _detailsTop, finalSize.Width, _details.DesiredSize.Height));
+            if (_details is { IsVisible: true } details)
+                details.Arrange(new Rect(0, _detailsTop, finalSize.Width, details.DesiredSize.Height));
             return finalSize;
         }
 
@@ -1665,23 +1666,52 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         private sealed class PostDetails(Row row) : StackPanel
         {
+            internal readonly TextBlock ReplyHeading = new()
+            {
+                Classes = { "workspace-meta" }, Margin = new Thickness(0, WorkspaceMetrics.Space12, 0, 0), IsVisible = false
+            };
+            // The text of an opened reply is the reader's own block: quotes are links, spoilers follow the display setting.
+            // It never scrolls inside the row (the list scrolls), so an opened post is complete.
+            internal readonly TextBlock Subject = new()
+            {
+                Name = "RecentPostSubject", Classes = { "card-title" }, TextWrapping = TextWrapping.Wrap, IsVisible = false
+            };
+            internal readonly ReaderBodyTextBlock Body = new() { Name = "RecentPostText", TextWrapping = TextWrapping.Wrap, Focusable = false, IsVisible = false };
+            internal PostMediaView? Media { get; set; }
+            internal readonly Button More = new() { Name = "RecentPostMore", Classes = { "panel-action" } };
+            // MR-05: "Replies" (one button per answering post) and the one compact quoted post, both between the text and the reader button.
+            internal readonly PostReplies Replies = new()
+            {
+                Name = "RecentPostReplies", IsVisible = false, Spacing = WorkspaceMetrics.Space8
+            };
+            internal readonly Border Nested = new() { Name = "RecentPostNested", IsVisible = false };
+            internal readonly TextBlock NestedMeta = new() { Classes = { "workspace-meta" }, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            internal readonly ReaderBodyTextBlock NestedBody = new() { Name = "RecentPostNestedText", TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, Focusable = false };
+            internal Button NestedOpen { get; } = new() { Name = "RecentPostNestedOpen", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("external-link", 14) };
+            internal Button NestedClose { get; } = new() { Name = "RecentPostNestedClose", Classes = { "ghost", "icon-only" }, Content = CommandBindings.NamedIcon("x", 14) };
+            internal required Button Read { get; init; }
+            internal required Button Gallery { get; init; }
+            internal required Button Queue { get; init; }
+            internal ActionLabelRow Actions { get; set; } = null!;
+            internal ContextMenuHost MoreMenu { get; set; } = null!;
+
             private double TextTop => row._beside && row._summary.IsVisible ? row._summary.DesiredSize.Height + Spacing : 0;
 
-            private bool UsesFullWidth(Control child) => ReferenceEquals(child, row._actions) || ReferenceEquals(child, row._replies);
+            private bool UsesFullWidth(Control child) => ReferenceEquals(child, Actions) || ReferenceEquals(child, Replies);
             private double Inset(Control child) =>
-                row._beside || UsesFullWidth(child) || ReferenceEquals(child, row._media) || ReferenceEquals(child, row._replyHeading)
+                row._beside || UsesFullWidth(child) || ReferenceEquals(child, Media) || ReferenceEquals(child, ReplyHeading)
                     ? 0 : row.TextInset;
 
             private double ChildGap(Control child, double gap) =>
-                gap > 0 && row.DownloadsPosts && ReferenceEquals(child, row._replies) && !row.FlowRepliesBesideImage
+                gap > 0 && row.DownloadsPosts && ReferenceEquals(child, Replies) && !row.FlowRepliesBesideImage
                     ? DownloadsPostsLayoutRules.StackedReplyTopGap
                     : gap;
 
             private double ChildTop(Control child, double top)
             {
                 if (!UsesFullWidth(child) || row.TextInset <= 0) return top;
-                if (row.FlowRepliesBesideImage && ReferenceEquals(child, row._replies)) return top;
-                double thumbGap = row.DownloadsPosts && ReferenceEquals(child, row._replies)
+                if (row.FlowRepliesBesideImage && ReferenceEquals(child, Replies)) return top;
+                double thumbGap = row.DownloadsPosts && ReferenceEquals(child, Replies)
                     ? DownloadsPostsLayoutRules.StackedReplyTopGap
                     : WorkspaceMetrics.Space8;
                 return Math.Max(top, row.ThumbnailSize + thumbGap - row._detailsTop);
@@ -1691,7 +1721,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
             {
                 if (row._repliesBeside)
                 {
-                    row._replies.SetImageFlow(0, 0);
+                    Replies.SetImageFlow(0, 0);
                     double leftY = row.SharesSplitHeader
                         ? row._summaryHeader.DesiredSize.Height + row._summaryText.Spacing
                         : row._summary.DesiredSize.Height + Spacing;
@@ -1700,8 +1730,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     bool hasLeftChild = false;
                     foreach (Control child in Children)
                     {
-                        if (!child.IsVisible || ReferenceEquals(child, row._replies)
-                            || ReferenceEquals(child, row._actions) || ReferenceEquals(child, row._media))
+                        if (!child.IsVisible || ReferenceEquals(child, Replies)
+                            || ReferenceEquals(child, Actions) || ReferenceEquals(child, Media))
                             continue;
                         hasLeftChild = true;
                         child.Measure(new Size(leftTextWidth, double.PositiveInfinity));
@@ -1711,13 +1741,13 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     double leftHeight = hasLeftChild
                         ? Math.Max(row._summary.DesiredSize.Height, leftY)
                         : row._summary.DesiredSize.Height;
-                    row._replies.Measure(new Size(Math.Max(0, row._repliesColumnWidth), double.PositiveInfinity));
-                    double columnsHeight = Math.Max(leftHeight, row._replies.DesiredSize.Height);
+                    Replies.Measure(new Size(Math.Max(0, row._repliesColumnWidth), double.PositiveInfinity));
+                    double columnsHeight = Math.Max(leftHeight, Replies.DesiredSize.Height);
                     double totalHeight = columnsHeight;
-                    if (row._actions.IsVisible)
+                    if (Actions.IsVisible)
                     {
-                        row._actions.Measure(new Size(Math.Max(0, availableSize.Width), double.PositiveInfinity));
-                        totalHeight = columnsHeight + Spacing + row._actions.DesiredSize.Height;
+                        Actions.Measure(new Size(Math.Max(0, availableSize.Width), double.PositiveInfinity));
+                        totalHeight = columnsHeight + Spacing + Actions.DesiredSize.Height;
                     }
                     return new Size(availableSize.Width, totalHeight);
                 }
@@ -1726,31 +1756,31 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 double width = 0, textHeight = TextTop, gap = 0;
                 foreach (Control child in Children)
                 {
-                    if (!child.IsVisible || ReferenceEquals(child, row._media)) continue;
+                    if (!child.IsVisible || ReferenceEquals(child, Media)) continue;
                     double inset = Inset(child);
                     double top = ChildTop(child, textHeight + ChildGap(child, gap));
-                    if (ReferenceEquals(child, row._replies))
-                        row._replies.SetImageFlow(row.FlowRepliesBesideImage ? row.TextInset : 0,
+                    if (ReferenceEquals(child, Replies))
+                        Replies.SetImageFlow(row.FlowRepliesBesideImage ? row.TextInset : 0,
                             Math.Max(0, row.ThumbnailSize - row._detailsTop - top));
                     child.Measure(new Size(Math.Max(0, row._textWidth - inset), double.PositiveInfinity));
                     width = Math.Max(width, inset + child.DesiredSize.Width);
                     textHeight = top + child.DesiredSize.Height;
                     gap = Spacing;
                 }
-                if (!row._media.IsVisible) return new Size(width, textHeight);
+                if (Media is not { IsVisible: true } media) return new Size(width, textHeight);
 
                 double viewport = Math.Max(0, row._owner.VisibleHeight - row._postChrome);
                 // Divide the picture and text space only after reserving the stage and transport.
                 // Otherwise those controls can consume the whole stacked half and erase the video.
-                double chrome = row._media.InlineChromeHeight;
+                double chrome = media.InlineChromeHeight;
                 double pictureRoom = Math.Max(0, viewport - chrome);
                 if (!row._beside) pictureRoom = InspectorPostMediaLayout.StackedMediaRoom(pictureRoom, textHeight + gap);
-                row._media.InlinePictureMaximum = row.IsOpeningPost && !row._owner.CompactReplies
+                media.InlinePictureMaximum = row.IsOpeningPost && !row._owner.CompactReplies
                     ? row.ThumbnailSize : double.PositiveInfinity;
-                row._media.Measure(new Size(row._mediaWidth, chrome + pictureRoom));
+                media.Measure(new Size(row._mediaWidth, chrome + pictureRoom));
                 if (row._beside)
-                    return new Size(availableSize.Width, Math.Max(textHeight, row._media.DesiredSize.Height));
-                return new Size(Math.Max(width, row._media.DesiredSize.Width), textHeight + gap + row._media.DesiredSize.Height);
+                    return new Size(availableSize.Width, Math.Max(textHeight, media.DesiredSize.Height));
+                return new Size(Math.Max(width, media.DesiredSize.Width), textHeight + gap + media.DesiredSize.Height);
             }
 
             protected override Size ArrangeOverride(Size finalSize)
@@ -1765,8 +1795,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     bool hasLeftChild = false;
                     foreach (Control child in Children)
                     {
-                        if (!child.IsVisible || ReferenceEquals(child, row._replies)
-                            || ReferenceEquals(child, row._actions) || ReferenceEquals(child, row._media))
+                        if (!child.IsVisible || ReferenceEquals(child, Replies)
+                            || ReferenceEquals(child, Actions) || ReferenceEquals(child, Media))
                             continue;
                         hasLeftChild = true;
                         double top = leftY + leftGap;
@@ -1778,11 +1808,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
                         ? Math.Max(row._summary.DesiredSize.Height, leftY)
                         : row._summary.DesiredSize.Height;
                     double replyWidth = Math.Max(0, Math.Min(row._repliesColumnWidth, finalSize.Width - row._repliesColumnLeft));
-                    row._replies.Arrange(new Rect(row._repliesColumnLeft, 0, replyWidth, row._replies.DesiredSize.Height));
-                    if (row._actions.IsVisible)
+                    Replies.Arrange(new Rect(row._repliesColumnLeft, 0, replyWidth, Replies.DesiredSize.Height));
+                    if (Actions.IsVisible)
                     {
-                        double actionsTop = Math.Max(leftHeight, row._replies.DesiredSize.Height) + Spacing;
-                        row._actions.Arrange(new Rect(0, actionsTop, finalSize.Width, row._actions.DesiredSize.Height));
+                        double actionsTop = Math.Max(leftHeight, Replies.DesiredSize.Height) + Spacing;
+                        Actions.Arrange(new Rect(0, actionsTop, finalSize.Width, Actions.DesiredSize.Height));
                     }
                     return finalSize;
                 }
@@ -1791,7 +1821,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 foreach (Control child in Children)
                 {
                     if (!child.IsVisible) continue;
-                    if (row._beside && ReferenceEquals(child, row._media))
+                    if (row._beside && ReferenceEquals(child, Media))
                     {
                         child.Arrange(new Rect(0, 0, row._mediaWidth, child.DesiredSize.Height));
                         continue;
@@ -1877,17 +1907,17 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _owner.MediaLimits(_postChrome);
 
         private ListBoxItem? Item => this.FindAncestorOfType<ReaderPostItem>();
-        internal PostMediaView Media => _media;
+        internal PostMediaView? Media => _details?.Media;
         internal void InvalidatePostLayout()
         {
-            _details.InvalidateMeasure();
+            _details?.InvalidateMeasure();
             InvalidateMeasure();
         }
 
         internal void RelayoutMedia()
         {
-            if (!_media.IsVisible) return;
-            _media.Relayout();
+            if (Media is not { IsVisible: true } media) return;
+            media.Relayout();
             InvalidatePostLayout();
         }
         internal void RefreshExcerptLines()
@@ -1898,7 +1928,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         private void RefreshSummaryHeight()
         {
-            _body.SetLineHeightOverride(SharesSplitHeader && double.IsFinite(_excerpt.LineHeight) ? _excerpt.LineHeight : null);
+            _details?.Body.SetLineHeightOverride(SharesSplitHeader && double.IsFinite(_excerpt.LineHeight) ? _excerpt.LineHeight : null);
             // Reserve the configured lines once. A poster, a wrap or a late decode cannot resize a video summary.
             _summary.Height = _thumbnailFrame.IsVisible && _entry?.Kind == SavedMediaKind.Video
                 ? Math.Max(ThumbnailSize, (double.IsFinite(_metadata.LineHeight) ? _metadata.LineHeight : 16)
@@ -1916,7 +1946,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 : _owner.CompactReplies || post == null ? post?.Metadata : post.Metadata + " · " + post.MediaCount;
             _excerpt.Text = post?.Excerpt;
             _excerpt.MaxLines = _owner._excerptLines;
-            _subject.Text = post?.Subject;
             RefreshExpansion(updateAutomation: false);
         }
 
@@ -1936,61 +1965,70 @@ internal sealed class InspectorRecentPostList : MountedListBox
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             bool expanded = post != null && _owner.IsPostExpanded(post.Id);
             bool opening = post != null && post.Id == _owner._openingPostId;
-            bool wasExpanded = _details.IsVisible;
-            _details.IsVisible = expanded;
-            if (!expanded) _moreMenu.Close();
             _summary.IsVisible = !_owner.CompactReplies || !opening;
-            _replyHeading.Text = _owner.ReplyHeading;
-            _replyHeading.IsVisible = _owner.CompactReplies && opening && !string.IsNullOrEmpty(_owner.ReplyHeading);
             _summary.Cursor = opening ? null : PointerCursors.Hand;
             _chevron.Role = expanded ? WorkspaceIcons.ChevronDown : WorkspaceIcons.ChevronRight;
             _disclosure.IsVisible = !_owner.CompactReplies && !opening && !_owner.SplitMode;
             _disclosure.VerticalAlignment = expanded ? VerticalAlignment.Top : VerticalAlignment.Center;
             // The full body replaces the excerpt below the same header. Keep the collapsed footprint through the swap.
             _excerpt.IsVisible = !expanded && post?.Excerpt.Length > 0;
-            if (expanded || wasExpanded)
+            InspectorReplyList? replies = post != null && _owner.CanShowReplies(post.Id)
+                ? _owner._replies.GetValueOrDefault(post.Id) : null;
+            if (_details == null && (expanded || replies is { Shown.Count: > 0 }))
             {
-                _subject.IsVisible = expanded && !string.IsNullOrEmpty(_subject.Text);
-                bool hasText = expanded && post!.ExpandedText.Length > 0;
-                _body.IsVisible = hasText;
-                _body.Expanded = _owner.CompactReplies || opening || _owner.SplitMode;
-                _body.Classes.Set("workspace-post-body", SharesSplitHeader);
-                ReaderBodyTextBlock.SetSpoilerMode(_body, _owner._spoilers);
-                if (!hasText) { _body.Document = null; _body.Text = null; }
-                else if (_owner._posts?.FirstOrDefault(latest => latest.Id == post!.Id)?.Body is { } document)
-                    _body.Document = document.Value;
-                else { _body.Document = null; _body.Text = post!.ExpandedText; }
-                RefreshNested(expanded && _owner._nested is { } nested && nested.HostId == post!.Id ? nested.Post : null);
+                _details = CreateDetails();
+                Children.Add(_details);
             }
-            RefreshReplies(post != null && _owner.CanShowReplies(post.Id) ? _owner._replies.GetValueOrDefault(post.Id) : null);
-            _details.IsVisible = expanded || _replies.IsVisible;
+            if (_details is { } details)
+            {
+                if (!expanded) details.MoreMenu.Close();
+                details.ReplyHeading.Text = _owner.ReplyHeading;
+                details.ReplyHeading.IsVisible = _owner.CompactReplies && opening && !string.IsNullOrEmpty(_owner.ReplyHeading);
+                if (expanded || details.IsVisible)
+                {
+                    details.Subject.Text = post?.Subject;
+                    details.Subject.IsVisible = expanded && !string.IsNullOrEmpty(details.Subject.Text);
+                    bool hasText = expanded && post!.ExpandedText.Length > 0;
+                    details.Body.IsVisible = hasText;
+                    details.Body.Expanded = _owner.CompactReplies || opening || _owner.SplitMode;
+                    details.Body.Classes.Set("workspace-post-body", SharesSplitHeader);
+                    ReaderBodyTextBlock.SetSpoilerMode(details.Body, _owner._spoilers);
+                    if (!hasText) { details.Body.Document = null; details.Body.Text = null; }
+                    else if (_owner._posts?.FirstOrDefault(latest => latest.Id == post!.Id)?.Body is { } document)
+                        details.Body.Document = document.Value;
+                    else { details.Body.Document = null; details.Body.Text = post!.ExpandedText; }
+                    RefreshNested(details, expanded && _owner._nested is { } nested && nested.HostId == post!.Id ? nested.Post : null);
+                }
+                RefreshReplies(details, replies);
+                details.IsVisible = expanded || details.Replies.IsVisible;
+            }
             RefreshImage(updateAutomation);
         }
 
-        private void RefreshNested(InspectorNestedPost? post)
+        private void RefreshNested(PostDetails details, InspectorNestedPost? post)
         {
-            _nested.IsVisible = post != null;
+            details.Nested.IsVisible = post != null;
             if (post == null)
             {
-                _nestedBody.Document = null;
-                _nestedBody.Text = null;
+                details.NestedBody.Document = null;
+                details.NestedBody.Text = null;
                 return;
             }
-            _nestedMeta.Text = post.MediaCount.Length > 0 ? post.Metadata + " · " + post.MediaCount : post.Metadata;
-            ToolTip.SetTip(_nestedMeta, post.PostedFull.Length > 0 ? post.PostedFull : null);
-            AutomationProperties.SetName(_nested, Texts.T("detail.nestedLabel", post.Id));
-            AutomationProperties.SetName(NestedOpen, Texts.T("detail.nestedOpen"));
-            AutomationProperties.SetName(NestedClose, Texts.T("detail.nestedClose"));
-            ToolTip.SetTip(NestedOpen, Texts.T("detail.nestedOpen"));
-            ToolTip.SetTip(NestedClose, Texts.T("detail.nestedClose"));
-            _nestedBody.MaxLines = Math.Min(2, _owner._quoteLines);
-            ReaderBodyTextBlock.SetSpoilerMode(_nestedBody, _owner._spoilers);
-            _nestedBody.IsVisible = post.Body.Text.Length > 0;
-            _nestedBody.Document = post.Body;
+            details.NestedMeta.Text = post.MediaCount.Length > 0 ? post.Metadata + " · " + post.MediaCount : post.Metadata;
+            ToolTip.SetTip(details.NestedMeta, post.PostedFull.Length > 0 ? post.PostedFull : null);
+            AutomationProperties.SetName(details.Nested, Texts.T("detail.nestedLabel", post.Id));
+            AutomationProperties.SetName(details.NestedOpen, Texts.T("detail.nestedOpen"));
+            AutomationProperties.SetName(details.NestedClose, Texts.T("detail.nestedClose"));
+            ToolTip.SetTip(details.NestedOpen, Texts.T("detail.nestedOpen"));
+            ToolTip.SetTip(details.NestedClose, Texts.T("detail.nestedClose"));
+            details.NestedBody.MaxLines = Math.Min(2, _owner._quoteLines);
+            ReaderBodyTextBlock.SetSpoilerMode(details.NestedBody, _owner._spoilers);
+            details.NestedBody.IsVisible = post.Body.Text.Length > 0;
+            details.NestedBody.Document = post.Body;
         }
 
         // The "Replies" section: header with count/toggle in Downloads Posts, one row per answering post, and inline expand controls (D28/D30/D51).
-        private void RefreshReplies(InspectorReplyList? list, bool forceRebuild = false)
+        private void RefreshReplies(PostDetails details, InspectorReplyList? list, bool forceRebuild = false)
         {
             string hostId = (DataContext as InspectorRecentPost)?.Id ?? string.Empty;
             if (!forceRebuild && ReferenceEquals(list, _shownReplies) && _shownRepliesHostId == hostId
@@ -2002,8 +2040,8 @@ internal sealed class InspectorRecentPostList : MountedListBox
             _shownRepliesLanguage = Texts.Language;
             _repliesToggle = null;
             _repliesMoreButton = null;
-            _replies.Children.Clear();
-            _replies.IsVisible = list is { Shown.Count: > 0 };
+            details.Replies.Children.Clear();
+            details.Replies.IsVisible = list is { Shown.Count: > 0 };
             if (list is not { Shown.Count: > 0 })
             {
                 InvalidatePostLayout();
@@ -2051,11 +2089,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     _owner.ToggleRepliesCollapsed(hostId);
                 };
                 _repliesToggle = toggle;
-                _replies.Children.Add(new Border { Name = "RecentPostRepliesHeader", Child = toggle });
+                details.Replies.Children.Add(new Border { Name = "RecentPostRepliesHeader", Child = toggle });
             }
             else
             {
-                _replies.Children.Add(new TextBlock
+                details.Replies.Children.Add(new TextBlock
                 {
                     Text = Texts.T("detail.repliesLabel"), Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(0, 0, WorkspaceMetrics.Space8, 0)
@@ -2149,7 +2187,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     button.ContextMenu = new ContextMenu { Items = { inline } };
                     button.PointerEntered += (_, _) => _owner.ReplyHovered?.Invoke(reply.Id, button);
                     button.PointerExited += (_, _) => _owner.ReplyHovered?.Invoke(null, button);
-                    _replies.Children.Add(button);
+                    details.Replies.Children.Add(button);
                 }
 
                 int hiddenLoaded = list.Shown.Count - visibleCount;
@@ -2172,7 +2210,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                         _owner.ToggleReplyGroupExpanded(hostId);
                     };
                     _repliesMoreButton = expandButton;
-                    _replies.Children.Add(new Border { Name = "RecentPostRepliesMore", Child = expandButton });
+                    details.Replies.Children.Add(new Border { Name = "RecentPostRepliesMore", Child = expandButton });
                 }
                 else if (downloadsPosts && showAll && list.Shown.Count > initialLimit)
                 {
@@ -2202,11 +2240,11 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     };
                     _repliesMoreButton = collapseButton;
                     footer.Children.Add(collapseButton);
-                    _replies.Children.Add(new Border { Name = "RecentPostRepliesMore", Child = footer });
+                    details.Replies.Children.Add(new Border { Name = "RecentPostRepliesMore", Child = footer });
                 }
                 else if (list.More > 0)
                 {
-                    _replies.Children.Add(new TextBlock
+                    details.Replies.Children.Add(new TextBlock
                     {
                         Text = Texts.T("detail.repliesMore", list.More), Classes = { "workspace-meta" }, VerticalAlignment = VerticalAlignment.Center,
                         Margin = new Thickness(WorkspaceMetrics.Space12 + WorkspaceMetrics.Space2, 0, 0, 0)
@@ -2251,14 +2289,15 @@ internal sealed class InspectorRecentPostList : MountedListBox
             List<Control> stops = new(8);
             if (NumberFocusTarget is { } number) stops.Add(number);
             if (_thumbnailFrame.IsEffectivelyVisible) stops.Add(_thumbnailFrame);
-            stops.AddRange(_media.MediaTabStops());
-            if (_nested.IsVisible) { stops.Add(NestedOpen); stops.Add(NestedClose); }
-            if (_replies.IsVisible)
+            if (_details is not { } details) return stops;
+            if (details.Media is { } media) stops.AddRange(media.MediaTabStops());
+            if (details.Nested.IsVisible) { stops.Add(details.NestedOpen); stops.Add(details.NestedClose); }
+            if (details.Replies.IsVisible)
             {
                 if (DownloadsPosts && _repliesToggle is { IsEffectivelyVisible: true }
                     && DataContext is InspectorRecentPost post && _owner.AreRepliesCollapsed(post.Id))
                     stops.Add(_repliesToggle);
-                foreach (Button replyButton in _replies.Children.OfType<Button>())
+                foreach (Button replyButton in details.Replies.Children.OfType<Button>())
                 {
                     if (!replyButton.IsEffectivelyVisible) continue;
                     stops.Add(replyButton);
@@ -2270,12 +2309,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 }
                 if (_repliesMoreButton is { IsEffectivelyVisible: true }) stops.Add(_repliesMoreButton);
             }
-            if (_actions.IsVisible)
+            if (details.Actions.IsVisible)
             {
-                stops.Add(_read);
-                if (_gallery.IsVisible) stops.Add(_gallery);
-                if (_queue.IsVisible && _queue.IsEnabled) stops.Add(_queue);
-                if (_more.IsVisible) stops.Add(_more);
+                stops.Add(details.Read);
+                if (details.Gallery.IsVisible) stops.Add(details.Gallery);
+                if (details.Queue.IsVisible && details.Queue.IsEnabled) stops.Add(details.Queue);
+                if (details.More.IsVisible) stops.Add(details.More);
             }
             return stops;
         }
@@ -2301,43 +2340,44 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             _actionsLanguage = null;
             RefreshActions();
-            if (_shownReplies != null) RefreshReplies(_shownReplies, forceRebuild: true);
+            if (_details is { } details && _shownReplies != null) RefreshReplies(details, _shownReplies, forceRebuild: true);
         }
 
         private GalleryEntry? ActionEntry(InspectorRecentPost post)
         {
             if (_owner._paused || !_owner.IsPostExpanded(post.Id)) return null;
-            GalleryEntry? entry = _media.Current ?? _owner._actionEntries?.GetValueOrDefault(post.Id)?.FirstOrDefault();
+            GalleryEntry? entry = Media?.Current ?? _owner._actionEntries?.GetValueOrDefault(post.Id)?.FirstOrDefault();
             return entry != null && _owner.PreviewAllowed?.Invoke(entry) != false ? entry : null;
         }
 
         internal void RefreshActions()
         {
-            _actions.IsVisible = DataContext is InspectorRecentPost candidate && _owner.IsPostExpanded(candidate.Id)
+            if (_details is not { } details) return;
+            details.Actions.IsVisible = DataContext is InspectorRecentPost candidate && _owner.IsPostExpanded(candidate.Id)
                 && (!DownloadsPosts || ReferenceEquals(candidate, _owner.SelectedItem))
                 && (!_owner.SplitMode || DownloadsPosts && !_owner.SelectedPostHasPreview)
                 && (!_owner.CompactReplies || !_owner.IsOpeningPost(candidate.Id));
-            if (!_actions.IsVisible || DataContext is not InspectorRecentPost post)
+            if (!details.Actions.IsVisible || DataContext is not InspectorRecentPost post)
             {
-                _moreMenu.Close();
+                details.MoreMenu.Close();
                 return;
             }
             if (_actionsLanguage != Texts.Language)
             {
                 _actionsLanguage = Texts.Language;
-                InspectorPreviewActions.Localize(_read, InspectorPreviewAction.Reader);
-                InspectorPreviewActions.Localize(_gallery, InspectorPreviewAction.Gallery);
+                InspectorPreviewActions.Localize(details.Read, InspectorPreviewAction.Reader);
+                InspectorPreviewActions.Localize(details.Gallery, InspectorPreviewAction.Gallery);
             }
             GalleryEntry? entry = ActionEntry(post);
-            _gallery.IsVisible = !_owner.CompactReplies && entry != null;
+            details.Gallery.IsVisible = !_owner.CompactReplies && entry != null;
             string? blocked = entry == null ? null : TagQueueActions.BlockedReason(entry);
-            _queue.IsVisible = _gallery.IsVisible && blocked == null;
-            InspectorPreviewActions.Localize(_queue, InspectorPreviewAction.Queue, blocked);
+            details.Queue.IsVisible = details.Gallery.IsVisible && blocked == null;
+            InspectorPreviewActions.Localize(details.Queue, InspectorPreviewAction.Queue, blocked);
             bool canCopy = _owner.CanCopyPostLink?.Invoke(post.Id) == true;
-            _more.IsVisible = !_owner.CompactReplies && (entry != null || canCopy);
+            details.More.IsVisible = !_owner.CompactReplies && (entry != null || canCopy);
             InspectorPreviewAction? single = InspectorPreviewActions.SingleSecondary(canCopy, entry != null);
-            if (!_more.IsVisible || single != null) _moreMenu.Close();
-            if (_more.IsVisible) InspectorPreviewActions.PresentSecondary(_more, single);
+            if (!details.More.IsVisible || single != null) details.MoreMenu.Close();
+            if (details.More.IsVisible) InspectorPreviewActions.PresentSecondary(details.More, single);
         }
 
         private void InvokeAction(InspectorPreviewAction action)
@@ -2361,12 +2401,12 @@ internal sealed class InspectorRecentPostList : MountedListBox
         {
             if (_owner._paused || DataContext is not InspectorRecentPost post
                 || _owner._inlineMediaSelection is not { } targetMedia || targetMedia.PostId != post.Id
-                || _media.ImageCount <= 0) return;
-            IReadOnlyList<GalleryEntry> items = _media.Items;
+                || Media is not { ImageCount: > 0 } media) return;
+            IReadOnlyList<GalleryEntry> items = media.Items;
             for (int i = 0; i < items.Count; i++)
             {
                 if (items[i].EntryKey != targetMedia) continue;
-                _media.SelectedIndex = i;
+                media.SelectedIndex = i;
                 if (_owner._revealedTarget is { } target && target.PostId == post.Id)
                     _owner._revealedTarget = (post.Id, null);
                 break;
@@ -2378,18 +2418,18 @@ internal sealed class InspectorRecentPostList : MountedListBox
             InspectorRecentPost? post = DataContext as InspectorRecentPost;
             IReadOnlyList<GalleryEntry>? images = post == null ? null : _owner._thumbnails?.GetValueOrDefault(post.Id);
             bool showsInlineMedia = ShowsInlineMedia;
-            if (showsInlineMedia)
+            if (showsInlineMedia && Media is { } media)
             {
-                _media.PreviewAllowed = _owner.PreviewAllowed;
-                _media.VideoPosters = _owner.VideoPosters;
-                _media.VideoController = _owner.VideoController;
-                _media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
-                _media.Configure(_owner._previewGate, MediaLimits, _owner.TakePreloaded);
-                _media.SetDecodePaused(_owner._paused);
-                _media.SetEntries(_owner._paused ? null : images);
+                media.PreviewAllowed = _owner.PreviewAllowed;
+                media.VideoPosters = _owner.VideoPosters;
+                media.VideoController = _owner.VideoController;
+                media.SetMaximumPreviewPixels(_owner._maximumPreviewPixels);
+                media.Configure(_owner._previewGate, MediaLimits, _owner.TakePreloaded);
+                media.SetDecodePaused(_owner._paused);
+                media.SetEntries(_owner._paused ? null : images);
                 ApplyRevealedMedia();
             }
-            else if (_media.ImageCount > 0) _media.Release();
+            else if (Media is { ImageCount: > 0 } previous) previous.Release();
             if (updateAutomation && post != null && Item is { } item) _owner.SetRowAutomation(item, post);
             GalleryEntry? next = images?.FirstOrDefault();
             if (next != null && _owner.PreviewAllowed?.Invoke(next) == false) next = null;
@@ -2471,9 +2511,9 @@ internal sealed class InspectorRecentPostList : MountedListBox
 
         public void Dispose()
         {
-            _moreMenu.Dispose();
+            _details?.MoreMenu.Dispose();
             ReleaseThumbnail();
-            _media.Release();
+            Media?.Release();
         }
 
         private void ReleaseThumbnail()

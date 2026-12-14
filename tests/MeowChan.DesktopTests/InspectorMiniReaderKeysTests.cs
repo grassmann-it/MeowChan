@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Avalonia;
@@ -48,6 +49,7 @@ namespace MeowChan.DesktopTests;
 [Collection("Localization")]
 public sealed class InspectorMiniReaderKeysTests : IDisposable
 {
+    private const double DockFirstDisplayBudgetMs = 250;
     private readonly ITestOutputHelper _output;
 
     public InspectorMiniReaderKeysTests(ITestOutputHelper output)
@@ -958,6 +960,57 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
     [Theory]
     [InlineData(ThreadPreviewPlacement.Right)]
     [InlineData(ThreadPreviewPlacement.Bottom)]
+    public Task DownloadsDockRendersItsFirstPostAndMediaStageWithinBudget(ThreadPreviewPlacement placement) =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.User);
+            downloads.Layout();
+            using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
+            Button toggle = downloads.Find<Button>("DetailsToggleButton");
+            Border dock = downloads.Find<Border>("WorkspaceInspector");
+            Assert.False(dock.IsEffectivelyVisible);
+
+            var elapsed = Stopwatch.StartNew();
+            toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await UntilAsync(downloads, () => recent.ContainerFromIndex(0) is ListBoxItem row
+                && row.DataContext is InspectorRecentPost && PopupContentAssertions.VisibleBounds(row, window).Height > 0,
+                "the first bound Downloads post");
+            using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
+            double postsMs = elapsed.Elapsed.TotalMilliseconds;
+            int rows = recent.GetVisualDescendants().OfType<ListBoxItem>().Count();
+            int details = recent.GetVisualDescendants().OfType<Panel>().Count(panel => panel.Name == "RecentPostDetails");
+
+            await UntilAsync(downloads, () => recent.GetVisualDescendants().OfType<Border>().Any(border =>
+                border.Name == "RecentPostThumbnail" && border.Background is Avalonia.Media.ImageBrush { Source: Bitmap }
+                && PopupContentAssertions.VisibleBounds(border, window).Height > 0), "the first visible local Posts thumbnail");
+            using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
+            double thumbnailMs = elapsed.Elapsed.TotalMilliseconds;
+
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => media.ItemCount == 6, "local Media tiles");
+            Assert.Null(window.InspectorMediaStage);
+            elapsed.Restart();
+            media.SelectAndReveal(1);
+            Assert.Same(media.Items[1], media.PreviewSelection);
+            await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false } stage
+                && PopupContentAssertions.VisibleBounds(stage.Frame, window).Height > 0, "the current Downloads stage picture");
+            using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
+            double stageMs = elapsed.Elapsed.TotalMilliseconds;
+
+            _output.WriteLine($"{placement}: Posts frame {postsMs:F1} ms ({rows} rows, {details} detail panels); "
+                + $"thumbnail frame {thumbnailMs:F1} ms; Media stage frame {stageMs:F1} ms");
+            Assert.True(postsMs <= DockFirstDisplayBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
+            Assert.True(stageMs <= DockFirstDisplayBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
+        }, configure: config =>
+        {
+            config.ThreadPreviewPlacement = placement;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        });
+
+    [Theory]
+    [InlineData(ThreadPreviewPlacement.Right)]
+    [InlineData(ThreadPreviewPlacement.Bottom)]
     public Task LocalMediaStageDecodesWhileBothPostsPreviewSlotsAreOccupied(ThreadPreviewPlacement placement) =>
         RunAsync(async (window, downloads, _) =>
         {
@@ -973,10 +1026,11 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             try
             {
                 Assert.Equal(0, gate.Free);
-                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                var elapsed = Stopwatch.StartNew();
                 media.SelectAndReveal(1);
                 await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false },
                     "the selected local image while the Posts preview queue remains full", milliseconds: 300);
+                _output.WriteLine($"{placement}: current Media picture {elapsed.Elapsed.TotalMilliseconds:F1} ms");
                 Assert.True(elapsed.ElapsedMilliseconds < 300, $"Clicked local file after {elapsed.ElapsedMilliseconds} ms");
             }
             finally
