@@ -66,7 +66,7 @@ internal static class ReaderSettingsCatalog
         ("settings.reader.focusedTopPadding", "Top padding for tall focused posts (%)", "Oberer Abstand für hohe markierte Posts (%)"),
         ("settings.reader.focusedTopPadding.hint", "When the focused post’s media is enlarged and the post is taller than the viewport, leave this share of the reader height above it.", "Wenn die Medien des markierten Posts vergrößert sind und der Post höher als der Sichtbereich ist, bleibt dieser Anteil der Reader-Höhe darüber frei."),
         ("settings.reader.hoverEnlarge", "Enlarge an image while the pointer rests on it", "Bild vergrößern, solange der Zeiger darauf ruht"),
-        ("settings.reader.hoverEnlarge.hint", "Shows a larger preview beside the image after a short delay. Off by default. Also in the reader’s View menu.", "Zeigt nach kurzer Verzögerung eine größere Vorschau neben dem Bild. Standardmäßig aus. Auch im Ansicht-Menü des Readers."),
+        ("settings.reader.hoverEnlarge.hint", "Shows a larger preview beside the image after a short delay. On by default. Also in the reader’s View menu.", "Zeigt nach kurzer Verzögerung eine größere Vorschau neben dem Bild. Standardmäßig an. Auch im Ansicht-Menü des Readers."),
         ("settings.reader.hoverSize", "Hover preview size (px)", "Größe der Hover-Vorschau (px)"),
         ("settings.reader.hoverSize.hint", "Longest side of the enlarged preview.", "Längste Seite der vergrößerten Vorschau."),
         ("settings.reader.hoverDelay", "Hover preview delay (ms)", "Verzögerung der Hover-Vorschau (ms)"),

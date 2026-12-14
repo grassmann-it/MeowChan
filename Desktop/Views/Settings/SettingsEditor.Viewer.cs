@@ -58,7 +58,7 @@ public partial class SettingsEditor
     private bool _galleryFilmstripFlagRating = true;
     private SettingsChoice? _selectedGalleryFilmstripFlagUntagged;
     private bool _mediaFocusHidesHeader = true;
-    private bool _tileHoverPreview;
+    private bool _tileHoverPreview = true;
     private decimal? _galleryFilmstripHeight = Config.GalleryFilmstripHeightDefault;
     private decimal? _galleryFilmstripPreload = Config.GalleryFilmstripPreloadDefault;
     private decimal? _galleryVideoSeekStepSeconds = Config.GalleryVideoSeekStepSecondsDefault;

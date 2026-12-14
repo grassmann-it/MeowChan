@@ -228,7 +228,7 @@ public partial class SettingsEditor
     public bool ReaderFocusedMediaEnlarge { get => _readerFocusedMediaEnlarge; set => SetField(ref _readerFocusedMediaEnlarge, value, nameof(ReaderFocusedMediaEnlarge)); }
     public string ReaderFocusedMediaEnlargeLabel => Texts.T("settings.reader.focusedEnlarge");
     public string ReaderFocusedMediaEnlargeHint => Texts.T("settings.reader.focusedEnlarge.hint");
-    private bool _readerHoverEnlarge;
+    private bool _readerHoverEnlarge = true;
     public bool ReaderHoverEnlarge { get => _readerHoverEnlarge; set => SetField(ref _readerHoverEnlarge, value, nameof(ReaderHoverEnlarge)); }
     public string ReaderHoverEnlargeLabel => Texts.T("settings.reader.hoverEnlarge");
     public string ReaderHoverEnlargeHint => Texts.T("settings.reader.hoverEnlarge.hint");

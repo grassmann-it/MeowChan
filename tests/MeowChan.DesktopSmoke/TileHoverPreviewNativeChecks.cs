@@ -23,7 +23,7 @@ internal static class TileHoverPreviewNativeChecks
     {
         await CheckMediaAsync(owner);
         await CheckBooruAsync(owner);
-        Console.WriteLine("SMOKE tile hover: Settings opt-in, native X11 pointer, visible Media and Booru enlargement, privacy revocation, no additional Booru media requests.");
+        Console.WriteLine("SMOKE tile hover: default on, Settings opt-out, native X11 pointer, visible Media and Booru enlargement, privacy revocation, no additional Booru media requests.");
     }
 
     private static async Task CheckMediaAsync(MainWindow owner)
@@ -50,31 +50,32 @@ internal static class TileHoverPreviewNativeChecks
             Button settings = shell.FindControl<Button>("SettingsNavigationButton")!;
             await native.ClickButtonAsync(media);
             Control picture = await MediaPictureAsync(shell, native);
-            await native.MoveAsync(picture);
-            Require(picture.IsPointerOver, "The native pointer did not reach the loaded Media tile with hover disabled.");
-            await Task.Delay(TileHoverPreview.DelayMilliseconds + 100);
-            Require(Overlay(picture) == null && !session.Config.TileHoverPreview, "Media hover was enabled in a new profile.");
-
-            await native.ClickButtonAsync(settings);
-            await Program.WaitUntilAsync(() => shell.GetVisualDescendants().OfType<SettingsEditor>().Any(editor => editor.IsEffectivelyVisible));
-            SettingsEditor editor = shell.GetVisualDescendants().OfType<SettingsEditor>().Single(candidate => candidate.IsEffectivelyVisible);
-            ToggleSwitch toggle = await PlaceHoverSwitchAsync(shell, editor);
-            await native.ClickAsync(toggle);
-            await Program.WaitUntilAsync(() => toggle.IsChecked == true);
-            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
-            await Program.WaitUntilAsync(() => save.IsEffectivelyEnabled && save.IsEffectivelyVisible);
-            await native.ClickButtonAsync(save);
-            await Program.WaitUntilAsync(() => session.Config.TileHoverPreview);
-            Require(Config.LoadConfig(profile).TileHoverPreview, "Saving the native Settings control did not persist tile hover.");
-
-            await native.ClickButtonAsync(media);
-            picture = await MediaPictureAsync(shell, native);
+            Require(session.Config.TileHoverPreview, "Media hover was not enabled by default in a new profile.");
             await native.MoveAsync(picture);
             await Program.WaitUntilAsync(() => Overlay(picture) is { IsArrangeValid: true, IsEffectivelyVisible: true });
             CheckBorrowedPicture(picture);
             Program.CaptureWindow(shell, "smoke-media-hover-visible.png");
             await native.KeyAsync(MediaNativeInput.Escape);
             await Program.WaitUntilAsync(() => Overlay(picture) == null);
+
+            await native.ClickButtonAsync(settings);
+            await Program.WaitUntilAsync(() => shell.GetVisualDescendants().OfType<SettingsEditor>().Any(editor => editor.IsEffectivelyVisible));
+            SettingsEditor editor = shell.GetVisualDescendants().OfType<SettingsEditor>().Single(candidate => candidate.IsEffectivelyVisible);
+            ToggleSwitch toggle = await PlaceHoverSwitchAsync(shell, editor);
+            await native.ClickAsync(toggle);
+            await Program.WaitUntilAsync(() => toggle.IsChecked == false);
+            Button save = editor.FindControl<Button>("SaveSettingsButton")!;
+            await Program.WaitUntilAsync(() => save.IsEffectivelyEnabled && save.IsEffectivelyVisible);
+            await native.ClickButtonAsync(save);
+            await Program.WaitUntilAsync(() => !session.Config.TileHoverPreview);
+            Require(!Config.LoadConfig(profile).TileHoverPreview, "Saving the native Settings control did not persist disabling tile hover.");
+
+            await native.ClickButtonAsync(media);
+            picture = await MediaPictureAsync(shell, native);
+            await native.MoveAsync(picture);
+            Require(picture.IsPointerOver, "The native pointer did not reach the loaded Media tile with hover disabled.");
+            await Task.Delay(TileHoverPreview.DelayMilliseconds + 100);
+            Require(Overlay(picture) == null, "Media hover still opened after disabling it in Settings.");
         }
         finally { Directory.Delete(profile, recursive: true); }
     }
@@ -84,7 +85,7 @@ internal static class TileHoverPreviewNativeChecks
         await SettingsSectionChecks.OpenAsync(editor, "settings.reading-media");
         ToggleSwitch toggle = editor.FindControl<ToggleSwitch>("TileHoverPreviewInput")!;
         ScrollViewer scroll = editor.FindControl<ScrollViewer>("SettingsScrollViewer")!;
-        await Program.WaitUntilAsync(() => toggle.IsEffectivelyVisible && toggle.IsChecked == false && toggle.IsArrangeValid
+        await Program.WaitUntilAsync(() => toggle.IsEffectivelyVisible && toggle.IsChecked == true && toggle.IsArrangeValid
             && toggle.Bounds.Width > 0 && toggle.Bounds.Height > 0 && scroll.Viewport.Height > 0);
         var viewport = toggle.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
         Point Center() => new Rect(toggle.Bounds.Size).Center;

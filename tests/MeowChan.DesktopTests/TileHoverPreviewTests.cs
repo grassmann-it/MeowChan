@@ -14,6 +14,8 @@ using MeowChan.Booru;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
+using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Motion;
 using MeowChan.PluginSdk;
 using MeowChan.Tests.Shared;
 
@@ -23,22 +25,137 @@ namespace MeowChan.DesktopTests;
 public sealed class TileHoverPreviewTests
 {
     [Fact]
-    public void ThePreferenceIsOptInAndSurvivesSavingAndExporting()
+    public void TileAndReaderHoverDefaultOnMigrateOlderProfilesAndPreserveExplicitOptOut()
     {
-        Config missing = JsonSerializer.Deserialize("{}", ConfigJsonContext.Default.Config)!;
-        Assert.False(missing.TileHoverPreview);
+        Config fresh = new();
+        Assert.True(fresh.TileHoverPreview);
+        Assert.True(fresh.ReaderHoverEnlarge);
+        Assert.Equal(Config.CurrentPreferenceDefaultsRevision, fresh.PreferenceDefaultsRevision);
 
-        Config active = new() { TileHoverPreview = true };
-        Config clone = active.Clone();
-        Assert.True(clone.TileHoverPreview);
+        string[] legacyProfiles =
+        [
+            "{}",
+            """{"PreferenceDefaultsRevision":2}""",
+            """{"PreferenceDefaultsRevision":2,"TileHoverPreview":false,"ReaderHoverEnlarge":false}""",
+            """{"PreferenceDefaultsRevision":10,"TileHoverPreview":false,"ReaderHoverEnlarge":false}""",
+            """{"PreferenceDefaultsRevision":11,"TileHoverPreview":false,"ReaderHoverEnlarge":false}""",
+            """{"TileHoverPreview":false,"ReaderHoverEnlarge":false,"PreferenceDefaultsRevision":10}"""
+        ];
+        foreach (string json in legacyProfiles)
+        {
+            Config migrated = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+            Assert.True(migrated.TileHoverPreview, json);
+            Assert.True(migrated.ReaderHoverEnlarge, json);
+            Assert.Equal(Config.CurrentPreferenceDefaultsRevision, migrated.PreferenceDefaultsRevision);
+        }
+
+        // Explicit opt-out on the current revision survives serialization, property order, copy, save/load and transfer.
+        Config optedOut = new() { TileHoverPreview = false, ReaderHoverEnlarge = false };
+        Config clone = optedOut.Clone();
+        Assert.False(clone.TileHoverPreview);
+        Assert.False(clone.ReaderHoverEnlarge);
         Config settings = new();
         settings.CopySettingsFieldsFrom(clone);
+        Assert.False(settings.TileHoverPreview);
+        Assert.False(settings.ReaderHoverEnlarge);
         Config profile = new();
         profile.CopyFrom(settings);
-        Config portable = JsonSerializer.Deserialize(SettingsTransfer.Export(profile, "1.2.0").ToJsonString(),
+        Assert.False(profile.TileHoverPreview);
+        Assert.False(profile.ReaderHoverEnlarge);
+
+        using (TempDirectory directory = new())
+        {
+            profile.SaveConfig(directory.Path);
+            Config reloaded = Config.LoadConfig(directory.Path);
+            Assert.False(reloaded.TileHoverPreview);
+            Assert.False(reloaded.ReaderHoverEnlarge);
+            Assert.Equal(Config.CurrentPreferenceDefaultsRevision, reloaded.PreferenceDefaultsRevision);
+        }
+
+        string exported = SettingsTransfer.Export(profile, "1.2.0").ToJsonString();
+        SettingsImportResult imported = SettingsTransfer.TryImport(exported);
+        Assert.True(imported.IsSuccess);
+        Assert.False(imported.Settings!.TileHoverPreview);
+        Assert.False(imported.Settings.ReaderHoverEnlarge);
+
+        string currentRevisionFirst = $$"""{"PreferenceDefaultsRevision":{{Config.CurrentPreferenceDefaultsRevision}},"TileHoverPreview":false,"ReaderHoverEnlarge":false}""";
+        string currentRevisionLast = $$"""{"TileHoverPreview":false,"ReaderHoverEnlarge":false,"PreferenceDefaultsRevision":{{Config.CurrentPreferenceDefaultsRevision}}}""";
+        foreach (string json in new[] { currentRevisionFirst, currentRevisionLast })
+        {
+            Config kept = JsonSerializer.Deserialize(json, ConfigJsonContext.Default.Config)!;
+            Assert.False(kept.TileHoverPreview, json);
+            Assert.False(kept.ReaderHoverEnlarge, json);
+        }
+
+        Config damaged = JsonSerializer.Deserialize(
+            $$"""{"PreferenceDefaultsRevision":{{Config.CurrentPreferenceDefaultsRevision}},"TileHoverPreview":null}""",
             ConfigJsonContext.Default.Config)!;
-        Assert.True(portable.TileHoverPreview);
+        Assert.True(damaged.TileHoverPreview);
     }
+
+    [Fact]
+    public void SettingsEditorShowsHoverTogglesOnByDefaultAndResetsOptOutToOn() => BooruComponentDispatcher.Run(() =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        string previousLanguage = Texts.Language;
+        try
+        {
+            Texts.Initialize();
+            Texts.SetLanguage("en");
+            Config config = new();
+            using SettingsEditor editor = new(config) { IsAvailable = true };
+            Window window = new() { Width = 1100, Height = 850, Content = editor, Classes = { MotionPolicy.OffClass } };
+            try
+            {
+                window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
+                editor.SelectCategory("settings.reading-media");
+                ContextGestures.Settle(window);
+
+                ToggleSwitch tileSwitch = editor.FindControl<ToggleSwitch>("TileHoverPreviewInput")!;
+                ToggleSwitch readerSwitch = editor.FindControl<ToggleSwitch>("ReaderHoverEnlargeInput")!;
+                Assert.True(editor.TileHoverPreview);
+                Assert.True(editor.ReaderHoverEnlarge);
+                Assert.True(tileSwitch.IsChecked);
+                Assert.True(readerSwitch.IsChecked);
+                Assert.Equal(0, editor.ModifiedSettingsCount);
+
+                editor.TileHoverPreview = false;
+                editor.ReaderHoverEnlarge = false;
+                ContextGestures.Settle(window);
+                Assert.False(tileSwitch.IsChecked);
+                Assert.False(readerSwitch.IsChecked);
+                Assert.Equal(2, editor.ModifiedSettingsCount);
+
+                editor.ResetDraft(SettingsEditor.SettingsResetScope.ReadingMedia);
+                ContextGestures.Settle(window);
+                Assert.True(editor.TileHoverPreview);
+                Assert.True(editor.ReaderHoverEnlarge);
+                Assert.True(tileSwitch.IsChecked);
+                Assert.True(readerSwitch.IsChecked);
+                Assert.Equal(0, editor.ModifiedSettingsCount);
+            }
+            finally { window.Close(); }
+
+            Assert.Contains("On by default", Texts.T("settings.tileHoverPreviewHint"), StringComparison.Ordinal);
+            Assert.Contains("On by default", Texts.T("settings.reader.hoverEnlarge.hint"), StringComparison.Ordinal);
+            Texts.SetLanguage("de");
+            Assert.Contains("Standardmäßig an", Texts.T("settings.tileHoverPreviewHint"), StringComparison.Ordinal);
+            Assert.Contains("Standardmäßig an", Texts.T("settings.reader.hoverEnlarge.hint"), StringComparison.Ordinal);
+            foreach (string code in Texts.BundledPackCodes())
+            {
+                Texts.SetLanguage(code);
+                Assert.Empty(Texts.Warnings);
+                Assert.DoesNotContain("Off by default", Texts.T("settings.tileHoverPreviewHint"), StringComparison.Ordinal);
+                Assert.DoesNotContain("Off by default", Texts.T("settings.reader.hoverEnlarge.hint"), StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            Texts.Initialize();
+            Texts.SetLanguage(previousLanguage);
+        }
+    });
 
     [Fact]
     public void APreviewFitsOnEitherSideAndInANarrowWindowWithoutDistortingThePicture()

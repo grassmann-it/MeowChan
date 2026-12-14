@@ -154,7 +154,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
     int FocusedScalePercent, bool HoverEnlarge, int HoverSize, int HoverDelayMs)
 {
     internal static ReaderMediaPreferences Default { get; } = new(true, ReaderDisplayPreferences.TextlessMediaWidthDefault,
-        false, ReaderDisplayPreferences.FocusedMediaScaleDefault, false, ReaderDisplayPreferences.HoverEnlargeSizeDefault,
+        false, ReaderDisplayPreferences.FocusedMediaScaleDefault, true, ReaderDisplayPreferences.HoverEnlargeSizeDefault,
         ReaderDisplayPreferences.HoverEnlargeDelayDefault);
 
     internal ReaderHoverVideoOptions HoverVideo { get; init; } = ReaderHoverVideoOptions.Default;
