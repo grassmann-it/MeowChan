@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Platform;
@@ -34,7 +35,9 @@ internal static class MenuIconAudit
             switch (control)
             {
                 case MenuItem menu:
+                    string? automationId = AutomationProperties.GetAutomationId(menu);
                     string id = parent + (menu.Tag as string ?? CommandBindings.ActionId(menu) ?? menu.Name
+                        ?? (string.IsNullOrEmpty(automationId) ? null : automationId)
                         ?? (menu.ToggleType == MenuItemToggleType.Radio ? menu.GroupName + "." + index : "row." + index));
                     if (!menu.Classes.Contains("menu-group-label") && !Equals(menu.Tag, "media.menu.note"))
                         yield return new(id, menu.Icon as Control, Menu: menu);
