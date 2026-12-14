@@ -34,7 +34,6 @@ public sealed class TaggingPagePanelTests
 {
     private const string PanelId = "TaggingPanel";
     private const string PictureId = "ReaderMediaSidebarPicture";
-    private const string EditId = "ReaderMediaSidebarEditTags";
     private const string CloseId = "ReaderMediaSidebarClose";
     private const string ToggleId = "TaggingPanelToggle";
     private const string HandleId = "TaggingPanelHandle";
@@ -300,15 +299,17 @@ public sealed class TaggingPagePanelTests
         fixture.ClickEntry(1);
         fixture.Key(PhysicalKey.ArrowDown);
         await fixture.ShowsAsync(2);
-        await fixture.WaitForEditorAsync();
+        await fixture.WaitForTagTargetAsync();
         fixture.Key(PhysicalKey.ArrowDown);
         Assert.Equal(3, fixture.FocusedNumber());
-        fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
+        // The previous medium remains the popover target while a cursor update is pending.
+        Task edit = fixture.Panel.EditTagsFromShortcutAsync();
         Control popup = await fixture.WaitForPopoverAsync();
         fixture.Clock!.Advance(120);
         fixture.Pump();
         Assert.Contains("file-2.png", fixture.Panel.HeaderLine);
         fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+        await edit;
         await fixture.ShowsAsync(3);
         Assert.Empty(fixture.Session.GetPublishedPrivateTagSnapshot().Snapshot!.Tags);
     }, clock: new ManualClock());
@@ -317,32 +318,19 @@ public sealed class TaggingPagePanelTests
     public void DockingKeepsTheOpenTagEditorAndItsDraft() => WithPage(false, async fixture =>
     {
         await fixture.ShowsAsync(1);
-        await fixture.WaitForEditorAsync();
         fixture.Window.PlatformImpl!.Activated?.Invoke();
         ReaderMediaSidebar sidebar = fixture.Panel;
         Control grip = Assert.IsAssignableFrom<Control>(sidebar.DockDragHeader);
         Grid host = Assert.IsType<Grid>(sidebar.GetVisualParent());
-        fixture.Click(fixture.Find<Button>(sidebar, EditId));
-        await fixture.WaitForPopoverAsync();
-        var editor = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
-        QuickTagSurface popover = Assert.IsType<QuickTagSurface>(editor.Surface);
-        popover.Input.Text = "draft in popup";
-        await fixture.WaitAsync(() => popover.Input.IsKeyboardFocusWithin, "tag field focus");
+        QuickTagSurface kept = await fixture.OpenInlineEditorAsync();
+        kept.Input.Text = "draft in inline editor";
 
         Point titleHit = Assert.IsType<Point>(sidebar.Title.TranslatePoint(new Rect(sidebar.Title.Bounds.Size).Center, grip));
         AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Bottom, localStart: titleHit);
         Assert.True(fixture.Page.IsPanelAtBottom);
-        Assert.Same(editor, QuickTagPopover.Current);
-        Assert.Equal("draft in popup", popover.Input.Text);
-        Assert.True(popover.Input.IsKeyboardFocusWithin);
-        editor.Close();
-
-        QuickTagSurface? inline = null;
-        await fixture.WaitAsync(() => (inline = sidebar.GetVisualDescendants().OfType<QuickTagSurface>()
-            .SingleOrDefault(surface => surface.IsEffectivelyVisible)) != null, "inline tag editor");
-        QuickTagSurface kept = Assert.IsType<QuickTagSurface>(inline);
-        kept.FocusField();
-        kept.Input.Text = "draft in inline editor";
+        Assert.Same(kept, fixture.InlineEditor);
+        Assert.Equal("draft in inline editor", kept.Input.Text);
+        Assert.True(kept.Input.IsKeyboardFocusWithin);
         AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Left);
         Assert.False(fixture.Page.IsPanelAtBottom);
         Assert.Same(kept, Assert.Single(sidebar.GetVisualDescendants().OfType<QuickTagSurface>()));
@@ -360,9 +348,13 @@ public sealed class TaggingPagePanelTests
         TagId tag = (await fixture.Session.DefinePrivateTagAsync(name)).Tag;
         MediaTagSubject.Local first = Assert.IsType<MediaTagSubject.Local>(MediaTagSubjects.Of(fixture.Items[0].ToLibraryEntry()));
         await fixture.Session.SetMediaSubjectTagAsync(tag, first, true);
+        AssertSelection();
+        Assert.Equal(fixture.Items[0].Key, Assert.IsType<TaggingQueueRow>(fixture.Entry(1).DataContext).Key);
         fixture.ClickEntry(1);
+        AssertSelection(1);
+        Assert.Equal(fixture.Items[1].Key, Assert.IsType<TaggingQueueRow>(fixture.Entry(2).DataContext).Key);
         fixture.ClickEntry(2, RawInputModifiers.Control);
-        Assert.Equal(2, fixture.Page.SelectedCount);
+        AssertSelection(1, 2);
 
         Button undo = fixture.Find<Button>(fixture.Window, "TaggingStampUndo");
         Assert.False(undo.IsEffectivelyVisible);
@@ -416,6 +408,14 @@ public sealed class TaggingPagePanelTests
             fixture.Click(apply);
         }
 
+        void AssertSelection(params int[] numbers)
+        {
+            TagQueueKey[] expected = numbers.Select(number => fixture.Items[number - 1].Key).ToArray();
+            TagQueueKey[] actual = fixture.List.SelectedItems!.Cast<TaggingQueueRow>().Select(row => row.Key).ToArray();
+            Assert.Equal(expected, actual);
+            Assert.Equal(expected.Length, fixture.Page.SelectedCount);
+        }
+
         void AssertThirdEntrySelectedAndFocused()
         {
             TaggingQueueRow selected = Assert.Single(fixture.List.SelectedItems!.Cast<TaggingQueueRow>());
@@ -434,7 +434,7 @@ public sealed class TaggingPagePanelTests
         // The stamp gives existing tags only.
         await fixture.Session.DefinePrivateTagAsync("cursor tag");
         fixture.ClickEntry(1);
-        await fixture.WaitForEditorAsync();
+        await fixture.WaitForTagTargetAsync();
         RawInputModifiers primary = macOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
         fixture.ClickEntry(2, primary);
         fixture.ClickEntry(3, primary);
@@ -442,7 +442,7 @@ public sealed class TaggingPagePanelTests
         fixture.Key(grid ? PhysicalKey.ArrowRight : PhysicalKey.ArrowDown, primary);
         Assert.Equal(4, fixture.FocusedNumber());
         await fixture.ShowsAsync(4);
-        await fixture.WaitForEditorAsync();
+        await fixture.WaitForTagTargetAsync();
         fixture.Key(PhysicalKey.F);
         fixture.Key(PhysicalKey.Digit3);
         Assert.Empty(fixture.Session.GetMediaRatings());
@@ -468,17 +468,15 @@ public sealed class TaggingPagePanelTests
             await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3, "restore the third star");
         }
 
-        Button chip = fixture.FindOrDefault<Button>(fixture.Panel, "ReaderMediaSidebarTagsEmpty") ?? fixture.Find<Button>(fixture.Panel, EditId);
-        fixture.Click(chip);
-        Control popup = await fixture.WaitForPopoverAsync();
-        Assert.Equal(QuickTagPopover.DockHeading, fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
+        QuickTagSurface editor = await fixture.OpenInlineEditorAsync();
         await fixture.ShowsAsync(4);
-        Button stamp = fixture.Find<Button>(popup, "TaggingTagPopoverStamp");
+        Button stamp = editor.StampButton;
         Assert.True(stamp.IsEffectivelyEnabled);
         fixture.Click(stamp);
         await fixture.WaitAsync(() => fixture.StoredTags(4).Contains("cursor tag"), "stamped cursor tag");
-        fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
-        await fixture.WaitAsync(() => fixture.FindOrDefault<Control>(fixture.Window, "TaggingTagPopoverFrame") == null, "closed popover");
+        editor.FocusField();
+        fixture.Key(PhysicalKey.Escape);
+        await fixture.WaitAsync(() => fixture.InlineEditor == null, "closed inline tag editor");
 
         for (int number = 1; number <= 4; number++)
             Assert.Equal(number == 4 ? new[] { "cursor tag" } : Array.Empty<string>(), fixture.StoredTags(number));
@@ -617,8 +615,8 @@ public sealed class TaggingPagePanelTests
             try
             {
                 await fixture.ShowsAsync(1);
-                Button? editor = fixture.FindOrDefault<Button>(fixture.Panel, EditId);
-                Assert.False(editor is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+                Assert.False(fixture.Panel.CanExposeStageSections);
+                Assert.Null(fixture.InlineEditor);
                 Assert.False(fixture.Find<ToggleButton>(fixture.Panel, FavoriteId).IsEffectivelyEnabled);
                 Assert.False(fixture.Find<ToggleButton>(fixture.Panel, ThirdStarId).IsEffectivelyEnabled);
                 fixture.ClickEntry(1);
@@ -627,9 +625,7 @@ public sealed class TaggingPagePanelTests
                 Assert.Empty(fixture.Session.GetFavorites());
                 Assert.Null(fixture.Session.GetMediaRating(AssetKey(fixture.Items[0])));
                 available.TrySetResult();
-                await fixture.WaitForEditorAsync();
-                fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
-                await fixture.WaitForPopoverAsync();
+                await fixture.OpenInlineEditorAsync();
             }
             finally { available.TrySetResult(); }
         }, openManifest: async (directory, token) =>
@@ -646,7 +642,10 @@ public sealed class TaggingPagePanelTests
         ReaderMediaSidebar panel = fixture.Find<ReaderMediaSidebar>(fixture.Window, PanelId);
         await fixture.WaitAsync(() => !panel.Load.Awaiting, "failed verification for the first image");
         Assert.Null(fixture.Picture.Source);
-        Assert.False(fixture.FindOrDefault<Button>(panel, EditId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true });
+        Assert.False(panel.CanExposeStageSections);
+        await panel.EditTagsFromShortcutAsync();
+        Assert.Null(fixture.InlineEditor);
+        Assert.Null(QuickTagPopover.Current);
         Assert.False(fixture.Find<ToggleButton>(panel, FavoriteId).IsEffectivelyEnabled);
         Assert.False(fixture.Find<ToggleButton>(panel, ThirdStarId).IsEffectivelyEnabled);
         fixture.ClickEntry(1);
@@ -659,21 +658,18 @@ public sealed class TaggingPagePanelTests
     [Fact]
     public void AnUnavailableFileLosesTheEditorAndTheNextValidFileCanBeEdited() => WithPage(false, async fixture =>
     {
-        await fixture.WaitForEditorAsync();
-        fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
-        Control popup = await fixture.WaitForPopoverAsync();
-        fixture.Key(PhysicalKey.Escape, root: TopLevel.GetTopLevel(popup));
+        await fixture.OpenInlineEditorAsync();
+        fixture.Key(PhysicalKey.Escape);
         fixture.ClickEntry(2);
         await fixture.ShowsAsync(2);
-        Assert.False(fixture.FindOrDefault<Button>(fixture.Panel, EditId)?.IsEffectivelyEnabled == true
-            && fixture.FindOrDefault<Button>(fixture.Panel, EditId)?.IsEffectivelyVisible == true);
+        await fixture.WaitAsync(() => !fixture.Panel.Load.Awaiting, "missing file verification");
+        Assert.False(fixture.Panel.CanExposeStageSections);
+        await fixture.Panel.EditTagsFromShortcutAsync();
+        Assert.Null(fixture.InlineEditor);
+        Assert.Null(QuickTagPopover.Current);
         fixture.ClickEntry(3);
         await fixture.ShowsAsync(3);
-        await fixture.WaitForEditorAsync();
-        fixture.Click(fixture.Find<Button>(fixture.Panel, EditId));
-        popup = await fixture.WaitForPopoverAsync();
-        Assert.Equal(QuickTagPopover.DockHeading, fixture.Find<TextBlock>(popup, "TaggingTagPopoverTitle").Text);
-        QuickTagSurface editor = Assert.IsType<QuickTagSurface>(QuickTagPopover.Current?.Surface);
+        QuickTagSurface editor = await fixture.OpenInlineEditorAsync();
         editor.Input.Text = "available file tag";
         Assert.True(await editor.CommitTypedAsync());
         await fixture.WaitAsync(() => fixture.StoredTags(3).Contains("available file tag"), "the tag on the next available asset");
@@ -1511,7 +1507,23 @@ public sealed class TaggingPagePanelTests
             return positionShown && heading == item.Name;
         }, $"visible header for {Items[number - 1].Name}");
 
-        internal Task WaitForEditorAsync() => WaitAsync(() => FindOrDefault<Button>(Panel, EditId) is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true }, "tag editor");
+        internal QuickTagSurface? InlineEditor => Panel.GetVisualDescendants().OfType<QuickTagSurface>()
+            .SingleOrDefault(surface => surface.IsEffectivelyVisible);
+
+        internal Task WaitForTagTargetAsync() => WaitAsync(() => Panel.CanExposeStageSections && Panel.OpenTagsAsync != null,
+            "the verified tag target on the Tagging stage");
+
+        internal async Task<QuickTagSurface> OpenInlineEditorAsync()
+        {
+            await WaitForTagTargetAsync();
+            Task request = Panel.EditTagsFromShortcutAsync();
+            await WaitAsync(() => InlineEditor is { AwaitingFirstTarget: false, Input.IsKeyboardFocusWithin: true },
+                "the focused inline tag editor for the verified file");
+            await request;
+            QuickTagSurface editor = Assert.IsType<QuickTagSurface>(InlineEditor);
+            Assert.Equal(1, editor.Session.Target.Coverage().Total);
+            return editor;
+        }
 
         internal async Task<Control> WaitForPopoverAsync()
         {
