@@ -321,9 +321,8 @@ public sealed class BooruMediaSidebarTests
                 double aspect = (double)imageWidth / imageHeight;
                 double available = sidebar.Bounds.Height - DockStageMetrics.HeaderHeight - MediaStageBar.Height40;
                 double details = sidebar.ContentScroll.Bounds.Height + sidebar.Info.Bounds.Height;
-                double natural = Math.Clamp(Math.Ceiling(width / aspect), MediaTagDockPreferences.MinimumStageDefault,
-                    MediaTagDockPreferences.MaximumStageDefault);
-                double expectedHeight = Math.Min(natural, available - details);
+                double fullWidth = Math.Max(Math.Ceiling(width / aspect), MediaTagDockPreferences.MinimumStageDefault);
+                double expectedHeight = Math.Min(fullWidth, available - details);
                 Rect preview = In(sidebar.PreviewFrameForTests, sidebar);
                 Assert.InRange(preview.Height, expectedHeight - 1, expectedHeight + 1);
                 Assert.Equal(width, preview.Width, precision: 0);
@@ -1546,7 +1545,7 @@ public sealed class BooruMediaSidebarTests
         Rect collapsed = sidebar.PreviewFrameForTests.Bounds;
         Assert.Equal(expanded.Width, collapsed.Width, 0);
         Assert.True(collapsed.Height > expanded.Height);
-        Assert.Equal(Math.Min(collapsed.Width, MediaTagDockPreferences.MaximumStageDefault), collapsed.Height, 0);
+        Assert.Equal(collapsed.Width, collapsed.Height, 0);
     });
 
     [Theory]
@@ -1931,6 +1930,127 @@ public sealed class BooruMediaSidebarTests
                 Assert.False(sidebar.Facts.IsEffectivelyVisible);
                 AssertInfoLabelVisible();
                 Assert.InRange(sidebar.Bounds.Height - In(sidebar.Info, sidebar).Bottom, -1, 4);
+            }
+        });
+
+    [Fact]
+    public void WideGridDetailsSidebarPreviewFillsPanelWidthAndAvailableHeight() =>
+        InWindow((harness, model, view, window) =>
+        {
+            window.PlatformImpl!.Resize(new Size(2560, 1440), WindowResizeReason.User);
+            Config config = new();
+            view.MediaSidebarSettings = new QuickSettingsHost
+            {
+                CurrentConfig = () => config,
+                SaveAsync = update => { update(config); return Task.CompletedTask; }
+            };
+            view.ShowInMedia = (_, _) => Task.FromResult(true);
+            static BooruPostView PostWithSize(string id, int width, int height, BooruTag[] tags) =>
+                BooruPostView.From(new BooruPost(
+                    new BooruPostId(BooruUiFixtures.Source, id),
+                    BooruFieldPresence.All,
+                    new Uri($"https://danbooru.donmai.us/posts/{id}"),
+                    new DateTimeOffset(2026, 12, 14, 10, 0, 0, TimeSpan.Zero),
+                    BooruRating.General, "g", 42, 7, tags,
+                    [
+                        new BooruMediaVariant(BooruMediaRole.Preview, new Uri($"https://cdn.donmai.us/360x360/{id}.jpg"), ".jpg", null, width, height),
+                        new BooruMediaVariant(BooruMediaRole.Original, new Uri($"https://cdn.donmai.us/original/{id}.png"), ".png", 2_345_678, width, height)
+                    ],
+                    null, false, false));
+
+            BooruTag[] tags = Enumerable.Range(1, 16)
+                .Select(index => new BooruTag($"sample_tag_{index:00}", index == 1 ? BooruTagCategory.Artist : BooruTagCategory.General))
+                .ToArray();
+            var previews = new Dictionary<string, byte[]>
+            {
+                ["landscape"] = Png(320, 180),
+                ["portrait"] = Png(210, 300),
+                ["tall"] = Png(100, 500)
+            };
+            harness.Previews.OnPreview = post => previews[post.PostId];
+            harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+                BooruUiFixtures.Page(query, page, true,
+                    PostWithSize("landscape", 1920, 1080, tags),
+                    PostWithSize("portrait", 700, 1000, tags),
+                    PostWithSize("tall", 400, 2000, tags))));
+            harness.Queue.States["portrait"] = BooruLocalState.Loaded;
+
+            view.SetResultView(BooruResultView.Grid, save: false);
+            view.RestoreMediaSidebarDock(MediaSidebarPlacement.Right, Config.BooruMediaSidebarDockHeightDefault);
+            Search(model, view);
+            view.ApplyMediaSidebarWidthForTests(Config.MediaPanelWidthMaximum);
+            BooruMediaSidebar sidebar = Sidebar(view);
+            SettlePreview(sidebar, window);
+
+            Assert.Equal(Config.MediaPanelWidthMaximum, sidebar.Bounds.Width, 0);
+
+            void AssertLandscapeFillsWidth()
+            {
+                Rect frame = In(sidebar.PreviewFrameForTests, sidebar);
+                double expectedHeight = Math.Ceiling(sidebar.Bounds.Width / (1920d / 1080));
+                Assert.Equal(sidebar.Bounds.Width, frame.Width, 0);
+                Assert.InRange(frame.Height, expectedHeight - 1, expectedHeight + 1);
+                Size rendered = DockStageMetrics.Fit(frame.Size, 1920d / 1080).Size;
+                Assert.InRange(rendered.Width, sidebar.Bounds.Width - 2, sidebar.Bounds.Width + 1);
+                Assert.True(sidebar.TagsOpen && sidebar.Tags.IsEffectivelyVisible);
+                Assert.True(sidebar.Info.IsChecked == true && sidebar.Facts.IsEffectivelyVisible);
+                Assert.True(frame.Bottom < In(sidebar.TagsHeader, sidebar).Top);
+                Assert.True(In(sidebar.TagsHeader, sidebar).Bottom < In(sidebar.Info, sidebar).Top);
+            }
+
+            // 1920x1080 in Grid mode fills the 900 DIP panel width with both default and minimum MaximumStage.
+            AssertLandscapeFillsWidth();
+            config.TagDock = config.TagDock with { MaximumStage = MediaTagDockPreferences.MaximumStageMinimum };
+            view.RefreshMediaSidebarPreferences();
+            Settle(window);
+            AssertLandscapeFillsWidth();
+
+            // 700x1000 in Saved state grows into the available vertical room without leaving empty space below Info.
+            config.TagDock = config.TagDock with { MaximumStage = MediaTagDockPreferences.MaximumStageDefault };
+            view.RefreshMediaSidebarPreferences();
+            view.SetCursor("portrait");
+            BooruComponentDispatcher.WaitUntil(() => sidebar.GetVisualDescendants().OfType<Button>()
+                .Any(button => button.Name == "BooruPanelBooruShowInMedia:portrait"), "the saved portrait hit");
+            SettlePreview(sidebar, window);
+
+            void AssertPortraitUsesAvailableHeight()
+            {
+                Assert.True(sidebar.TagsOpen && sidebar.Tags.IsEffectivelyVisible);
+                Assert.True(sidebar.Info.IsChecked == true && sidebar.Facts.IsEffectivelyVisible);
+                Button archiveLink = ById<Button>(sidebar, "BooruMediaArchiveLink");
+                Assert.True(archiveLink.IsEffectivelyVisible);
+                Rect frame = In(sidebar.PreviewFrameForTests, sidebar);
+                Assert.Equal(sidebar.Bounds.Width, frame.Width, 0);
+                Assert.True(frame.Height > MediaTagDockPreferences.MaximumStageDefault + 100,
+                    $"Expected portrait preview height > {MediaTagDockPreferences.MaximumStageDefault + 100}, got {frame.Height}");
+                Size rendered = DockStageMetrics.Fit(frame.Size, 700d / 1000).Size;
+                Assert.True(rendered.Width > 500, $"Expected portrait rendered width > 500, got {rendered.Width}");
+                Assert.InRange(sidebar.Bounds.Height - In(archiveLink, sidebar).Bottom, -1, 6);
+            }
+
+            AssertPortraitUsesAvailableHeight();
+            config.TagDock = config.TagDock with { MaximumStage = MediaTagDockPreferences.MaximumStageMinimum };
+            view.RefreshMediaSidebarPreferences();
+            Settle(window);
+            AssertPortraitUsesAvailableHeight();
+
+            // Very tall 400x2000 image still keeps Source tags and Info visible even at MaximumStageMaximum.
+            config.TagDock = config.TagDock with { MaximumStage = MediaTagDockPreferences.MaximumStageDefault };
+            view.RefreshMediaSidebarPreferences();
+            view.SetCursor("tall");
+            SettlePreview(sidebar, window);
+
+            foreach (int configuredMax in new[] { MediaTagDockPreferences.MaximumStageDefault, MediaTagDockPreferences.MaximumStageMaximum })
+            {
+                config.TagDock = config.TagDock with { MaximumStage = configuredMax };
+                view.RefreshMediaSidebarPreferences();
+                Settle(window);
+                Assert.True(sidebar.TagsOpen && sidebar.Tags.IsEffectivelyVisible);
+                Assert.True(sidebar.Info.IsChecked == true && sidebar.Facts.IsEffectivelyVisible);
+                Rect frame = In(sidebar.PreviewFrameForTests, sidebar);
+                Assert.True(frame.Height > MediaTagDockPreferences.MaximumStageDefault + 100,
+                    $"Expected tall preview height > {MediaTagDockPreferences.MaximumStageDefault + 100} at MaximumStage={configuredMax}, got {frame.Height}");
+                Assert.InRange(sidebar.Bounds.Height - In(sidebar.Facts, sidebar).Bottom, -1, 6);
             }
         });
 
