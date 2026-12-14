@@ -513,6 +513,10 @@ public sealed class BooruLightModeUiThemingTests
         harness.Serve(pages: 1, perPage: 3);
         Search(model, view);
         view.SetResultView(BooruResultView.Gallery, save: false);
+        view.ApplyListProfile(new Config
+        {
+            BooruDetailSections = new() { Gallery = new(Info: true, Tags: false) }
+        });
         Settle(window);
 
         Assert.DoesNotContain(view.GetVisualDescendants().OfType<Border>(), b => b.Name == "BooruMediaOverlayShadow");

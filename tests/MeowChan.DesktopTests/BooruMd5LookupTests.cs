@@ -547,14 +547,17 @@ public sealed class BooruMd5LookupTests
 
             Assert.Equal(Query, BooruMd5Lookup.Query(Base64));
             ContextMenu menu = Menu();
-            MenuItem parent = FindItem(menu, MediaSourceMenu.Md5Id);
-            MenuItem action = Assert.IsType<MenuItem>(Assert.Single(parent.Items));
+            MenuItem heading = FindItem(menu, MediaSourceMenu.Md5Id);
+            Assert.Empty(heading.Items);
+            MenuItem action = Assert.Single(menu.Items.OfType<MenuItem>(), item =>
+                AutomationProperties.GetAutomationId(item)?.StartsWith(MediaSourceMenu.Md5Id + ".", StringComparison.Ordinal) == true);
             Assert.Equal($"{MediaSourceMenu.Md5Id}.danbooru.{search.InstanceId}", AutomationProperties.GetAutomationId(action));
             Assert.Null(action.InputGesture);
             Assert.Empty(search.Searches);
 
             active = [unsupported];
-            Assert.DoesNotContain(Menu().Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == MediaSourceMenu.Md5Id);
+            Assert.DoesNotContain(Menu().Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) is { } id
+                && (id == MediaSourceMenu.Md5Id || id.StartsWith(MediaSourceMenu.Md5Id + ".", StringComparison.Ordinal)));
             action.Command!.Execute(null);
             Assert.Empty(search.Searches);
 
