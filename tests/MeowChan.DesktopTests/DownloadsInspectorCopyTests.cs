@@ -172,6 +172,8 @@ public sealed class DownloadsInspectorCopyTests
             Assert.DoesNotContain(menu.Items.OfType<MenuItem>(), item => item.IsVisible
                 && item.Name is "InspectorCopyUrlMenu" or "InspectorCopyDirectoryMenu");
             menu.Hide();
+            ContextGestures.Settle(fixture.Window);
+            Assert.False(menu.IsOpen);
 
             foreach (string buttonName in new[] { "InspectorCopyUrlButton", "InspectorCopyDirectoryButton" })
             {
