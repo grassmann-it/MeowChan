@@ -25,6 +25,15 @@
 | macOS | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
 | Linux | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) · [All archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) |
 
+<details>
+<summary>Platform requirements and upgrading from 1.1.x</summary>
+
+All desktop packages include .NET. Linux requires glibc, an X11 or XWayland session and native graphics and font libraries. AppImages and bundled-VLC archives include VLC. For a system-VLC archive, install LibVLC 3 (3.0.20 or newer) and its media and output plugins. The macOS app is ad-hoc signed and may need approval in Privacy & Security on first launch. [Platform requirements](docs/platform-support.md#upstream-requirements-checked-on-2026-10-10) · [Linux startup](docs/Help.md#linux-packages-and-startup) · [macOS first launch](docs/macos-signing.md)
+
+Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. Back up the complete profile and all media folders, including external folders. On first launch, 1.2.0 creates a working copy and a verified pre-upgrade snapshot beside the old profile. Downloaded media stays in place. Returning to 1.1.3 requires a pre-upgrade copy because 1.1.3 cannot open a profile used by 1.2.0. [1.2.0 upgrade notes](docs/releases/v1.2.0.md#upgrading-from-11x) · [Backup guide](docs/Help.md#upgrading-and-backups)
+
+</details>
+
 ## Video walkthrough
 
 <p align="center">
@@ -86,32 +95,24 @@
 
 [More screenshots →](Assets/screenshots/1.2.0/README.md) · [Release capture notes](Assets/screenshots/1.2.0/README.md#release-screenshots)
 
-### Platform requirements and upgrades
+## Quick start
 
-All desktop packages include .NET. Linux requires glibc, an X11 or XWayland session and native graphics and font libraries. AppImages and bundled-VLC archives include VLC. For a system-VLC archive, install LibVLC 3 (3.0.20 or newer) and its media and output plugins. The macOS app is ad-hoc signed and may need approval in Privacy & Security on first launch. [Platform requirements](docs/platform-support.md#upstream-requirements-checked-on-2026-10-10) · [Linux startup](docs/Help.md#linux-packages-and-startup) · [macOS first launch](docs/macos-signing.md)
+1. Choose your package under [Downloads](#downloads). On Windows, extract the whole ZIP and run `MeowChan.exe`. On macOS, open the DMG and drag `MeowChan.app` to Applications. On Linux, make the AppImage executable and run it, or extract a Linux archive and run `./MeowChan`.
+2. Open **Settings**, choose a download folder and save. In **Downloads**, paste a supported thread or board URL and choose **Add**. For a board, review the threads you want to watch.
+3. Open **Archive** after posts and media have been saved. Double-click a thread to read it, or right-click and choose **Open in gallery** or **Export thread as HTML**.
 
-Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. Back up the complete profile and all media folders, including external folders. On first launch, 1.2.0 creates a working copy and a verified pre-upgrade snapshot beside the old profile. Downloaded media stays in place. Returning to 1.1.3 requires a pre-upgrade copy because 1.1.3 cannot open a profile used by 1.2.0. [1.2.0 upgrade notes](docs/releases/v1.2.0.md#upgrading-from-11x) · [Backup guide](docs/Help.md#upgrading-and-backups)
-
-## What you can do with MeowChan
-
-- **Read a thread in Downloads.** Open **Details → Posts** to expand saved photos, follow replies inline or jump to the full Reader. [Downloads mini reader](docs/Help.md#downloads-mini-reader)
-- **Browse a thread as a grid with a stage.** The **Media** tab shows the thread’s saved files as tiles. Select one to open the photo or video large on a resizable stage beside the grid. [Grid and stage](docs/releases/v1.2.0.md#downloads-and-mini-reader)
-- **Keep the selected file in view.** Dock the media panel and its details on the left, right, top or bottom, as space allows. [Media filters](docs/Help.md#media-filters-and-focus-mode)
-- **Open the Gallery.** Zoom in on a photo, play a saved clip and move through the filmstrip. Mark favourites with a heart and rate media from one to five stars. [Gallery filmstrip](docs/Help.md#gallery-filmstrip--filmstreifen-in-der-galerie) · [Media ratings](docs/Help.md#media-ratings)
-- **Search Booru sources.** Keep separate search tabs and browse results as a list, grid or gallery with source tags beside the selected image. Save available originals or follow supported searches from **Downloads → Booru Watchers**. [Booru setup](docs/Help.md#set-up-booru) · [Source maturity and limits](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
-- **Watch threads and boards.** Follow a thread on a supported source such as 4chan or 8kun, or watch a board and choose which of its threads to follow. [Board watches](docs/Help.md#board-admission-and-exclusions)
-- **Control your downloads.** Set media types and size limits globally or per source, board or thread. Limit bandwidth and parallel transfers, prioritise a thread, or pause and resume. [Rules](docs/Help.md#rule-templates) · [Download scheduling](docs/Help.md#download-scheduling)
-- **Read and search your archive.** Search captured posts, follow quotes and replies in the Reader, bookmark posts and export threads with their media as an offline HTML collection. [Archive searches](docs/Help.md#archive-filters-and-saved-searches) · [HTML export](docs/Help.md#portable-html-export)
-- **Sort your collection.** On the Media page, filter by tag, type or rating, tag files in a queue, find visually similar local photos (opt-in) and import your own files. [Tagging queue](docs/Help.md#tagging-queue-and-settings) · [Find similar photos](docs/Help.md#find-similar-photos) · [Importing files](docs/Help.md#importing-your-own-files)
-- **Manage plugins and sources.** Choose the bundled sites during setup or later under **Plugins → Sources**. Five local filters cover dimensions, file size and names, SHA-256 blocklists, animation and file formats, and PNG metadata. [Plugin guide and inventory](docs/plugins/README.md)
-- **Make the interface yours.** Choose the Barebones, Simple or Advanced view, a theme and colour preset, fonts, density, keyboard shortcuts and toolbars. The interface offers 12 languages, ten of them preview translations. [Desktop views](docs/Help.md#desktop-view-defaults) · [Toolbars](docs/Help.md#toolbar-layout) · [Language packs](docs/Help.md#language-packs) · [Keyboard shortcuts](docs/Help.md#customizing-shortcuts)
-- **Run quietly in the tray.** Staggered watch checks and read budgets keep background work low, and **Status → Performance** shows what the app is doing. [Performance details](docs/releases/v1.2.0.md#performance)
+Moving from GChan? [Import your watches and saved files](docs/Help.md#moving-from-gchan) · [Deutsche Anleitung](docs/user-guide/gchan-umstieg.md)
 
 ## New in 1.2.0
 
 - 🖼️ **Overlay media sidebar with auto-hide.** Full-height photo and video stage with translucent controls that fade out when idle—right beside your downloads, media, archive and reader.
 - 🐱 **More Booru sources.** Danbooru is joined by AIBooru, e621, e926, Safebooru.org, Konachan, yande.re, Derpibooru and Gelbooru.com.
 - ⚡ **Open the main pages while your profile loads.** Actions that write to the profile become available after verification.
+
+[Full 1.2.0 changes](CHANGELOG.md#120) · [Release notes](docs/releases/v1.2.0.md) · [Upgrading and backups](docs/Help.md#upgrading-and-backups)
+
+<details>
+<summary>All 1.2.0 highlights</summary>
 
 ### Your media, up front
 
@@ -135,51 +136,40 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 - **Start dialog and toolbars.** The start dialog shows release highlights with **Report a bug** and **Support development** links. Toolbar labels stay visible longer for higher-priority actions as the window narrows. [Toolbar layout](docs/Help.md#toolbar-layout)
 - **Downloads.** New profiles start with a 5 MiB/s bandwidth limit. Confirm a download folder for several threads at once: MeowChan adopts matching originals already in the folder and queues only missing files. [Download scheduling](docs/Help.md#download-scheduling)
 
-[Full 1.2.0 changes](CHANGELOG.md#120) · [Upgrading and backups](docs/Help.md#upgrading-and-backups)
+</details>
+
+## What you can do with MeowChan
+
+<details>
+<summary>Full feature overview and guide links</summary>
+
+MeowChan watches imageboard threads, boards, and Booru searches and saves their posts and original media on your computer. Read a thread in the mini reader, browse its media as a grid, in the Gallery or beside any list, search everything offline, or export a thread as a portable HTML folder.
+
+- **Read a thread in Downloads.** Open **Details → Posts** to expand saved photos, follow replies inline or jump to the full Reader. [Downloads mini reader](docs/Help.md#downloads-mini-reader)
+- **Browse a thread as a grid with a stage.** The **Media** tab shows the thread’s saved files as tiles. Select one to open the photo or video large on a resizable stage beside the grid. [Grid and stage](docs/releases/v1.2.0.md#downloads-and-mini-reader)
+- **Keep the selected file in view.** Dock the media panel and its details on the left, right, top or bottom, as space allows. [Media filters](docs/Help.md#media-filters-and-focus-mode)
+- **Open the Gallery.** Zoom in on a photo, play a saved clip and move through the filmstrip. Mark favourites with a heart and rate media from one to five stars. [Gallery filmstrip](docs/Help.md#gallery-filmstrip--filmstreifen-in-der-galerie) · [Media ratings](docs/Help.md#media-ratings)
+- **Search Booru sources.** Keep separate search tabs and browse results as a list, grid or gallery with source tags beside the selected image. Save available originals or follow supported searches from **Downloads → Booru Watchers**. [Booru setup](docs/Help.md#set-up-booru) · [Source maturity and limits](docs/plugins/using-plugins.md#source-maturity-tiers-stable-beta-experimental)
+- **Watch threads and boards.** Follow a thread on a supported source such as 4chan or 8kun, or watch a board and choose which of its threads to follow. [Board watches](docs/Help.md#board-admission-and-exclusions)
+- **Control your downloads.** Set media types and size limits globally or per source, board or thread. Limit bandwidth and parallel transfers, prioritise a thread, or pause and resume. [Rules](docs/Help.md#rule-templates) · [Download scheduling](docs/Help.md#download-scheduling)
+- **Read and search your archive.** Search captured posts, follow quotes and replies in the Reader, bookmark posts and export threads with their media as an offline HTML collection. [Archive searches](docs/Help.md#archive-filters-and-saved-searches) · [HTML export](docs/Help.md#portable-html-export)
+- **Sort your collection.** On the Media page, filter by tag, type or rating, tag files in a queue, find visually similar local photos (opt-in) and import your own files. [Tagging queue](docs/Help.md#tagging-queue-and-settings) · [Find similar photos](docs/Help.md#find-similar-photos) · [Importing files](docs/Help.md#importing-your-own-files)
+- **Manage plugins and sources.** Choose the bundled sites during setup or later under **Plugins → Sources**. Five local filters cover dimensions, file size and names, SHA-256 blocklists, animation and file formats, and PNG metadata. [Plugin guide and inventory](docs/plugins/README.md)
+- **Make the interface yours.** Choose the Barebones, Simple or Advanced view, a theme and colour preset, fonts, density, keyboard shortcuts and toolbars. The interface offers 12 languages, ten of them preview translations. [Desktop views](docs/Help.md#desktop-view-defaults) · [Toolbars](docs/Help.md#toolbar-layout) · [Language packs](docs/Help.md#language-packs) · [Keyboard shortcuts](docs/Help.md#customizing-shortcuts)
+- **Run quietly in the tray.** Staggered watch checks and read budgets keep background work low, and **Status → Performance** shows what the app is doing. [Performance details](docs/releases/v1.2.0.md#performance)
+
+</details>
+
+<details>
+<summary>Earlier releases &amp; 1.1.3 captures</summary>
 
 Earlier highlights: 1.1.3 added side-by-side reading of text-only posts, animated GIFs in the media sidebars, picture look-ups with SauceNAO, IQDB or Google Lens, and background cycling with **B** in the Gallery. [1.1.3 release notes](docs/releases/v1.1.3.md)
-
-## Take a look around · 1.2.0
-
-<a href="Assets/screenshots/1.2.0/promo-S01-reader.png"><img src="Assets/screenshots/1.2.0/promo-S01-reader.png" alt="Animated: the Gallery steps through cat photos with the arrow keys above the filmstrip."></a>
-
-*Keep the whole thread in view.*
-
-<a href="Assets/screenshots/1.2.0/promo-S06-replies.png"><img src="Assets/screenshots/1.2.0/promo-S06-replies.png" alt="Animated: the Gallery steps through cat photos with the arrow keys above the filmstrip."></a>
-
-*Read replies inside Downloads.*
-
-<a href="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif" alt="Animated: the details panel is dragged below the list, switched to full height, and docked back on the right."></a>
-
-*Dock the details where you need them.*
-
-<a href="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif" alt="Animated: Henry in the Media sidebar; the controls fade out and leave the full photo."></a>
-
-*The controls fade away, the photo stays.*
-
-<a href="Assets/screenshots/1.2.0/gifs/meowchan-booru-save.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-booru-save.gif" alt="Animated: a Danbooru black cat in the Gallery is saved and the original replaces the preview."></a>
-
-*Save the original from Danbooru.*
-
-<a href="Assets/screenshots/1.2.0/gifs/meowchan-media-gallery.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-media-gallery.gif" alt="Animated: the Gallery steps through cat photos with the arrow keys above the filmstrip."></a>
-
-*Browse photos with the arrow keys.*
-
-[All 1.2.0 screenshots](Assets/screenshots/1.2.0/README.md#promo-screenshots) · [Release capture notes](Assets/screenshots/1.2.0/README.md#release-screenshots)
-
-### 1.1.3 captures
 
 [![Five-star favourite beneath pink flowers, with a filmstrip of saved photos below](docs/screenshots/1.1.3/gallery-overview.png)](docs/screenshots/1.1.3/gallery-overview.png)
 
 [All 12 screenshots from 1.1.3](docs/screenshots/1.1.3/README.md) · [Earlier captures](docs/screenshots/) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
 
-## Quick start
-
-1. Choose your package under [Downloads](#downloads). On Windows, extract the whole ZIP and run `MeowChan.exe`. On macOS, open the DMG and drag `MeowChan.app` to Applications. On Linux, make the AppImage executable and run it, or extract a Linux archive and run `./MeowChan`.
-2. Open **Settings**, choose a download folder and save. In **Downloads**, paste a supported thread or board URL and choose **Add**. For a board, review the threads you want to watch.
-3. Open **Archive** after posts and media have been saved. Double-click a thread to read it, or right-click and choose **Open in gallery** or **Export thread as HTML**.
-
-Moving from GChan? [Import your watches and saved files](docs/Help.md#moving-from-gchan) · [Deutsche Anleitung](docs/user-guide/gchan-umstieg.md)
+</details>
 
 ## Build and run
 
