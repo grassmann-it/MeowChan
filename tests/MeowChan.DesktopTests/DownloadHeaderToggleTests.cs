@@ -36,17 +36,21 @@ public sealed class DownloadsHeaderToggleTests(ITestOutputHelper output)
     [Theory]
     [InlineData(800)]
     [InlineData(1414)]
-    public void TheDownloadsDividerSpansTheTabsAndTheirActions(double width) => RunWithGrid(fixture =>
+    public void TheDownloadsHeaderUsesOnlyTheSelectedTabUnderline(double width) => RunWithGrid(fixture =>
     {
         fixture.Window.Width = width;
         fixture.Layout();
         Border panel = fixture.Find<Border>("DownloadsPanel");
         Border header = fixture.Find<Border>("DownloadsListHeader");
         TabControl tabs = fixture.Find<TabControl>("DownloadsTabs");
-        Assert.Equal(1d, header.BorderThickness.Bottom);
-        Assert.NotNull(header.BorderBrush);
+        Assert.Equal(default, header.BorderThickness);
         Assert.True(header.Bounds.Width > tabs.Bounds.Width);
         Assert.InRange(Math.Abs(header.Bounds.Width - panel.Bounds.Width), 0, 2);
+        TabItem selected = Assert.IsType<TabItem>(tabs.SelectedItem);
+        Border underline = Assert.Single(selected.GetVisualDescendants().OfType<Border>(),
+            border => border.Name == "PART_RootBorder");
+        Assert.Equal(new Thickness(0, 0, 0, 2), underline.BorderThickness);
+        Assert.Equal(fixture.Window.FindResource(fixture.Window.ActualThemeVariant, "Workspace.Accent"), underline.BorderBrush);
         Border tabDivider = Assert.Single(tabs.GetVisualDescendants().OfType<Border>(),
             border => border.Name == "PART_BorderSeparator");
         Assert.False(tabDivider.IsVisible);
