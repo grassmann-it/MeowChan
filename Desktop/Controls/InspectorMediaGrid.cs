@@ -394,6 +394,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         {
             // Preserve the keyboard cursor when a changed capture actually replaces the preview sequence.
             GalleryEntryKey? selected = (SelectedItem as GalleryEntry)?.EntryKey;
+            GalleryEntryKey? openMenu = OpenTileMenuTargetKey();
             _preservePreviewSelection = true;
             try
             {
@@ -406,6 +407,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             }
             finally { _preservePreviewSelection = false; }
             PreviewSelectionChanged?.Invoke();
+            if (openMenu is { } key) ReopenTileMenuAfterRefresh(key);
         }
         else if (prefix < count)
             _entries.AddRange(entries.Skip(prefix).Take(count - prefix));
@@ -432,6 +434,25 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
         _middleClick.Cancel();
         _entries.Clear();
         if (!_preservePreviewSelection) UpdatePreviewSelection();
+    }
+
+    private GalleryEntryKey? OpenTileMenuTargetKey() => _tileMenu.OpenMenu != null
+        && _menuTarget.Find<ListBoxItem>()?.DataContext is GalleryEntry entry ? entry.EntryKey : null;
+
+    // A rebuilt ItemsSource recycles the container that owned the open tile menu. The menu stays as long as its
+    // target entry still exists (by EntryKey, not by reference), so reopen it once the new container is realized.
+    private void ReopenTileMenuAfterRefresh(GalleryEntryKey key)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_tileMenu.OpenMenu != null) return;
+            int index = -1;
+            for (int i = 0; i < _entries.Count; i++)
+                if (Equals(EntryKey(_entries[i]), key)) { index = i; break; }
+            if (index < 0 || ContainerFromIndex(index) is not { } container) return;
+            _menuTarget.SetPointerTarget(container);
+            _tileMenu.Show();
+        }, DispatcherPriority.Loaded);
     }
 
     internal void SetDecodePaused(bool paused)
