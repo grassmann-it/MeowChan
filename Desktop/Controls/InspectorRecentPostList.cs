@@ -1248,6 +1248,10 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private readonly PostDetails _details;
         private readonly Action _resetThumbnailViewport;
         private double TextInset => DownloadsPosts && _thumbnailFrame.IsVisible ? ThumbnailSize + WorkspaceMetrics.Space12 : 0;
+        private bool FlowRepliesBesideImage => TextInset > 0 && !_nested.IsVisible && !_media.IsVisible
+            && _owner._postsLayout.SideRepliesEnabled
+            && _textWidth >= _owner._postsLayout.SidePostTextMinWidth + _owner._postsLayout.SideReplyMinWidth
+            && _textWidth - TextInset >= _owner._postsLayout.SidePostTextMinWidth;
         private bool _beside;
         private bool _repliesBeside;
         private double _mediaWidth, _textWidth, _detailsTop, _detailsBottom, _postChrome;
@@ -1579,6 +1583,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                 : WorkspaceMetrics.Space8;
             _detailsTop = repliesBeside ? 0
                 : SharesSplitHeader ? _summaryHeader.DesiredSize.Height + _summaryText.Spacing
+                : FlowRepliesBesideImage && _replies.IsVisible ? _summaryText.DesiredSize.Height + WorkspaceMetrics.Space8
                 : beside ? 0 : _summary.DesiredSize.Height + (_details.IsVisible && !compactOpening ? stackedGap : 0);
             _detailsBottom = _details.IsVisible && !compactOpening && !SharesSplitHeader && !repliesBeside ? Space2 : 0;
             ListBoxItem? item = _details.IsVisible ? Item : null;
@@ -1661,10 +1666,6 @@ internal sealed class InspectorRecentPostList : MountedListBox
         private sealed class PostDetails(Row row) : StackPanel
         {
             private double TextTop => row._beside && row._summary.IsVisible ? row._summary.DesiredSize.Height + Spacing : 0;
-            private bool FlowRepliesBesideImage => row.DownloadsPosts && row.TextInset > 0 && !row._nested.IsVisible
-                && !row._media.IsVisible && row._owner._postsLayout.SideRepliesEnabled
-                && row._textWidth >= row._owner._postsLayout.SidePostTextMinWidth + row._owner._postsLayout.SideReplyMinWidth
-                && row._textWidth - row.TextInset >= row._owner._postsLayout.SidePostTextMinWidth;
 
             private bool UsesFullWidth(Control child) => ReferenceEquals(child, row._actions) || ReferenceEquals(child, row._replies);
             private double Inset(Control child) =>
@@ -1672,14 +1673,14 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     ? 0 : row.TextInset;
 
             private double ChildGap(Control child, double gap) =>
-                gap > 0 && row.DownloadsPosts && ReferenceEquals(child, row._replies) && !FlowRepliesBesideImage
+                gap > 0 && row.DownloadsPosts && ReferenceEquals(child, row._replies) && !row.FlowRepliesBesideImage
                     ? DownloadsPostsLayoutRules.StackedReplyTopGap
                     : gap;
 
             private double ChildTop(Control child, double top)
             {
                 if (!UsesFullWidth(child) || row.TextInset <= 0) return top;
-                if (FlowRepliesBesideImage && ReferenceEquals(child, row._replies)) return top;
+                if (row.FlowRepliesBesideImage && ReferenceEquals(child, row._replies)) return top;
                 double thumbGap = row.DownloadsPosts && ReferenceEquals(child, row._replies)
                     ? DownloadsPostsLayoutRules.StackedReplyTopGap
                     : WorkspaceMetrics.Space8;
@@ -1729,7 +1730,7 @@ internal sealed class InspectorRecentPostList : MountedListBox
                     double inset = Inset(child);
                     double top = ChildTop(child, textHeight + ChildGap(child, gap));
                     if (ReferenceEquals(child, row._replies))
-                        row._replies.SetImageFlow(FlowRepliesBesideImage ? row.TextInset : 0,
+                        row._replies.SetImageFlow(row.FlowRepliesBesideImage ? row.TextInset : 0,
                             Math.Max(0, row.ThumbnailSize - row._detailsTop - top));
                     child.Measure(new Size(Math.Max(0, row._textWidth - inset), double.PositiveInfinity));
                     width = Math.Max(width, inset + child.DesiredSize.Width);
