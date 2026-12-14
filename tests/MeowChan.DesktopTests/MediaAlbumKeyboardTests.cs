@@ -71,8 +71,10 @@ public sealed class MediaAlbumKeyboardTests
             using TempDirectory profile = new();
             using ProfileLease lease = ProfileLease.Acquire(profile.Path);
             MediaAlbumStore store = new(lease);
-            MediaLibraryEntry[] entries = Enumerable.Range(1, 520).Select(index => MediaTagCountsTests.Entry(index)).ToArray();
+            MediaLibraryEntry[] entries = Enumerable.Range(1, 520)
+                .Select(index => MediaTagCountsTests.Entry(index) with { Sha256 = $"{index:x64}" }).ToArray();
             MediaAlbumMemberKey[] keys = entries.Select(entry => MediaAlbumMemberKey.Of(entry)!.Value).ToArray();
+            Assert.Equal(520, keys.Distinct().Count());
             await store.CreateAsync(await store.ReadAsync(), "Album", keys);
             var dialog = new MediaAlbumsDialog(store, [],
                 (album, token) => Task.FromResult(MediaAlbumResolver.Resolve(album, entries[1..], token: token)),

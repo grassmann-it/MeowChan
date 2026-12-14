@@ -13,7 +13,7 @@ public sealed class MediaCollectionTests
     [Fact]
     public void CheckingDroppedMediaShowsOnlyLocalMatchesAndLeavesTheSavedFilterIntact()
     {
-        BooruComponentDispatcher.Run(() =>
+        BooruComponentDispatcher.Run(async () =>
         {
             MediaPage page = new(_ => throw new InvalidOperationException("Collections only change local filters."));
             try
@@ -25,13 +25,19 @@ public sealed class MediaCollectionTests
                 page.ShowSnapshotForTests(new MediaLibrarySnapshot([included, outsideDrop, outsideFilter, provider], [], [], complete: true));
                 MediaCollectionDefinition definition = MediaCollectionDefinition.Capture([MediaFilterTerm.Name("leaf")], ArchiveTagMatch.All);
 
+                long previous = page.FilterRevision;
                 page.ApplyCollection(definition, [MediaAlbumMemberKey.Of(included)!.Value, MediaAlbumMemberKey.Of(outsideFilter)!.Value]);
+                await BooruTestSupport.WaitAsync(() => page.PublishedFilterRevision > previous
+                    && page.PublishedFilterRevision == page.FilterRevision, "the checked collection to publish");
 
                 Assert.Same(included, Assert.Single(page.ShownEntries));
                 Assert.Same(included, Assert.Single(Assert.Single(page.Tiles).Occurrences));
                 Assert.Throws<InvalidDataException>(() => page.CaptureCollection());
 
+                previous = page.FilterRevision;
                 page.ApplyCollection(definition);
+                await BooruTestSupport.WaitAsync(() => page.PublishedFilterRevision > previous
+                    && page.PublishedFilterRevision == page.FilterRevision, "the saved collection to publish");
                 Assert.Contains(outsideDrop, page.ShownEntries);
                 Assert.Equal(definition.FilterTerms(), page.CaptureCollection().FilterTerms());
             }

@@ -18,6 +18,7 @@ public sealed class MascotLimitUnitTests
         try
         {
             using SettingsEditor editor = new(new Config()) { IsAvailable = true };
+            Assert.True(editor.RevealSetting(nameof(Config.MascotSourceEdgePx)));
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => AutomationProperties.GetAutomationId(control) == "MascotSourceEdgePxInput");
             Assert.Equal((128m, 4096m, (decimal?)1024m), (input.Minimum, input.Maximum, input.Value));

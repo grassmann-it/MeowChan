@@ -103,7 +103,9 @@ public sealed class MediaBooruModeTests : IDisposable
             const string walk = "media.toolbar.queue-walk", tagging = "media.toolbar.tagging-page";
             var group = Assert.IsType<SidebarToggleGroup>(page.BooruModeButton.Parent);
             Assert.Same(group, page.PanelToggleButton.Parent);
-            Assert.Same(group, page.ToolbarRow.Children[^1]);
+            var viewTools = Assert.IsType<StackPanel>(page.ToolbarRow.Children[^1]);
+            Assert.Equal(new[] { "MediaLayout", "MediaSidebarToggles" }, viewTools.Children.Select(control => control.Name));
+            Assert.Same(group, viewTools.Children[^1]);
             Assert.Equal(new Control[] { page.BooruModeButton, page.PanelToggleButton }, group.Children);
             foreach (WorkView view in WorkViewSetting.All)
             {
@@ -122,7 +124,8 @@ public sealed class MediaBooruModeTests : IDisposable
             }
 
             page.ApplyLayout(page.PageLayout with { PanelSide = MediaPanelSide.Left, TagListSide = MediaTagListSide.Right }, save: false);
-            Assert.Same(group, page.ToolbarRow.Children[^1]);
+            Assert.Same(viewTools, page.ToolbarRow.Children[^1]);
+            Assert.Same(group, viewTools.Children[^1]);
             Assert.Equal(new Control[] { page.PanelToggleButton, page.BooruModeButton }, group.Children);
             Assert.Equal("panel-left", page.PanelToggleIconKey);
             Assert.Equal("panel-right", IconButtons.KeyOf(page.BooruModeButton));
