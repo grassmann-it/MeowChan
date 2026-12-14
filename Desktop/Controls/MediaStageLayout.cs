@@ -305,6 +305,8 @@ internal sealed class MediaStageLayout : Panel
         _sections = sections;
         _horizontalInfo = horizontalInfo;
         _grip.IsVisible = false;
+        if (sections?.CompactTabs != true)
+            _overlayBackground[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
         Children.AddRange([picture, _overlayBackground, bar, _grip]);
         if (sections != null)
         {
@@ -318,7 +320,6 @@ internal sealed class MediaStageLayout : Panel
                 _overlayBackground.Classes.Add("dock-controls-fade");
                 _bar.Classes.Add("dock-controls-fade");
                 sections.Classes.Add("dock-controls-fade");
-                _overlayBackground.ClearValue(Border.BackgroundProperty);
                 _overlayBackground.Classes.Add("dock-controls-scrim");
             }
             sections.PointerEntered += (_, _) => UpdateOverlay();
@@ -365,8 +366,7 @@ internal sealed class MediaStageLayout : Panel
     internal MediaInfoSections Sections => _sections!;
     private readonly Border _overlayBackground = new()
     {
-        Opacity = 0.8, IsHitTestVisible = false, IsVisible = false,
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0")
+        Opacity = 0.8, IsHitTestVisible = false, IsVisible = false
     };
     private bool _overlay, _obscured = true, _protected, _loading;
     internal bool IsOverlay => _overlay;
