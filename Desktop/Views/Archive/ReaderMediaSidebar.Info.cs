@@ -543,10 +543,66 @@ internal sealed partial class ReaderMediaSidebar
         DetachedFromVisualTree += (_, _) => FactsFlyout.Hide();
     }
 
+    private bool _overlayChromeInitialized;
+
+    private void InitializeOverlayChrome()
+    {
+        if (_overlayChromeInitialized) return;
+        _overlayChromeInitialized = true;
+        _headBar.Child = BarScope(_header);
+        _layout.Children.Add(_dockedHead);
+        InitializeSettingsMenu();
+        AddHandler(PointerMovedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        PointerEntered += (_, _) => OnPointerActivity();
+        PointerExited += (_, _) =>
+        {
+            _pressedPointers.RemoveWhere(pointer => pointer.Captured == null);
+            _idle = _idle with { LastActivity = Stopwatch.GetTimestamp(), Leaving = true };
+        };
+        AddHandler(PointerWheelChangedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            _pressedPointers.Add(e.Pointer);
+            OnPointerActivity();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            _pressedPointers.Remove(e.Pointer);
+            _idle = new(Stopwatch.GetTimestamp());
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerCaptureLostEvent, (_, e) => _pressedPointers.Remove(e.Pointer),
+            RoutingStrategies.Direct, handledEventsToo: true);
+        GotFocus += (_, _) => RevealBars();
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (UsesCompactStage) ObserveStageKey(e);
+            else if (_overlayHidden && e.Key == Key.Tab) RevealBars();
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AttachedToVisualTree += (_, _) => RevealBars();
+        DetachedFromVisualTree += (_, _) => _pressedPointers.Clear();
+        PropertyChanged += (_, change) =>
+        {
+            if (change.Property != IsVisibleProperty) return;
+            RefreshStageHeaderExposure();
+            if (IsVisible) { RevealBars(); RefreshDecisions(); }
+            else
+            {
+                StageBar?.PresentRating(null, null);
+                _hideOverlay.Stop();
+                _showFactsWhenReady = false;
+                FactsFlyout.Hide();
+                CloseHover();
+                ClearBottomTagEditor();
+                CancelBottomVideoRead();
+                _pressedPointers.Clear();
+            }
+        };
+        _hideOverlay.Tick += (_, _) => ObserveIdle(Stopwatch.GetTimestamp());
+    }
+
     private void InitializeInfo()
     {
         InitializeFactsFlyout();
-        _headBar.Child = BarScope(_header);
         foreach (Control control in new Control[] { _expandedRows, _infoBar.Expand, _allTags })
             AutomationProperties.SetAutomationId(control, control.Name);
         _expandedRows.Content = new StackPanel
@@ -621,56 +677,9 @@ internal sealed partial class ReaderMediaSidebar
         InitializeBottomDetails();
         _closeFace.Child = BarScope(Close);
         _frame.Children.Add(_overlayLayer);
-        _layout.Children.Add(_dockedHead);
-        InitializeSettingsMenu();
+        InitializeOverlayChrome();
         _frame.SizeChanged += (_, _) => update.Request();
         PositionBars();
-        AddHandler(PointerMovedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
-        PointerEntered += (_, _) => OnPointerActivity();
-        PointerExited += (_, _) =>
-        {
-            _pressedPointers.RemoveWhere(pointer => pointer.Captured == null);
-            _idle = _idle with { LastActivity = Stopwatch.GetTimestamp(), Leaving = true };
-        };
-        AddHandler(PointerWheelChangedEvent, (_, _) => OnPointerActivity(), RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerPressedEvent, (_, e) =>
-        {
-            _pressedPointers.Add(e.Pointer);
-            OnPointerActivity();
-        }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerReleasedEvent, (_, e) =>
-        {
-            _pressedPointers.Remove(e.Pointer);
-            _idle = new(Stopwatch.GetTimestamp());
-        }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AddHandler(PointerCaptureLostEvent, (_, e) => _pressedPointers.Remove(e.Pointer),
-            RoutingStrategies.Direct, handledEventsToo: true);
-        GotFocus += (_, _) => RevealBars();
-        AddHandler(KeyDownEvent, (_, e) =>
-        {
-            if (UsesCompactStage) ObserveStageKey(e);
-            else if (_overlayHidden && e.Key == Key.Tab) RevealBars();
-        }, RoutingStrategies.Tunnel, handledEventsToo: true);
-        AttachedToVisualTree += (_, _) => RevealBars();
-        DetachedFromVisualTree += (_, _) => _pressedPointers.Clear();
-        PropertyChanged += (_, change) =>
-        {
-            if (change.Property != IsVisibleProperty) return;
-            RefreshStageHeaderExposure();
-            if (IsVisible) { RevealBars(); RefreshDecisions(); }
-            else
-            {
-                StageBar?.PresentRating(null, null);
-                _hideOverlay.Stop();
-                _showFactsWhenReady = false;
-                FactsFlyout.Hide();
-                CloseHover();
-                ClearBottomTagEditor();
-                CancelBottomVideoRead();
-                _pressedPointers.Clear();
-            }
-        };
-        _hideOverlay.Tick += (_, _) => ObserveIdle(Stopwatch.GetTimestamp());
     }
 
     private void ScheduleExpansion()
@@ -839,14 +848,8 @@ internal sealed partial class ReaderMediaSidebar
             _bottomDetails.Children.Insert(2, _allTags);
             _bottomDetails.Children.Insert(4, _tagsReadNotice);
             _metadataBody.Children.Add(_bottomDetails);
-            // r93: with the shared stage bar ♡ and ⤢ stay in the bar; only the decisions and the tag editor stand beside the picture.
-            if (_stageBar != null && _keepInlineEditor)
-            {
-                // r98: in the Tagging dock ♡ leaves the stage bar and stands with the rating and the label (not twice).
-                _stageBar.Attach(MediaStageSlot.Favorite, null);
-                _bottomRating.Children.Insert(0, _headerFavorite);
-            }
-            else if (_stageBar == null)
+            // r93 / 0749240d7: with the shared stage bar ♡, rating, label and ⤢ stay in the bar; only the inline tag editor stands beside the picture.
+            if (_stageBar == null)
             {
                 _header.TakeDecisionActions(_headerFavorite, Open);
                 _headerFavorite.SetCaption(null);
@@ -885,12 +888,7 @@ internal sealed partial class ReaderMediaSidebar
             expansion.Children.Add(_allTags);
             _metadataBody.Children.Insert(2, _tagsReadNotice);
             _metadataBody.Children.Add(_decisionError);
-            if (_stageBar != null && _keepInlineEditor)
-            {
-                _bottomRating.Children.Remove(_headerFavorite);
-                _stageBar.Attach(MediaStageSlot.Favorite, _headerFavorite);
-            }
-            else if (_stageBar == null)
+            if (_stageBar == null)
             {
                 _bottomRating.Children.Remove(_headerFavorite);
                 _header.RestoreDecisionActions(_headerFavorite, InfoToggle, _frameOnly ? null : Open);
@@ -961,7 +959,7 @@ internal sealed partial class ReaderMediaSidebar
             (_headBar.Parent as Panel)?.Children.Remove(_headBar);
             (_closeFace.Parent as Panel)?.Children.Remove(_closeFace);
             head.Children.Add(_headBar);
-            if (!_usesSectionPostDock) head.Children.Add(_closeFace);
+            if (!_usesSectionPostDock && !_stageSurfaceOnly) head.Children.Add(_closeFace);
             _headBar.Classes.Set("media-sidebar-overlay", overlay);
             _headBar[!BackgroundProperty] = new DynamicResourceExtension(_dockStageHeader ? "Workspace.Panel" : overlay ? "Workspace.MediaBarScrim" : "Workspace.Card");
             // r87: a dock stage starts directly under its header (design 2.3, no inset).
