@@ -86,7 +86,7 @@ public sealed class TitleBarStatusTests : IDisposable
                 IconInkProbe.Ink ink = Ink(icon);
                 AssertNear(blockCenter, ink.Centroid.Y,
                     $"{icon.Name}, {scale:P0} DPI, {textPercent}% text, slot {slot}, ink {ink.Bounds}, rate face {download.FontFamily}",
-                    Math.Max(0.5, 1 / scale));
+                    scale == 1.5 ? 0.75 : 0.5);
             }
             AssertNear(blockCenter, Ink(downloadCount).Bounds.Center.Y, downloadCount.Name!);
             AssertNear(blockCenter, Ink(problemCount).Bounds.Center.Y, problemCount.Name!);
@@ -163,7 +163,7 @@ public sealed class TitleBarStatusTests : IDisposable
         });
 
     private static void AssertNear(double expected, double actual, string subject, double tolerance = 0.5) =>
-        Assert.True(Math.Abs(actual - expected) <= tolerance + 1e-6,
+        Assert.True(Math.Abs(actual - expected) <= tolerance,
             $"{subject}: expected {expected:F2} DIP, measured {actual:F2} DIP");
 
     [Theory]

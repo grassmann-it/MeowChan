@@ -246,7 +246,13 @@ public sealed class ViewportFrameClipTests
                     page.MediaTilesPreference = !table;
                     Layout(window);
                     if (table) CheckTable(window, Find<DataGrid>(window, "ArchiveMediaGrid"));
-                    else CheckList(window, Find<ListBox>(window, "ArchiveMediaTiles"));
+                    else
+                    {
+                        // Keep the viewport fixed while the fixture selects and clears a tile.
+                        using var selectionVisibility = Find<Control>(window, "ArchiveMediaSelectionStrip")
+                            .SetValue(Visual.IsVisibleProperty, false, BindingPriority.Animation);
+                        CheckList(window, Find<ListBox>(window, "ArchiveMediaTiles"));
+                    }
                 }, scale);
                 return;
             }
@@ -377,9 +383,11 @@ public sealed class ViewportFrameClipTests
 
     private static Rect InsetFocusBounds(Window window, Control target)
     {
-        Border? ring = target.GetVisualDescendants().OfType<Border>()
-            .SingleOrDefault(border => border.Classes.Contains("tile-grid-outline"));
-        return Bounds(ring ?? target, window);
+        if (target.FindAncestorOfType<ListBox>()?.Classes.Contains("media-tile-grid") != true)
+            return Bounds(target, window);
+        Border ring = Assert.Single(target.GetVisualDescendants().OfType<Border>(),
+            border => border.Classes.Contains("tile-selection-ring") && border.Classes.Contains("tile-grid-outline"));
+        return Bounds(ring, window);
     }
 
     private static void CheckTable(Window window, DataGrid grid)

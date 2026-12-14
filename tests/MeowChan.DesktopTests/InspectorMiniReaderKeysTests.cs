@@ -1062,8 +1062,9 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             await UntilAsync(downloads, () => media.ItemCount == 6, "the stage bar media fixtures");
             media.SelectAndReveal(1);
             Grid stageHost = downloads.Find<Grid>("InspectorMediaStageHost");
-            await UntilAsync(downloads, () => stageHost.Bounds.Width >= 920 && window.InspectorMediaStage != null, "the wide stage");
+            await UntilAsync(downloads, () => stageHost.Bounds.Width >= 920 && window.InspectorMediaStage?.Shown != null, "the wide stage");
             MediaStageBar bar = StageBarOf(stageHost);
+            Grid stageSurface = Assert.IsType<Grid>(bar.Parent);
             var stage = Assert.IsType<ReaderMediaSidebar>(window.InspectorMediaStage);
             Button gallery = Assert.IsType<Button>(bar.Gallery);
             Button more = Assert.IsType<Button>(bar.More);
@@ -1074,19 +1075,22 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             foreach (int width in new[] { 920, 500, 320, 240, 500, 920 })
             {
-                int expectedBarWidth = Math.Min(width, 640);
                 stageHost.MaxWidth = width;
-                await UntilAsync(downloads, () => Math.Abs(stageHost.Bounds.Width - width) <= 1
-                    && Math.Abs(bar.Bounds.Width - expectedBarWidth) <= 1, $"the {width} DIP stage slot to arrange");
+                await UntilAsync(downloads, () => Math.Abs(stageHost.Bounds.Width - width) <= 1, $"the {width} DIP stage slot to arrange");
                 ContextGestures.Settle(window);
                 cycles.AssertNoCycles($"Downloads stage at {width} DIP ({language})");
+                // The Media tab reserves a sibling information column when it fits. The bar spans the picture column.
+                double infoWidth = stageSurface.ColumnDefinitions[1].ActualWidth;
+                Assert.InRange(Math.Abs(width - infoWidth - stageSurface.ColumnSpacing - bar.Bounds.Width), 0, 1);
+                Assert.InRange(Math.Abs(stage.Bounds.Width - bar.Bounds.Width), 0, 1);
                 Assert.Equal("9 / 184", bar.Position.Text);
-                AssertStageDecisions(bar);
-                Assert.Equal(expectedBarWidth >= 500, OnBar(bar, gallery));
+                if (width > 240) AssertStageDecisions(bar);
+                else Assert.True(bar.IsOverflowed(MediaStageSlot.Rating));
+                Assert.Equal(width >= 500, OnBar(bar, gallery));
                 Assert.True(OnBar(bar, more));
-                Assert.Equal(expectedBarWidth >= 320, OnBar(bar, bar.RateAndTag));
-                Assert.Equal(expectedBarWidth < 500, bar.IsOverflowed(MediaStageSlot.Enlarge));
-                Assert.Equal(expectedBarWidth < 320, bar.IsOverflowed(MediaStageSlot.Rate));
+                Assert.Equal(width >= 320, OnBar(bar, bar.RateAndTag));
+                Assert.Equal(width < 500, bar.IsOverflowed(MediaStageSlot.Enlarge));
+                Assert.Equal(width < 320, bar.IsOverflowed(MediaStageSlot.Rate));
                 Assert.False(gallery.Content is IconLabel { Label.IsEffectivelyVisible: true });
                 Assert.False(stage.HeaderRow.IsEffectivelyVisible);
                 Assert.True(bar.IsVisualAncestorOf(StageFavorite(bar)));
@@ -1540,11 +1544,14 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
             double rightHeight = stageHost.Bounds.Height;
 
             Assert.True(grip.Focus(NavigationMethod.Tab));
-            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
-            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up });
-            int expectedRight = Config.InspectorStageStackedPercentDefault - 2 * StageKeyStep(mediaContent.Bounds.Height);
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Home });
+            await UntilAsync(downloads, () => stageHost.Bounds.Height < rightHeight, "Home to move the stage away from the tile grid's minimum height");
+            double smallerRightHeight = stageHost.Bounds.Height;
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            grip.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down });
+            int expectedRight = Config.InspectorStagePercentMinimum + 2 * StageKeyStep(mediaContent.Bounds.Height);
             Assert.Equal(DockStageMetrics.StackedStageWeight(mediaContent.Bounds.Height, expectedRight), mediaContent.RowDefinitions[0].Height.Value, 3);
-            await UntilAsync(downloads, () => stageHost.Bounds.Height < rightHeight, "the reduced right stage height");
+            await UntilAsync(downloads, () => stageHost.Bounds.Height > smallerRightHeight, "the stage to grow again after Down");
             await UntilAsync(downloads, () =>
             {
                 Config saved = Config.LoadConfig(profile);
@@ -3385,17 +3392,18 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         await UntilAsync(downloads, () => window.InspectorSplitMedia.Shown != null, "the Posts stage picture");
         var postsGrip = downloads.Find<PanelResizeGrip>("InspectorSplitGrip");
         var postsStage = downloads.Find<Grid>("InspectorSplitPane");
+        var postsListHost = downloads.Find<Grid>("InspectorPostListHost");
         Assert.Equal(Orientation.Horizontal, postsGrip.Orientation);
         Assert.True(postsStage.IsEffectivelyVisible && postsGrip.IsEffectivelyVisible && recent.IsEffectivelyVisible);
         Assert.True(postsStage.Bounds.Height > 0 && postsGrip.Bounds.Height > 0 && recent.Bounds.Height > 0);
-        Assert.True(postsStage.Bounds.Bottom <= postsGrip.Bounds.Top && postsGrip.Bounds.Bottom <= recent.Bounds.Top);
+        Assert.True(postsStage.Bounds.Bottom <= postsGrip.Bounds.Top && postsGrip.Bounds.Bottom <= postsListHost.Bounds.Top);
         double postsStageHeight = postsStage.Bounds.Height;
-        int postsShare = window.SessionHost.Config.InspectorSplitPostsPercent;
+        int stageShare = window.SessionHost.Config.InspectorPostsStageStackedPercent;
         postsGrip.ResizeStarted!();
         postsGrip.ResizeMoved!(-72);
         postsGrip.ResizeCompleted!();
         await UntilAsync(downloads, () => postsStage.Bounds.Height < postsStageHeight, "dragging up to shrink the Posts stage");
-        Assert.True(window.SessionHost.Config.InspectorSplitPostsPercent > postsShare);
+        Assert.True(window.SessionHost.Config.InspectorPostsStageStackedPercent < stageShare);
 
         double shorterPostsStage = postsStage.Bounds.Height;
         Assert.True(postsGrip.Focus(NavigationMethod.Tab));

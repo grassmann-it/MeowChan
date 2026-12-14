@@ -725,7 +725,7 @@ public sealed class WindowClipGuardTests(ITestOutputHelper output)
                     .First(width => width > startWidth + ToolbarLabelTiers.LabelReturnRoom + 3 && width < endWidth - 3);
                 int criticalPixel = (int)Math.Round(criticalWidth);
                 // Sweep both hysteresis edges at one DIP per move, with a coarser sweep across the rest of the track.
-                double[] sweep = Enumerable.Range(0, steps + 1).Select(step => startWidth + (endWidth - startWidth) * step / steps)
+                double[] sweep = Enumerable.Range(0, steps + 1).Select(step => Math.Round(startWidth + (endWidth - startWidth) * step / steps))
                     .Concat(Enumerable.Range(criticalPixel - (int)ToolbarLabelTiers.LabelReturnRoom - 2,
                         (int)ToolbarLabelTiers.LabelReturnRoom + 5).Select(width => (double)width))
                     .Distinct().Order().ToArray();
