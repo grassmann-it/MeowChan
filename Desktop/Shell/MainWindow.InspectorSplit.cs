@@ -96,6 +96,7 @@ public partial class MainWindow
         };
         // r87: Downloads › Posts shows the same stage as Downloads › Media (borderless, ⓘ at the picture corner, the bar below).
         InspectorSplitMedia = InspectorStagePicture.Create("InspectorSplitMedia", docked: true, emptyTitleKey: "emptyState.media.title");
+        InspectorSplitMedia.Close.IsVisible = false;
         InspectorSplitMedia.RemovePosterPlayMark();
         InspectorSplitMedia.TitleKey = "detail.mediaPane";
         InspectorSplitMedia.EmptyKey = "detail.mediaPaneEmpty";
@@ -370,7 +371,8 @@ public partial class MainWindow
         }),
             "downloads.inspector.split.video.configure");
         ConfigureInspectorMediaFacts(InspectorSplitMedia);
-        if (InspectorMediaStage is { } stage) ConfigureInspectorMediaFacts(stage);
+        if ((InspectorMediaStage ?? _preparedInspectorStage?.View) is { } stage) ConfigureInspectorMediaFacts(stage);
+        UpdateInspectorStagePost();
         GalleryFitPreferences fit = ReaderSettingsPreferences.Gallery(_config);
         if (_inspectorSplitFit != fit)
         {
@@ -486,8 +488,15 @@ public partial class MainWindow
         && ReferenceEquals(InspectorSplitCurrent, entry) && ReferenceEquals(_shownInspectorSplitEntries, _inspectorSplitEntries)
         && AllowsInspectorSplitMedia(entry);
 
-    private void ConfigureInspectorMediaFacts(ReaderMediaSidebar sidebar) =>
+    private void ConfigureInspectorMediaFacts(ReaderMediaSidebar sidebar)
+    {
         sidebar.ConfigureInfo(ReaderMediaPreferences.From(_config));
+        sidebar.SaveSidebarSetting ??= update => OpenActions.Start(async () =>
+        {
+            await SaveQuickSettingsAsync(update);
+            _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaControls]);
+        }, "downloads.media.controls");
+    }
 
     private void RefreshInspectorSplitRateAndTag()
     {
