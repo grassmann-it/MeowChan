@@ -477,7 +477,14 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
         if (Items.Count == 0 || _viewport.Height <= 0) return null;
         int row = Math.Max(0, (int)Math.Floor(Math.Max(0, _viewport.Top) / ItemHeight));
         int index = Math.Min(Items.Count - 1, row * Columns);
-        return (index, index / Columns * ItemHeight - _viewport.Top);
+        double top = CellRect(index).Top;
+        int next = (row + 1) * Columns;
+        // The visible boundary follows the pixel-rounded cell geometry used by ArrangeOverride.
+        if (row > 0 && top > _viewport.Top && index >= Columns)
+            index -= Columns;
+        else if (next < Items.Count && CellRect(next).Top <= _viewport.Top)
+            index = next;
+        return (index, CellRect(index).Top - _viewport.Top);
     }
 
     public void RestoreAnchor(int index, double offset)
@@ -520,7 +527,7 @@ public sealed partial class MediaTilePanel : VirtualizingUniformGrid, IScrollSna
     {
         if (Items.Count == 0 || this.TranslatePoint(default, presenter) is not { } origin) return null;
         int target = Math.Clamp(index, 0, Items.Count - 1);
-        double top = origin.Y + presenter.Offset.Y + target / Columns * ItemHeight - offset;
+        double top = origin.Y + presenter.Offset.Y + CellRect(target).Top - offset;
         return Math.Clamp(top, 0, Math.Max(0, presenter.Extent.Height - presenter.Viewport.Height));
     }
 
