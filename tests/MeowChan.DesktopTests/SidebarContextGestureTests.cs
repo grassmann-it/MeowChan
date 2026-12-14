@@ -69,10 +69,10 @@ public sealed class SidebarContextGestureTests
             else ContextGestures.RightClick(picture);
             ContextMenu menu = Assert.IsType<ContextMenu>(frame.ContextMenu);
             Assert.True(menu.IsOpen);
-            MenuProbe.Entry CopyFileName() => Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.copy-file-name");
-            await BooruTestSupport.WaitAsync(() => menu.IsOpen && CopyFileName().Enabled,
+            MenuItem fileName = FindFileCommand(menu, "media.copy-file-name");
+            await BooruTestSupport.WaitAsync(() => menu.IsOpen && fileName.IsEffectivelyEnabled,
                 "the verified filename action for b.png");
-            CopyFileName().Activate();
+            ClickFileCommand(menu, fileName, window);
             Assert.Equal("b.png", await clipboard.TryGetTextAsync());
             Assert.False(menu.IsOpen);
             ContextGestures.Settle(window);
@@ -88,7 +88,7 @@ public sealed class SidebarContextGestureTests
         page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
         page.Grid.SelectedItem = Assert.Single(page.Grid.Items.OfType<MediaLibraryTileRow>(), row => row.Entry.Name == "a.png");
         ReaderMediaSidebar sidebar = await MediaSidebarAsync(window, page, "a.png");
-        ToggleButton gear = SidePanelDesignTests.ById<ToggleButton>(sidebar, "ReaderMediaSidebarSettings");
+        Image picture = Picture(sidebar);
         await ToggleAsync(SettingsFieldId.ReaderSidebarVideoAutoplay, () => !page.PanelVideoController.Options.SidebarAutoplay);
         await ToggleAsync(SettingsFieldId.ReaderSidebarVideoLoop, () => !page.PanelVideoController.Options.SidebarLoop);
         await ToggleAsync(SettingsFieldId.ReaderSidebarVideoStartMuted, () => page.PanelVideoController.Options.SidebarStartMuted);
@@ -104,12 +104,14 @@ public sealed class SidebarContextGestureTests
 
         async Task ToggleAsync(string field, Func<bool> applied)
         {
-            ContextGestures.Click(gear);
-            MenuFlyout flyout = Assert.IsType<MenuFlyout>(gear.Flyout);
-            Assert.True(flyout.IsOpen);
-            MenuItem item = Assert.Single(flyout.Items.OfType<MenuItem>(),
-                candidate => AutomationProperties.GetAutomationId(candidate) == "ReaderMediaSidebarSettings" + field);
-            ContextGestures.Click(item);
+            ContextGestures.RightClick(picture);
+            ContextMenu menu = Assert.IsType<ContextMenu>(page.MediaMenu);
+            Assert.True(menu.IsOpen);
+            MenuProbe.Entry video = Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.stage.video");
+            MenuProbe.Entry setting = Assert.Single(video.Children, entry => entry.Id == field);
+            video.Item.IsSubMenuOpen = true;
+            ContextGestures.Settle(window);
+            ContextGestures.ClickMenuItem(setting.Item, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(setting.Item)));
             await BooruTestSupport.WaitAsync(applied, "the active controller to apply " + field);
         }
     });
@@ -133,7 +135,7 @@ public sealed class SidebarContextGestureTests
         if (action == "menu")
         {
             ContextGestures.RightClick(Picture(sidebar));
-            surface = await OpenTagsAsync(page.MediaMenu);
+            surface = await OpenTagsAsync(page.MediaMenu, sidebar);
         }
         else
         {
@@ -143,9 +145,9 @@ public sealed class SidebarContextGestureTests
                 ? RawInputModifiers.Shift | (gesture.KeyModifiers.HasFlag(KeyModifiers.Meta) ? RawInputModifiers.Meta : RawInputModifiers.Control)
                 : RawInputModifiers.None;
             ContextGestures.KeyStroke(sidebar.Frame, gesture.Key, action == "media.tags.edit" ? PhysicalKey.T : PhysicalKey.R, modifiers);
-            await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface.Input.IsKeyboardFocusWithin: true },
+            surface = await WaitForTagTargetAsync(sidebar);
+            await BooruTestSupport.WaitAsync(() => surface.Input.IsKeyboardFocusWithin,
                 "the panel tag input to take keyboard focus");
-            surface = Assert.IsType<QuickTagSurface>(QuickTagPopover.Current?.Surface);
         }
         Assert.Equal(2, page.Grid.Selection.Count);
         surface.Input.Text = "panel-tag";
@@ -154,11 +156,12 @@ public sealed class SidebarContextGestureTests
         PrivateTagStoreSnapshot saved = ReadSavedTags(window);
         Assert.Empty(saved.TagsOf(Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(a.Entry))));
         Assert.Equal("panel-tag", Assert.Single(saved.TagsOf(Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(b.Entry)))).Name.Display);
-        QuickTagPopover editor = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
         FavoriteAssetKey target = Assert.IsType<FavoriteAssetKey>(MediaLibraryFilterEngine.AssetKey(b.Entry));
-        GalleryDecisionRow rating = Assert.IsType<GalleryDecisionRow>(editor.DecisionRow);
+        QuickTagPopover? popover = QuickTagPopover.Current;
+        GalleryDecisionRow rating = popover == null ? sidebar.DecisionRow : Assert.IsType<GalleryDecisionRow>(popover.DecisionRow);
         Assert.True(rating.RequestRating(5));
-        await editor.DecisionWrite.WaitAsync(BooruComponentDispatcher.Cancellation);
+        if (popover != null) await popover.DecisionWrite.WaitAsync(BooruComponentDispatcher.Cancellation);
+        await BooruTestSupport.WaitAsync(() => window.SessionHost.GetMediaRatings().Count != 0, "the requested rating to persist");
         MediaRatingEntry persisted = Assert.Single(window.SessionHost.GetMediaRatings());
         Assert.Equal(target, persisted.Key);
         Assert.Equal(5, persisted.Value);
@@ -216,7 +219,7 @@ public sealed class SidebarContextGestureTests
         QuickTagSurface draft = await OpenEditorAsync();
         draft.Input.Text = "discarded-occurrence";
         ContextGestures.Click(draft.CloseButton);
-        await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current == null, "the draft to close");
+        await BooruTestSupport.WaitAsync(() => !draft.IsEffectivelyVisible || !draft.IsAttachedToVisualTree(), "the draft to close");
         PrivateTagStoreSnapshot discarded = ReadSavedTags(window);
         Assert.Equal(before.Revision, discarded.Revision);
         Assert.Empty(discarded.MediaAssignments);
@@ -238,10 +241,10 @@ public sealed class SidebarContextGestureTests
             if (!keyboardTag)
             {
                 ContextGestures.RightClick(picture);
-                return await OpenTagsAsync(page.MediaMenu);
+                return await OpenTagsAsync(page.MediaMenu, sidebar);
             }
             ContextGestures.KeyStroke(frame, Key.R, PhysicalKey.R);
-            return await WaitForTagTargetAsync();
+            return await WaitForTagTargetAsync(sidebar);
         }
     }, identicalOccurrences: true);
 
@@ -422,7 +425,7 @@ public sealed class SidebarContextGestureTests
             await BooruTestSupport.WaitAsync(() => opened.Count != 0, "the displayed b.png to open externally");
             Assert.Equal(media[1].Path, Assert.Single(opened));
             ContextGestures.RightClick(picture);
-            QuickTagSurface editor = await OpenTagsAsync(menu());
+            QuickTagSurface editor = await OpenTagsAsync(menu(), reader ? null : sidebar);
             editor.Input.Text = "displayed";
             Assert.True(await editor.CommitTypedAsync());
             Assert.Empty(ReadSavedTags(window).TagsOf(media[0].Subject));
@@ -599,7 +602,7 @@ public sealed class SidebarContextGestureTests
             Assert.Equal(media[1].Path, Assert.Single(opened));
 
             ContextGestures.ShiftF10(frame);
-            QuickTagSurface editor = await OpenTagsAsync(menu());
+            QuickTagSurface editor = await OpenTagsAsync(menu(), host == "media" ? sidebar : null);
             editor.Input.Text = "current-preview";
             Assert.True(await editor.CommitTypedAsync());
             Assert.Empty(ReadSavedTags(window).TagsOf(media[0].Subject));
@@ -961,12 +964,10 @@ public sealed class SidebarContextGestureTests
         {
             ContextGestures.RightClick(item);
             if (page.ArchiveMediaMenu is not { IsOpen: true } menu) return;
+            MenuItem action = FindFileCommand(menu, command);
             if (waitForEnabled)
-                await BooruTestSupport.WaitAsync(() => MenuProbe.Entries(menu).Any(entry => entry.Id == command && entry.Enabled),
-                    "the file command to be ready");
-            MenuProbe.Entry action = Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == command);
-            if (action.Enabled)
-                ContextGestures.ClickMenuItem(action.Item, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(action.Item)));
+                await BooruTestSupport.WaitAsync(() => action.IsEffectivelyEnabled, "the file command to be ready");
+            if (action.IsEffectivelyEnabled) ClickFileCommand(menu, action, window);
             ContextGestures.Settle(window);
             if (menu.IsOpen) menu.Close();
         }
@@ -1034,7 +1035,7 @@ public sealed class SidebarContextGestureTests
             ContextGestures.ControlClick(Picture(sidebar));
             ContextMenu menu = Assert.IsType<ContextMenu>(page.ArchiveMediaMenu);
             Assert.True(menu.IsOpen);
-            Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.copy-path").Activate();
+            ClickFileCommand(menu, FindFileCommand(menu, "media.copy-path"), detached);
             Assert.Equal(media[1].Path, Assert.Single(paths));
         }
         finally
@@ -1403,21 +1404,42 @@ public sealed class SidebarContextGestureTests
         }, "the Saved Media sidebar to show " + name);
     }
 
-    private static async Task<QuickTagSurface> OpenTagsAsync(ContextMenu? activeMenu)
+    private static async Task<QuickTagSurface> OpenTagsAsync(ContextMenu? activeMenu, ReaderMediaSidebar? sidebar = null)
     {
         ContextMenu menu = Assert.IsType<ContextMenu>(activeMenu);
         Assert.True(menu.IsOpen);
         Assert.Single(MenuProbe.Entries(menu), entry => entry.Id == "media.rating.edit").Activate();
-        return await WaitForTagTargetAsync();
+        return await WaitForTagTargetAsync(sidebar);
     }
 
-    private static async Task<QuickTagSurface> WaitForTagTargetAsync()
+    private static MenuItem FindFileCommand(ContextMenu menu, string id) =>
+        Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, id));
+
+    private static void ClickFileCommand(ContextMenu menu, MenuItem item, TopLevel window)
     {
-        await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: not null }, "the tag editor");
-        QuickTagPopover editor = Assert.IsType<QuickTagPopover>(QuickTagPopover.Current);
-        await editor.MetadataTask.WaitAsync(BooruComponentDispatcher.Cancellation);
-        Assert.True(editor.IsOpen);
-        QuickTagSurface surface = Assert.IsType<QuickTagSurface>(editor.Surface);
+        if (menu.Items.OfType<MenuItem>().SingleOrDefault(parent => parent.Items.Contains(item)) is { } submenu)
+        {
+            submenu.IsSubMenuOpen = true;
+            ContextGestures.Settle(window);
+        }
+        ContextGestures.ClickMenuItem(item, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(item)));
+    }
+
+    private static async Task<QuickTagSurface> WaitForTagTargetAsync(ReaderMediaSidebar? sidebar = null)
+    {
+        QuickTagSurface? Inline() => sidebar?.GetVisualDescendants().OfType<QuickTagSurface>()
+            .SingleOrDefault(surface => surface.IsEffectivelyVisible);
+
+        await BooruTestSupport.WaitAsync(() => QuickTagPopover.Current is { IsOpen: true, Surface: not null }
+            || Inline() is { AwaitingFirstTarget: false }, "the tag editor");
+        QuickTagSurface surface;
+        if (QuickTagPopover.Current is { IsOpen: true } editor)
+        {
+            await editor.MetadataTask.WaitAsync(BooruComponentDispatcher.Cancellation);
+            Assert.True(editor.IsOpen);
+            surface = Assert.IsType<QuickTagSurface>(editor.Surface);
+        }
+        else surface = Assert.IsType<QuickTagSurface>(Inline());
         Assert.False(surface.AwaitingFirstTarget);
         Assert.Equal(1, surface.Session.Target.Coverage().Total);
         return surface;
