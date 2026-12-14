@@ -284,28 +284,16 @@ public partial class MainWindow
     private (HeaderTextStyle Style, string DecimalSeparator)? _headerRateWidthKey;
     private double _headerRateWidth;
 
-    private readonly System.Collections.Generic.Dictionary<Control, double> _titleBarBadgeWidths = new();
-    private double _titleBarBadgeScale;
-    internal int TitleBarBadgeMeasures { get; private set; }
-
     private double TitleBarStatusWidth()
     {
-        if (_titleBarBadgeScale != RenderScaling)
-        {
-            _titleBarBadgeScale = RenderScaling;
-            _titleBarBadgeWidths.Clear();
-        }
         double width = 0;
         foreach (Control badge in TitleBarStatus.Children)
         {
             if (!badge.IsVisible) continue;
-            if (!_titleBarBadgeWidths.TryGetValue(badge, out double badgeWidth) || !badge.IsMeasureValid)
-            {
-                badge.Measure(Size.Infinity);
-                _titleBarBadgeWidths[badge] = badgeWidth = badge.DesiredSize.Width;
-                TitleBarBadgeMeasures++;
-            }
-            width += badgeWidth + (width > 0 ? TitleBarStatus.Spacing : 0);
+            // The horizontal panel already measures each badge with unconstrained width. Use the latest
+            // desired size even when a layout pass has already remeasured it after its contents changed.
+            if (!badge.IsMeasureValid) badge.Measure(Size.Infinity);
+            width += badge.DesiredSize.Width + (width > 0 ? TitleBarStatus.Spacing : 0);
         }
         return width;
     }
@@ -346,6 +334,8 @@ public partial class MainWindow
             ReserveHeaderRateWidth(),
             _headerRateType.ShowTitle ? HeaderTextWidth(TransferNetworkTitle.Text ?? string.Empty, TransferNetworkTitle) : 0,
             _headerRateType.ShowTitle ? HeaderTextWidth(TransferDiskTitle.Text ?? string.Empty, TransferDiskTitle) : 0);
+        Thickness padding = TransferSpeed.Padding, border = TransferSpeed.BorderThickness;
+        monitor += padding.Left + padding.Right - HeaderMonitorFit.ButtonPadding + border.Left + border.Right;
         return HeaderMonitorFit.Fits(room, fixedParts, monitor, gap);
     }
 
