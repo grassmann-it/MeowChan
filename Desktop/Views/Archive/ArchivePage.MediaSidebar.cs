@@ -284,10 +284,16 @@ public partial class ArchivePage
             var next = sidebar.CopyBarSettingsTo(ReaderMedia);
             bool factsChanged = next.MediaSidebarInfo != ReaderMedia.MediaSidebarInfo || next.MediaSidebarFacts != ReaderMedia.MediaSidebarFacts;
             bool modeChanged = next.UseMediaControlsOverlay != ReaderMedia.UseMediaControlsOverlay;
+            bool autoHideChanged = next.MediaSidebarAutoHide != ReaderMedia.MediaSidebarAutoHide;
             ApplyReaderMediaPreferences(next);
             if (SaveReaderMediaSwitches is { } save)
-                OpenActions.Start(() => save(update, modeChanged ? [SettingsFieldId.MediaControls]
-                    : factsChanged ? [SettingsFieldId.MediaSidebarInfo] : []), "media.sidebar.info");
+            {
+                List<string> fields = [];
+                if (modeChanged) fields.Add(SettingsFieldId.MediaControls);
+                if (autoHideChanged) fields.Add(SettingsFieldId.MediaSidebarAutoHide);
+                if (factsChanged) fields.Add(SettingsFieldId.MediaSidebarInfo);
+                OpenActions.Start(() => save(update, fields.ToArray()), "media.sidebar.info");
+            }
         };
         sidebar.Open.Click += (_, e) => { e.Handled = true; OpenMediaSidebarMedia(); };
         sidebar.StripTargetIsCurrent = target => CurrentSidebarStripPost(target) != null;

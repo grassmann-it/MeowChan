@@ -197,7 +197,7 @@ public sealed class MediaFirstSidebarTests
     public void DefaultModeAndLimitsNormalizeAtTheProfileBoundary()
     {
         Config config = new();
-        Assert.False(config.MediaSidebarAutoHide);
+        Assert.True(config.MediaSidebarAutoHide);
         Assert.True(config.MediaSidebarFacts);
         Assert.Equal(("Auto", 40), (config.MediaSidebarInfo, config.MediaSidebarInfoMaximumShare));
         config.MediaSidebarInfo = "unknown";
@@ -724,7 +724,7 @@ public sealed class MediaFirstSidebarTests
             Assert.False(toggled.Menu.IsOpen);
             Assert.False(gear.IsChecked);
             var first = Open();
-            Assert.False(first.Items[0].IsChecked);
+            Assert.True(first.Items[0].IsChecked);
             MenuItem autoplay = Assert.Single(first.Items, item => Equals(item.Tag, "videoAutoplay"));
             ContextGestures.ClickMenuItem(autoplay, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(autoplay)));
             first.Menu.Hide();
@@ -739,14 +739,14 @@ public sealed class MediaFirstSidebarTests
             Assert.True(sidebar.FactsFlyout.IsOpen);
             ContextGestures.Click(sidebar.InfoToggle);
             Assert.False(sidebar.FactsFlyout.IsOpen);
-            Assert.False(saved.MediaSidebarAutoHide);
+            Assert.True(saved.MediaSidebarAutoHide);
             var autoHide = Open();
             ContextGestures.ClickMenuItem(autoHide.Items[0], Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(autoHide.Items[0])));
             autoHide.Menu.Hide();
-            Assert.True(saved.MediaSidebarAutoHide);
+            Assert.False(saved.MediaSidebarAutoHide);
             Settle(window);
             var second = Open();
-            Assert.True(second.Items[0].IsChecked);
+            Assert.False(second.Items[0].IsChecked);
             Assert.Equal(saved.ReaderSidebarVideoAutoplay,
                 Assert.Single(second.Items, item => Equals(item.Tag, "videoAutoplay")).IsChecked);
             second.Menu.Hide();

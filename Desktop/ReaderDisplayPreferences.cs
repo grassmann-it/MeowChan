@@ -167,7 +167,7 @@ internal readonly record struct ReaderMediaPreferences(bool TextlessLarge, int T
     internal bool SidebarAlways { get; init; }
     /// <summary>The sidebar sits right of the posts instead of left.</summary>
     internal int ControlsIdleHideMs { get; init; } = Config.ControlsIdleHideMsDefault;
-    internal bool MediaSidebarAutoHide { get; init; }
+    internal bool MediaSidebarAutoHide { get; init; } = true;
     internal bool UseMediaControlsOverlay { get; init; } = true;
     internal int MediaControlsHideMs { get; init; } = Config.MediaControlsHideMsDefault;
     internal bool MediaSidebarPinned { get; init; }

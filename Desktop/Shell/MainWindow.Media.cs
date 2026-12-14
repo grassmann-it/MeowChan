@@ -298,6 +298,7 @@ public partial class MainWindow
         {
             bool previous = _config.SidebarFactsVisible;
             string previousControls = _config.MediaControls;
+            bool previousAutoHide = _config.MediaSidebarAutoHide;
             MediaTagDockPreferences previousDock = _config.TagDock;
             await SaveQuickSettingsAsync(update);
             if (previousDock != _config.TagDock) RefreshTagDockLayouts();
@@ -305,6 +306,8 @@ public partial class MainWindow
                 _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarInfo]);
             if (previousControls != _config.MediaControls)
                 _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaControls]);
+            if (previousAutoHide != _config.MediaSidebarAutoHide)
+                _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarAutoHide]);
         }, "media.sidebar.info");
         _mediaPage.AttachSavedFilters(_session);
         _mediaPage.SaveLayoutAsync = layout => _session.SaveViewPreferencesAsync(config => { config.MediaBooruMode = layout.TagList; config.MediaLayout = layout.Format(); });

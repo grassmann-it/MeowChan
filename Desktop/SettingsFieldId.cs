@@ -34,6 +34,8 @@ internal static class SettingsFieldId
     internal const string ReaderMediaSidebarScope = nameof(ReaderMediaSidebarScope);
     internal const string MediaSidebarInfo = nameof(MediaSidebarInfo);
     internal const string MediaControls = nameof(MediaControls);
+    internal const string MediaSidebarAutoHide = nameof(MediaSidebarAutoHide);
+    internal const string MediaControlsHideMs = nameof(MediaControlsHideMs);
     internal const string ReaderMediaSidebarSide = nameof(ReaderMediaSidebarSide);
     internal const string ReaderMediaSidebarWidth = nameof(ReaderMediaSidebarWidth);
     internal const string ReaderMediaSidebarMinimumWidth = nameof(ReaderMediaSidebarMinimumWidth);

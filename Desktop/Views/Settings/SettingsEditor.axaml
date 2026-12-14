@@ -1503,26 +1503,6 @@
                                 </ComboBox>
                                 </Grid>
                             </Border>
-                            <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                                    <TextBlock x:Name="MediaControlsFieldLabel" Text="{Binding MediaControlsLabel}" Classes="workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                    <ComboBox x:Name="MediaControlsInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" ItemsSource="{Binding MediaControlsChoices}" SelectedItem="{Binding SelectedMediaControls, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MediaControlsFieldLabel}" AutomationProperties.Name="{Binding MediaControlsLabel}">
-                                        <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
-                                    </ComboBox>
-                                </Grid>
-                            </Border>
-                            <Border Classes="settings-divider">
-                                <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
-                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                        <TextBlock x:Name="MediaControlsHideMsFieldLabel" Text="{Binding MediaControlsHideMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
-                                        <TextBlock Text="{Binding MediaControlsHideMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
-                                        <desktop:SettingsNumberInput x:Name="MediaControlsHideMsInput" IsEnabled="{Binding MediaControlsDelayEnabled}" Value="{Binding MediaControlsHideMs, Mode=TwoWay}" Minimum="{Binding MediaControlsHideMsMinimum}" Maximum="{Binding MediaControlsHideMsMaximum}" Increment="100" AutomationProperties.LabeledBy="{Binding ElementName=MediaControlsHideMsFieldLabel}" AutomationProperties.Name="{Binding MediaControlsHideMsLabel}" AutomationProperties.HelpText="{Binding MediaControlsHideMsHelp}" />
-                                        <TextBlock x:Name="MediaControlsHideMsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
                             <StackPanel x:Name="MediaDockLimitRows" />
                             <Border Classes="settings-divider">
                                 <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
@@ -1752,6 +1732,41 @@
                             </Border>
                         </StackPanel>
                     </Expander>
+                    <StackPanel Classes="settings-topic" Tag="settings.topic.mediaControls">
+                        <TextBlock x:Name="MediaControlsHeading" Text="{Binding MediaControlsTopicLabel}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="MediaControlsFieldLabel" Text="{Binding MediaControlsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding MediaControlsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ComboBox x:Name="MediaControlsInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" ItemsSource="{Binding MediaControlsChoices}" SelectedItem="{Binding SelectedMediaControls, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MediaControlsFieldLabel}" AutomationProperties.Name="{Binding MediaControlsLabel}" AutomationProperties.HelpText="{Binding MediaControlsHint}">
+                                    <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="MediaSidebarAutoHideFieldLabel" Text="{Binding MediaSidebarAutoHideLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding MediaSidebarAutoHideHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <ToggleSwitch x:Name="MediaSidebarAutoHideInput" IsChecked="{Binding MediaSidebarAutoHide, Mode=TwoWay}" IsEnabled="{Binding MediaControlsOverlaySelected}" AutomationProperties.HelpText="{Binding MediaSidebarAutoHideHint}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" OnContent="{x:Null}" OffContent="{x:Null}" AutomationProperties.LabeledBy="{Binding ElementName=MediaSidebarAutoHideFieldLabel}" AutomationProperties.Name="{Binding MediaSidebarAutoHideLabel}" />
+                            </Grid>
+                        </Border>
+                        <Border Classes="settings-divider">
+                            <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="MediaControlsHideMsFieldLabel" Text="{Binding MediaControlsHideMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding MediaControlsHideMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                    <desktop:SettingsNumberInput x:Name="MediaControlsHideMsInput" IsEnabled="{Binding MediaControlsDelayEnabled}" Value="{Binding MediaControlsHideMs, Mode=TwoWay}" Minimum="{Binding MediaControlsHideMsMinimum}" Maximum="{Binding MediaControlsHideMsMaximum}" Increment="100" AutomationProperties.LabeledBy="{Binding ElementName=MediaControlsHideMsFieldLabel}" AutomationProperties.Name="{Binding MediaControlsHideMsLabel}" AutomationProperties.HelpText="{Binding MediaControlsHideMsHelp}" />
+                                    <TextBlock x:Name="MediaControlsHideMsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
                     <StackPanel Classes="settings-topic" Tag="settings.topic.playback">
                     <TextBlock x:Name="SettingsGalleryPlaybackHeading" Text="{Binding GalleryPlaybackTitle}" Classes="workspace-field-label settings-subheading" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding GalleryPlaybackProfileHelp}" Classes="workspace-help" />

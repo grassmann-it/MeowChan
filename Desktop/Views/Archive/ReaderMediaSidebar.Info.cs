@@ -287,6 +287,7 @@ internal sealed partial class ReaderMediaSidebar
     private void ToggleAutoHide()
     {
         bool hide = !_infoPreferences.MediaSidebarAutoHide;
+        if (UsesCompactStage) _settingsMenu.Hide();
         ConfigureInfo(_infoPreferences with { MediaSidebarAutoHide = hide });
         SaveSidebarSetting?.Invoke(config => config.MediaSidebarAutoHide = hide);
     }
@@ -321,7 +322,8 @@ internal sealed partial class ReaderMediaSidebar
             mediaControls.Header = Texts.T("settings.mediaControls.overlay");
             mediaControls.IsChecked = _infoPreferences.UseMediaControlsOverlay;
             mediaControls.Icon ??= CommandBindings.NamedIcon("eye");
-            autoHide.IsVisible = !_dockStageHeader;
+            autoHide.IsVisible = !_dockStageHeader || (UsesCompactStage && SaveSidebarSetting != null);
+            autoHide.IsEnabled = !UsesCompactStage || _infoPreferences.UseMediaControlsOverlay;
             string label = Texts.T("command.media.sidebar.autohide");
             autoHide.Header = label;
             autoHide.Icon ??= CommandBindings.NamedIcon("eye-off");
@@ -390,7 +392,7 @@ internal sealed partial class ReaderMediaSidebar
             layoutItems.AddRange(ContextMenuBuilder.BuildItems(LayoutMenuBuilder.ToContextMenu(model(), apply).ToModel()));
             if (readerPlacementNames)
                 foreach (MenuItem item in layoutItems.OfType<MenuItem>()) SetPlacementName(item);
-            if (!_dockStageHeader) layoutItems.Add(new Separator());
+            if (!_dockStageHeader || (UsesCompactStage && SaveSidebarSetting != null)) layoutItems.Add(new Separator());
             for (int index = 0; index < layoutItems.Count; index++)
                 _settingsMenu.Items.Insert(index, layoutItems[index]);
         }
@@ -431,7 +433,7 @@ internal sealed partial class ReaderMediaSidebar
     private void UseLayoutOnlySettingsMenu()
     {
         foreach (MenuItem item in _settingsMenu.Items.OfType<MenuItem>().Where(item =>
-            item.Tag is "autoHide" or "videoAutoplay" or "videoLoop" or "videoMuted").ToArray())
+            item.Tag is "videoAutoplay" or "videoLoop" or "videoMuted").ToArray())
             _settingsMenu.Items.Remove(item);
         string label = Texts.T("media.layout.name");
         ToolTip.SetTip(SettingsButton, label);
@@ -1039,16 +1041,18 @@ internal sealed partial class ReaderMediaSidebar
         _headBar.Opacity = _details.Opacity = 1;
         SetCompactStageControls(shown: true, hitTest: true);
         UpdateInfoLayout();
-        bool autoHide = UsesCompactStage ? _infoPreferences.MediaControlsHideMs > 0 : _infoPreferences.MediaSidebarAutoHide;
+        bool autoHide = _infoPreferences.MediaSidebarAutoHide && (!UsesCompactStage || _infoPreferences.MediaControlsHideMs > 0);
         if (UseOverlayBars && autoHide && IsEffectivelyVisible && this.IsAttachedToVisualTree()) _hideOverlay.Start();
         else _hideOverlay.Stop();
     }
 
     internal void ObserveIdle(long now)
     {
-        if (!UseOverlayBars || !IsEffectivelyVisible || !this.IsAttachedToVisualTree())
+        bool autoHide = _infoPreferences.MediaSidebarAutoHide && (!UsesCompactStage || _infoPreferences.MediaControlsHideMs > 0);
+        if (!UseOverlayBars || !autoHide || !IsEffectivelyVisible || !this.IsAttachedToVisualTree())
         {
-            _hideOverlay.Stop();
+            if (_overlayHidden || _fadeStarted.HasValue) RevealBars();
+            else _hideOverlay.Stop();
             return;
         }
         bool compact = UsesCompactStage;

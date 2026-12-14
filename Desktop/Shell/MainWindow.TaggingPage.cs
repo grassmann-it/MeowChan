@@ -103,11 +103,17 @@ public partial class MainWindow
             SavePanelSetting = update => OpenActions.Start(async () =>
             {
                 bool previous = _config.SidebarFactsVisible;
+                string previousControls = _config.MediaControls;
+                bool previousAutoHide = _config.MediaSidebarAutoHide;
                 MediaTagDockPreferences previousDock = _config.TagDock;
                 await SaveQuickSettingsAsync(update);
                 if (previousDock != _config.TagDock) RefreshTagDockLayouts();
                 if (previous != _config.SidebarFactsVisible)
                     _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarInfo]);
+                if (previousControls != _config.MediaControls)
+                    _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaControls]);
+                if (previousAutoHide != _config.MediaSidebarAutoHide)
+                    _settingsEditor?.RefreshConfirmedSettings([SettingsFieldId.MediaSidebarAutoHide]);
             }, "media.sidebar.info"),
             ExecutePanelDecisionAsync = ExecuteTaggingPanelDecisionAsync
         };

@@ -238,6 +238,7 @@ public partial class SettingsEditor
     public string ReaderMediaSidebarLabel => Texts.T("settings.reader.mediaSidebar");
     public string ReaderMediaSidebarHint => Texts.T("settings.reader.mediaSidebar.hint");
     private SettingsChoice? _selectedMediaControls;
+    private bool _mediaSidebarAutoHide;
     private decimal? _mediaControlsHideMs;
     public SettingsChoice? SelectedMediaControls
     {
@@ -245,12 +246,26 @@ public partial class SettingsEditor
         set
         {
             SetField(ref _selectedMediaControls, value, nameof(SelectedMediaControls));
-            Raise([nameof(MediaControlsDelayEnabled)]);
+            Raise([nameof(MediaControlsOverlaySelected), nameof(MediaControlsDelayEnabled)]);
         }
     }
     public IReadOnlyList<SettingsChoice> MediaControlsChoices { get; private set; } = [];
+    public string MediaControlsTopicLabel => Texts.T("settings.topic.mediaControls");
     public string MediaControlsLabel => Texts.T("settings.mediaControls");
-    public bool MediaControlsDelayEnabled => SelectedMediaControls?.Value == Config.MediaControlsOverlay;
+    public string MediaControlsHint => Texts.T("settings.mediaControls.hint");
+    public bool MediaControlsOverlaySelected => SelectedMediaControls?.Value == Config.MediaControlsOverlay;
+    public bool MediaSidebarAutoHide
+    {
+        get => _mediaSidebarAutoHide;
+        set
+        {
+            SetField(ref _mediaSidebarAutoHide, value, nameof(MediaSidebarAutoHide));
+            Raise([nameof(MediaControlsDelayEnabled)]);
+        }
+    }
+    public string MediaSidebarAutoHideLabel => Texts.T("command.media.sidebar.autohide");
+    public string MediaSidebarAutoHideHint => Texts.T("settings.mediaControls.autoHide.hint");
+    public bool MediaControlsDelayEnabled => MediaControlsOverlaySelected && MediaSidebarAutoHide;
     public decimal? MediaControlsHideMs { get => _mediaControlsHideMs; set => SetField(ref _mediaControlsHideMs, value, nameof(MediaControlsHideMs)); }
     public int MediaControlsHideMsMinimum => Config.MediaControlsHideMsMinimum;
     public int MediaControlsHideMsMaximum => Config.MediaControlsHideMsMaximum;
@@ -596,6 +611,7 @@ public partial class SettingsEditor
         ResetNumber(ReaderHoverVideoIntervalInput, config.ReaderHoverVideoInterval);
         ReaderMediaSidebar = config.ReaderMediaSidebar;
         RefreshMediaControlsChoices(config.MediaControls);
+        MediaSidebarAutoHide = config.MediaSidebarAutoHide;
         MediaControlsHideMs = config.MediaControlsHideMs;
         ResetNumber(MediaControlsHideMsInput, config.MediaControlsHideMs);
         MediaSidebarInfoMaximumShare = config.MediaSidebarInfoMaximumShare;
@@ -677,6 +693,7 @@ public partial class SettingsEditor
             ReaderHoverVideoIntervalMinimum, ReaderHoverVideoIntervalMaximum);
         candidate.ReaderMediaSidebar = ReaderMediaSidebar;
         candidate.MediaControls = SelectedMediaControls?.Value ?? _config.MediaControls;
+        candidate.MediaSidebarAutoHide = MediaSidebarAutoHide;
         candidate.MediaControlsHideMs = GetInteger(MediaControlsHideMs, MediaControlsHideMsLabel, MediaControlsHideMsMinimum, MediaControlsHideMsMaximum);
         candidate.ReaderMediaSidebarScope = SelectedReaderMediaSidebarScope?.Value ?? _config.ReaderMediaSidebarScope;
         if (SelectedMediaSidebarInfo is { } facts)
@@ -890,6 +907,13 @@ public partial class SettingsEditor
                 case SettingsFieldId.MediaControls:
                     RefreshMediaControlsChoices(_config.MediaControls);
                     break;
+                case SettingsFieldId.MediaSidebarAutoHide:
+                    MediaSidebarAutoHide = _config.MediaSidebarAutoHide;
+                    break;
+                case SettingsFieldId.MediaControlsHideMs:
+                    MediaControlsHideMs = _config.MediaControlsHideMs;
+                    ResetNumber(MediaControlsHideMsInput, _config.MediaControlsHideMs);
+                    break;
                 case SettingsFieldId.MediaSidebarInfo:
                     RefreshMediaSidebarInfoChoices(_config.SidebarFactsVisible ? "Always" : "Off");
                     break;
@@ -1021,7 +1045,9 @@ public partial class SettingsEditor
         nameof(ReaderMediaSidebarLabel), nameof(ReaderMediaSidebarHint),
         nameof(ReaderMediaSidebarScopeLabel), nameof(ReaderMediaSidebarScopeHint),
         nameof(MediaSidebarInfoLabel), nameof(MediaSidebarInfoHint),
-        nameof(MediaControlsLabel), nameof(MediaControlsHideMsLabel), nameof(MediaControlsHideMsHint),
+        nameof(MediaControlsTopicLabel), nameof(MediaControlsLabel), nameof(MediaControlsHint),
+        nameof(MediaSidebarAutoHideLabel), nameof(MediaSidebarAutoHideHint),
+        nameof(MediaControlsHideMsLabel), nameof(MediaControlsHideMsHint), nameof(MediaControlsHideMsHelp),
         nameof(ReaderMediaSidebarSideLabel), nameof(ReaderMediaSidebarSideHint),
         nameof(MediaSidebarInfoMaximumShareLabel), nameof(MediaSidebarInfoMaximumShareHint), nameof(MediaSidebarInfoMaximumShareHelp),
         nameof(ReaderMediaSidebarWidthLabel), nameof(ReaderMediaSidebarWidthHint), nameof(ReaderMediaSidebarWidthHelp),
