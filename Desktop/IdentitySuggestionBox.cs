@@ -37,6 +37,7 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
     /// <summary>Opt-in: Tab on an open list writes the highlighted (else the first) suggestion into the editor without
     /// accepting it, see <see cref="IdentitySuggestions.TabCompletion"/>. Off: Tab only closes the list.</summary>
     internal bool TabCompletes { get; set; }
+    internal bool EndArrowCompletes { get; set; }
     /// <summary>Opt-in: Escape with no open list is left unhandled for the owner (a dialog's Escape policy, <c>DialogEscape</c>); an open
     /// list is still closed by it. Off: Escape is always consumed here.</summary>
     internal bool ReleaseEscape { get; set; }
@@ -352,13 +353,16 @@ public sealed class IdentitySuggestionBox : Ursa.Controls.AutoCompleteBox, IDisp
             if (listWasOpen || !ReleaseEscape) e.Handled = true;
             return;
         }
-        if (e.Key == Key.Tab)
+        bool endArrow = e.Key == Key.Right && EndArrowCompletes && EditorSelection is var (start, end)
+            && start == end && end == Text?.Length;
+        if ((e.Key == Key.Tab && TabCompletes || endArrow) && e.KeyModifiers == KeyModifiers.None && IsDropDownOpen
+            && IdentitySuggestions.TabCompletion(Text, HighlightedCandidate, ShownCandidates()) is { } completion)
         {
-            if (TabCompletes && e.KeyModifiers == KeyModifiers.None && IsDropDownOpen
-                && IdentitySuggestions.TabCompletion(Text, HighlightedCandidate, ShownCandidates()) is { } completion)
-            { Complete(completion); e.Handled = true; return; }
-            Dismiss(); return;
+            Complete(completion);
+            e.Handled = true;
+            return;
         }
+        if (e.Key == Key.Tab) { Dismiss(); return; }
         if ((e.Key == Key.Down || e.Key == Key.Up) && !_ended && Candidates != null
             && (!IsDropDownOpen || _suppressed || ItemsSource?.OfType<IdentitySuggestion>().Any() != true))
         {

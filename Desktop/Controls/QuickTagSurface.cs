@@ -385,7 +385,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private bool _dockChrome;
     private readonly TextBlock _title = new() { Classes = { "workspace-panel-title" }, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, MaxLines = 1, VerticalAlignment = VerticalAlignment.Center };
     private readonly PanelCloseButton _close;
-    private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true };
+    private readonly IdentitySuggestionBox _input = new() { ProtectComposition = true, EndArrowCompletes = true };
     private readonly TextBlock _suggestionsHeading = new TrimTipTextBlock { FontWeight = FontWeight.SemiBold, Classes = { "workspace-meta" } };
     private readonly TextBlock _layerHeading = new() { Classes = { "workspace-meta" }, IsVisible = false };
     private readonly TextBlock _layerActions = new() { Classes = { "workspace-meta" }, TextWrapping = TextWrapping.Wrap, Name = "QuickTagLayerActions" };
@@ -433,6 +433,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     // One entry per chip now in the strip (the hit zone and its measured size); _suggestionChips is the same list seen as chips.
     private readonly List<StripItem> _stripItems = new();
     // The ranked suggestions the strip may show (up to the cap), and their letter keys; _shown is the prefix that is on screen.
+    private IQuickTagTarget? _numberedTarget;
     private IReadOnlyList<QuickTagSuggestion> _candidates = Array.Empty<QuickTagSuggestion>();
     private char?[] _candidateLetters = Array.Empty<char?>();
     private DispatcherTimer? _fitTimer;
@@ -1074,6 +1075,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         get => _source;
         set
         {
+            _numberedTarget = null;
             _source = value ?? FrequentQuickTagSuggestions.Instance;
             _decorated = new QuickTagStampSource(_source, _session.Stamp);
             Refresh();
@@ -1259,8 +1261,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
                 RefreshTexts();
                 UpdateLayout();
             }
-            _candidates = snapshot == null ? Array.Empty<QuickTagSuggestion>() : Normalize(_decorated.Suggest(
-                new QuickTagSuggestionRequest(snapshot, carried, cap)), snapshot, carried, cap);
+            if (!ReferenceEquals(_numberedTarget, _session.Target))
+            {
+                _numberedTarget = null;
+                _candidates = snapshot == null ? Array.Empty<QuickTagSuggestion>() : Normalize(_decorated.Suggest(
+                    new QuickTagSuggestionRequest(snapshot, carried, cap)), snapshot, carried, cap);
+            }
             _candidateLetters = QuickTagBadges.Letters(_candidates.Select(item => item.Name.Display).ToArray());
             BuildSuggestions();
         }
@@ -1380,7 +1386,13 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         _shown = count == _candidates.Count ? _candidates : _candidates.Take(count).ToArray();
         Letters = count == _candidateLetters.Length ? _candidateLetters : _candidateLetters.Take(count).ToArray();
         for (int index = 0; index < count; index++)
-            AutomationProperties.SetName(_stripItems[index].Chip.Button, AccessibleName(_shown[index], index, count));
+        {
+            Button button = _stripItems[index].Chip.Button;
+            string name = button.Classes.Contains(WorkspaceChips.TagPillAssigned)
+                ? Texts.T("tags.quick.chip.remove", _shown[index].Name.Display)
+                : AccessibleName(_shown[index], index, count);
+            AutomationProperties.SetName(button, name);
+        }
         ShowLetters(_strip.IsKeyboardFocusWithin);
         PresentSuggestionLegend();
     }
@@ -1427,6 +1439,12 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
         IReadOnlyList<ShortcutGesture> gestures = index < _suggestionGestures.Length ? _suggestionGestures[index] : Array.Empty<ShortcutGesture>();
         string? badge = SuggestionBadge(index, ShowsPictureBindings) ?? SuggestionBadge(index, !ShowsPictureBindings);
         SuggestionChip chip = SuggestionChip.Create(_name + "Suggestion" + (index + 1), suggestion, index, _candidateLetters[index], badge, gestures, _platform, ShowPictureSuggestionNote(index, gestures));
+        if (SuggestionId(suggestion) is { } id)
+        {
+            TagToggleState state = _session.StateOf(id);
+            chip.Button.Classes.Set(WorkspaceChips.TagPillAssigned, state == TagToggleState.All);
+            chip.Button.Classes.Set(WorkspaceChips.TagPillPartial, state == TagToggleState.Some);
+        }
         KeepFocusOnPointer(chip.Button);
         chip.Button.Click += OnSuggestionClick;
         if (suggestion.Id is { } offered) AttachStampMenu(chip.Button, offered);
@@ -1839,8 +1857,15 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     internal Task ToggleSuggestionAsync(int index) =>
         index < 0 || index >= _shown.Count ? Task.CompletedTask : AcceptSuggestionAsync(_shown[index]);
 
-    private Task AcceptSuggestionAsync(QuickTagSuggestion suggestion) =>
-        Guard(() => _session.AcceptAsync(suggestion, WriteToken), "tags.quick.suggestion");
+    private TagId? SuggestionId(QuickTagSuggestion suggestion) =>
+        suggestion.Id ?? _session.Snapshot?.Tags.FirstOrDefault(tag => tag.Name.Key == suggestion.Name.Key)?.Id;
+
+    private Task AcceptSuggestionAsync(QuickTagSuggestion suggestion) => Guard(() =>
+    {
+        // A numbered shortcut keeps its target even after assigning the chip changes the ranking inputs.
+        _numberedTarget = _session.Target;
+        return _session.AcceptAsync(suggestion with { Id = SuggestionId(suggestion) }, WriteToken);
+    }, "tags.quick.suggestion");
 
     private async void OnAssignedClick(object? sender, RoutedEventArgs e)
     {
@@ -2213,12 +2238,11 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
     private SuggestionChip? FocusedSuggestion() => _suggestionChips.FirstOrDefault(chip => chip.Button.IsKeyboardFocusWithin);
     private AssignedChip? FocusedAssigned() => _assignedChips.FirstOrDefault(chip => chip.Button.IsKeyboardFocusWithin || chip.Remove.IsKeyboardFocusWithin);
 
-    // Enter adds the typed text, unless the field takes it (TagSuggestionInput.FieldTakesEnter).
+    // A selected row is explicit only after keyboard navigation. Auto-highlight is a Tab completion.
     private async void OnInputKey(object? sender, KeyEventArgs e)
     {
         if (e.Handled || e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
-        // Added after the field's own handler, so it runs before it: a highlighted suggestion is the field's to accept.
-        if (TagSuggestionInput.FieldTakesEnter(_input, e)) return;
+        if (_input.IsComposing || !_input.IsPreselected && TagSuggestionInput.FieldTakesEnter(_input, e)) return;
         e.Handled = true;
         _input.Dismiss();
         await OpenActions.RunAsync(() => AddTypedAsync(), "tags.quick.add.key");

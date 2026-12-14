@@ -159,7 +159,7 @@ internal sealed class MediaInfoSection : StackPanel
         if (_protected)
         {
             ReleaseBody();
-            PresentHeader(null, null);
+            PresentHeader(null);
             IsVisible = _keepSlot;
             return;
         }
@@ -179,11 +179,11 @@ internal sealed class MediaInfoSection : StackPanel
         if (hadBody) InvalidateBodyMeasure();
         if (!_protected && (_keepSlot || _loading && Header.IsFocused))
         {
-            PresentHeader(_loading ? Title : null, null);
+            PresentHeader(_loading ? Title : null);
             IsVisible = true;
             return;
         }
-        PresentHeader(null, null);
+        PresentHeader(null);
         IsVisible = _keepSlot;
     }
 
@@ -202,25 +202,24 @@ internal sealed class MediaInfoSection : StackPanel
     {
         if (_protected)
         {
-            PresentHeader(null, null);
+            PresentHeader(null);
             return;
         }
         if (_build == null)
         {
-            PresentHeader(_loading && (_keepSlot || Header.IsFocused) ? Title : null, null);
+            PresentHeader(_loading && (_keepSlot || Header.IsFocused) ? Title : null);
             return;
         }
         string title = Title;
         string name = _suffix is { Length: > 0 } ? title + " · " + _suffix : title;
-        PresentHeader(name, _fixedHeading ? null : Texts.T("media.sections.disclosure"));
+        PresentHeader(name);
     }
 
-    private void PresentHeader(string? name, string? tooltip)
+    private void PresentHeader(string? name)
     {
         if (name == null)
         {
             Header.Content = null;
-            ToolTip.SetTip(Header, null);
             AutomationProperties.SetName(Header, null);
             return;
         }
@@ -228,7 +227,6 @@ internal sealed class MediaInfoSection : StackPanel
         if (!ReferenceEquals(Header.Content, _headerContent))
             Header.Content = _headerContent;
         AutomationProperties.SetName(Header, name);
-        ToolTip.SetTip(Header, tooltip);
     }
 
     private void RefreshBody()

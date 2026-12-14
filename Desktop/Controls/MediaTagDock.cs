@@ -141,7 +141,8 @@ internal sealed class MediaTagDock : Panel
         _keys.IsVisible = SeparateAssignments && Expanded;
         _caption.Text = !SeparateAssignments && _tags is { Count: > 0 } names ? title + " · " + names.Count.ToString("N0", Texts.Culture) : title;
         AutomationProperties.SetName(Header, _caption.Text);
-        ToolTip.SetTip(Header, _blocked ?? Texts.T("media.sections.disclosure"));
+        if (_blocked == null) ToolTip.SetIsOpen(Header, false);
+        ToolTip.SetTip(Header, _blocked);
         _summary.Children.Clear();
         if (SeparateAssignments || _tags is not { Count: > 0 } tags) return;
         // The caption carries the count. The first assignments preview the current target in the collapsed row.
