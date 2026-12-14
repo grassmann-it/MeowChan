@@ -46,6 +46,14 @@ public sealed partial class MediaPage
         return Math.Min(fixedHeight ?? automatic, room);
     }
 
+    private double MeasureTagStripHeight(MediaPageLayoutPlan plan, double width, double maximum)
+    {
+        if (!plan.TagList || !_layout.TagListAtHorizontalEdge || maximum <= 0) return 0;
+        var (header, contentWidth, inset) = _tagSidebar.HorizontalExtent(width - 2 * SidebarMargin);
+        return TagStripHeight(contentWidth, _tagSidebar.Items.Count, header, _layout.TagListHeight,
+            _layout.TagListFixedHeight, maximum, inset);
+    }
+
     private void ApplyTagStrip(LayoutGrid body, LayoutGrid content, double height, double maximum)
     {
         bool shown = height > 0;

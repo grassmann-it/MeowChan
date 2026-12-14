@@ -14,6 +14,7 @@ using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -65,7 +66,7 @@ public partial class MainWindow
             locked: () => CanUseDownloadsDockLayout && _config.DownloadsPanelDrag && _config.DownloadsLayoutLocked,
             title: () => PresentedInspectorTitle ?? Texts.T("detail.title"),
             exclude: hit => WorkspaceDrag.Part<SelectableTextBlock>(hit, InspectorHeader) is { } text
-                && text.SelectionStart != text.SelectionEnd);
+                && text.SelectionStart != text.SelectionEnd, previewBounds: DownloadsDockPreview);
         _downloadsDockDrag.DraggingChanged += dragging =>
         {
             if (dragging) ToolTip.SetTip(InspectorHeader, Texts.T("detail.dock.dragHint"));
@@ -105,6 +106,35 @@ public partial class MainWindow
                 DownloadsDockLayoutButton.Focus(NavigationMethod.Tab);
         }, DispatcherPriority.Loaded);
         ApplyDownloadsDockLock();
+    }
+
+    private Rect DownloadsDockPreview(PanelDragEdge edge)
+    {
+        if (WorkspaceContentGrid.TranslatePoint(default, WorkspaceBody) is not { } origin) return default;
+        Rect area = new(origin, WorkspaceContentGrid.Bounds.Size);
+        double intake = DownloadsIntakeSection.Bounds.Height + DownloadsIntakeSection.Margin.Bottom;
+        if (edge is PanelDragEdge.Left or PanelDragEdge.Right)
+        {
+            bool overlay = Bounds.Width < ThreadPreviewRules.NarrowWidth;
+            double active = DownloadsActivePreviewMinimumWidth(bottom: false);
+            double width = overlay
+                ? Math.Min(area.Width, Math.Max(Config.DownloadsInspectorDockWidthDefault, active))
+                : Math.Clamp(Math.Max(_workspaceInspectorWidth ?? ThreadPreviewRules.DefaultDockWidth(Bounds.Width), active),
+                    Config.DownloadsInspectorDockWidthMinimum, ThreadPreviewRules.MaximumDockWidth(area.Width));
+            double top = overlay ? intake + (IsDownloadsWatcherTab ? DownloadsListHeader.Bounds.Height : 0) : 0;
+            return new Rect(edge == PanelDragEdge.Left ? area.Left : area.Right - width, area.Top + top, width, Math.Max(0, area.Height - top));
+        }
+        bool atTop = edge == PanelDragEdge.Top;
+        double available = atTop ? WorkspaceBody.Bounds.Height : DownloadsDockAvailableHeight;
+        DataGrid list = DownloadList(DownloadsTabs.SelectedIndex == 1);
+        var tokens = DesignTokenRuntime.Current(ActualThemeVariant);
+        double header = tokens.Layout.TableHeaderHeight(tokens.Typography);
+        double minimum = MeasureDownloadsDockListMinimum(list, header, atTop, intake);
+        bool sameEdge = _downloadsDetailsAtBottom && _downloadsDetailsAtTop == atTop;
+        DetailsDockFit fit = FitDownloadsDock((_config.DownloadsDetailsDockSize, _config.DownloadsDetailsDockHeight),
+            sameEdge && _downloadsDetailsFullHeight, available, minimum, atTop ? intake : 0, DownloadsStageOpen || DownloadsSplitInUse);
+        double height = fit.ListHidden ? fit.Height : Math.Max(0, fit.Height - DetailsDockRules.Grip);
+        return new Rect(area.Left, atTop ? area.Top : area.Bottom - height, area.Width, height);
     }
 
     private MediaPanelPlacementRoom DownloadsPlacementRoom()

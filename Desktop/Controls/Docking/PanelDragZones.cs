@@ -21,6 +21,12 @@ internal sealed class PanelDragZones : Panel
     private readonly bool _includeLeft;
     private readonly Border[] _targets = new Border[Edges.Length];
     private readonly Border _scrim = new() { Classes = { "workspace-scrim" } };
+    private readonly Border _preview = new()
+    {
+        Name = "PanelDockFootprint", Classes = { "panel-drag-zone", "workspace-drop-target" }, IsVisible = false,
+        Background = Brushes.Transparent
+    };
+    private Rect _previewBounds;
     private readonly Border _label = new() { Classes = { "panel-drag-label" } };
     private readonly Border _notice = new() { Name = "LockedLayoutNotice", Classes = { "panel-drag-notice" } };
     private readonly TextBlock _title = new() { Classes = { "panel-drag-title" }, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -74,6 +80,7 @@ internal sealed class PanelDragZones : Panel
         _label.Child = new IconLabel(CommandBindings.NamedIcon("columns"), _title) { LabelGap = WorkspaceMetrics.IconTextGapCompact };
         _notice.Child = _noticeText;
         AutomationProperties.SetLiveSetting(_noticeText, AutomationLiveSetting.Polite);
+        Children.Add(_preview);
         Children.Add(_label);
         Children.Add(_notice);
     }
@@ -140,6 +147,7 @@ internal sealed class PanelDragZones : Panel
     {
         SetAvailableEdges(sideFits, bottomFits);
         _notice.IsVisible = false;
+        Preview(default);
         _scrim.IsVisible = _label.IsVisible = true;
         _title.Text = title;
         foreach (PanelDragEdge edge in Edges)
@@ -150,6 +158,7 @@ internal sealed class PanelDragZones : Panel
     internal void ShowLocked()
     {
         _scrim.IsVisible = _label.IsVisible = false;
+        Preview(default);
         SetAvailableEdges(false, false);
         _noticeText.Text = Texts.T("media.layout.lockedDrag");
         _notice.IsVisible = IsVisible = true;
@@ -160,6 +169,14 @@ internal sealed class PanelDragZones : Panel
         SetAvailableEdges(sideFits, bottomFits);
         _pointer = pointer;
         InvalidateArrange();
+    }
+
+    internal void Preview(Rect bounds)
+    {
+        if (_previewBounds == bounds) return;
+        _previewBounds = bounds;
+        _preview.IsVisible = bounds.Width > 0 && bounds.Height > 0;
+        InvalidateMeasure();
     }
 
     private void SetAvailableEdges(bool sideFits, bool bottomFits)
@@ -175,6 +192,7 @@ internal sealed class PanelDragZones : Panel
     protected override Size MeasureOverride(Size availableSize)
     {
         _scrim.Measure(availableSize);
+        _preview.Measure(_previewBounds.Size);
         foreach (PanelDragEdge edge in Edges)
             Zone(edge).Measure(ZoneBounds(availableSize, edge, _bottomFits, _sideFits, _includeLeft).Size);
         Size labelRoom = new(Math.Min(HorizontalMaximum, Math.Max(0, availableSize.Width - 2 * Inset)), availableSize.Height);
@@ -189,6 +207,7 @@ internal sealed class PanelDragZones : Panel
         foreach (PanelDragEdge edge in Edges)
             Zone(edge).Arrange(ZoneBounds(finalSize, edge, _bottomFits, _sideFits, _includeLeft));
 
+        _preview.Arrange(_previewBounds);
         Size label = _label.DesiredSize;
         double x = Math.Clamp(_pointer.X + Inset, 0, Math.Max(0, finalSize.Width - label.Width));
         double y = Math.Clamp(_pointer.Y + Inset, 0, Math.Max(0, finalSize.Height - label.Height));

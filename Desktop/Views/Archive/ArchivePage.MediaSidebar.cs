@@ -276,7 +276,8 @@ public partial class ArchivePage
             () => (ReaderMedia.SidebarPlacement, ReaderMedia.SidebarRight ? MediaPanelSide.Right : MediaPanelSide.Left),
             (placement, side) => ApplyMediaSidebarPlacement(placement, save: true, dockRight: side == MediaPanelSide.Right),
             () => ReaderMedia.SidebarLayoutLocked, SetMediaSidebarLayoutLock,
-            () => sidebar.Title.Text ?? Texts.T("media.layout.panel"), includeLeft: true, namePrefix: "ReaderMediaSidebarDrag");
+            () => sidebar.Title.Text ?? Texts.T("media.layout.panel"), includeLeft: true, namePrefix: "ReaderMediaSidebarDrag",
+            previewBounds: MediaSidebarDockPreview);
         sidebar.ConfigureAdaptiveDock(dock, OpenReaderQuickSettings);
         sidebar.SaveSidebarSetting = update =>
         {
@@ -582,10 +583,12 @@ public partial class ArchivePage
         return AdaptiveMediaDockRules.AvailableVerticalRoom(hostHeight, headerHeight, headerVisible);
     }
 
-    private double MediaSidebarContentMinimumHeight()
+    private double MediaSidebarContentMinimumHeight() => MediaSidebarContentMinimumHeight(ReaderMedia.SidebarPlacement == MediaSidebarPlacement.Top);
+
+    private double MediaSidebarContentMinimumHeight(bool top)
     {
         const double minimum = AdaptiveMediaDockRules.ContentMinimumHeight;
-        if (ReaderMedia.SidebarPlacement != MediaSidebarPlacement.Top || IsThreadListStrip
+        if (!top || IsThreadListStrip
             || !ArchiveSplitter.IsVisible || !ArchiveListPane.IsVisible) return minimum;
 
         // Both columns start under the dock. Available height already excludes the reader header.
@@ -593,6 +596,36 @@ public partial class ArchivePage
         double listHeight = ArchiveSearchPanelScroll.Bounds.Height + ArchiveListPane.RowSpacing
             + ThreadResultsHeight(DetailsDockRules.TopListRows) + (_largeReader ? ArchiveRoot.Margin.Bottom : 0);
         return Math.Max(minimum, listHeight - readerHeader);
+    }
+
+    private Rect MediaSidebarDockPreview(PanelDragEdge edge)
+    {
+        Grid? host = _largeReader ? _largeReaderFrame : ArchiveReaderPane;
+        if (host?.TranslatePoint(default, ThreadListHost) is not { } origin) return default;
+        Rect area = new(origin, host.Bounds.Size);
+        double readerWidth = Math.Max(0, area.Width - (_mediaSidebarAtTop ? _topThreadListRoom : 0));
+        if (_mediaSidebarAtTop && !_threadListRight && !IsThreadListStrip)
+            origin = new Point(origin.X + _topThreadListRoom, origin.Y);
+        if (edge is PanelDragEdge.Left or PanelDragEdge.Right)
+        {
+            double maximum = ReaderMediaSidebarRules.MaximumWidth(readerWidth, ReaderMediaSidebarRules.Gaps(_largeReader),
+                ReaderMedia.ContentMinimumWidth);
+            double width = Math.Min(ReaderMedia.SidebarWidth, maximum);
+            double x = edge == PanelDragEdge.Left ? origin.X : origin.X + readerWidth - width;
+            return new Rect(x, area.Top, width, area.Height);
+        }
+        bool top = edge == PanelDragEdge.Top;
+        double room = MediaSidebarAvailableHeight(area.Height, ActiveMediaSidebarDockState.WasAtBottom);
+        double height = AdaptiveMediaDockRules.EffectiveBottomHeight(ReaderMedia.SidebarDockHeight, room,
+            MediaSidebarContentMinimumHeight(top));
+        if (top && !IsThreadListStrip && ArchiveListPane.IsVisible)
+        {
+            Point start = ArchiveListPane.TranslatePoint(default, ThreadListHost) ?? area.TopLeft;
+            double left = Math.Min(start.X, area.Left);
+            double right = Math.Max(start.X + ArchiveListPane.Bounds.Width, area.Right);
+            return new Rect(left, area.Top, right - left, height);
+        }
+        return new Rect(origin.X, top ? area.Top : area.Bottom - height, readerWidth, height);
     }
 
     private MediaPanelPlacementRoom MediaSidebarPlacementRoom()

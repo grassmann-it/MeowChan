@@ -55,6 +55,34 @@ public partial class MainWindow
         DownloadsDetailsGrip.ResetRequested = CycleDownloadsDetailsSize;
     }
 
+    private double MeasureDownloadsDockListMinimum(DataGrid list, double tableHeaderHeight, bool top, double intakeHeight)
+    {
+        double rowHeight = list.RowHeight;
+        if (IsDownloadsWatcherTab && DownloadsWatcherList.ContainerFromIndex(0) is Control { Bounds.Height: > 0 } watcher)
+            rowHeight = watcher.Bounds.Height;
+        if (!double.IsFinite(rowHeight) || rowHeight <= 0) rowHeight = tableHeaderHeight;
+        double header = double.IsFinite(list.ColumnHeaderHeight) && list.ColumnHeaderHeight > 0
+            ? list.ColumnHeaderHeight : tableHeaderHeight;
+        return DetailsDockRules.ListMinimum(Math.Max(DownloadsListHeader.Bounds.Height, DownloadsResultsHeader.Bounds.Height),
+            IsDownloadsWatcherTab ? 0 : header, rowHeight,
+            top ? Math.Max(DetailsDockRules.TopListRows, _config.DownloadsDetailsListRows) : _config.DownloadsDetailsListRows)
+            + (top ? intakeHeight : 0);
+    }
+
+    private DetailsDockFit FitDownloadsDock((DetailsDockSize Size, double Height) wish, bool fullHeight, double available,
+        double listMinimum, double intakeAboveList, bool keepContent)
+    {
+        DetailsDockFit fit = DetailsDockRules.Fit(wish.Size, wish.Height, fullHeight, available, listMinimum);
+        if (fit.ListHidden) return fit with { Height = Math.Max(0, fit.Height - intakeAboveList) };
+        if (keepContent)
+        {
+            double minimum = Math.Min(DownloadsActivePreviewMinimumHeight(bottom: true), available - listMinimum);
+            if (minimum >= DetailsDockRules.CompactHeight && fit.Height < minimum)
+                return fit with { Height = minimum, Effective = fit.Effective == DetailsDockSize.Bar ? DetailsDockSize.Compact : fit.Effective };
+        }
+        return fit;
+    }
+
     private void ApplyDownloadsDetailsPlacement(bool bottom, bool top, bool left, bool visible, double tableHeaderHeight, double feedbackListMinimum)
     {
         if (!visible) ClearInspectorMediaPostOrigin();
@@ -84,28 +112,12 @@ public partial class MainWindow
         double intakeHeight = DownloadsIntakeSection.Bounds.Height + DownloadsIntakeSection.Margin.Bottom;
         // At the top the dock sits above the whole page, so the intake belongs to the space below it.
         _downloadsDetailsAvailable = top ? Math.Max(0, WorkspaceBody.Bounds.Height) : DownloadsDockAvailableHeight;
-        double rowHeight = list.RowHeight;
-        if (IsDownloadsWatcherTab && DownloadsWatcherList.ContainerFromIndex(0) is Control { Bounds.Height: > 0 } watcher)
-            rowHeight = watcher.Bounds.Height;
-        if (!double.IsFinite(rowHeight) || rowHeight <= 0) rowHeight = tableHeaderHeight;
-        double header = double.IsFinite(list.ColumnHeaderHeight) && list.ColumnHeaderHeight > 0
-            ? list.ColumnHeaderHeight : tableHeaderHeight;
-        _downloadsDetailsListMinimum = DetailsDockRules.ListMinimum(
-            Math.Max(DownloadsListHeader.Bounds.Height, DownloadsResultsHeader.Bounds.Height),
-            IsDownloadsWatcherTab ? 0 : header, rowHeight,
-            top ? Math.Max(DetailsDockRules.TopListRows, _config.DownloadsDetailsListRows) : _config.DownloadsDetailsListRows)
-            + (top ? intakeHeight : 0);
+        _downloadsDetailsListMinimum = MeasureDownloadsDockListMinimum(list, tableHeaderHeight, top, intakeHeight);
         var wish = _downloadsDetailsDrag ?? (_config.DownloadsDetailsDockSize, _config.DownloadsDetailsDockHeight);
         DetailsDockFit fit = bottom
-            ? DetailsDockRules.Fit(wish.Item1, wish.Item2, _downloadsDetailsFullHeight, _downloadsDetailsAvailable, _downloadsDetailsListMinimum)
+            ? FitDownloadsDock(wish, _downloadsDetailsFullHeight, _downloadsDetailsAvailable, _downloadsDetailsListMinimum,
+                top ? intakeHeight : 0, _keepDownloadsDockContent && !_downloadsDetailsDrag.HasValue)
             : default;
-        if (top && fit.ListHidden) fit = fit with { Height = Math.Max(0, fit.Height - intakeHeight) };
-        if (bottom && _keepDownloadsDockContent && !_downloadsDetailsDrag.HasValue && !fit.ListHidden)
-        {
-            double minimum = Math.Min(DownloadsActivePreviewMinimumHeight(bottom: true), _downloadsDetailsAvailable - _downloadsDetailsListMinimum);
-            if (minimum >= DetailsDockRules.CompactHeight && fit.Height < minimum)
-                fit = fit with { Height = minimum, Effective = fit.Effective == DetailsDockSize.Bar ? DetailsDockSize.Compact : fit.Effective };
-        }
         bool bar = bottom && !fit.ListHidden && fit.Effective == DetailsDockSize.Bar;
         bool focusContent = bar && !_downloadsDetailsBar && (InspectorPreviewSlot.IsKeyboardFocusWithin
             || InspectorPreviewHeader.IsKeyboardFocusWithin || InspectorProblemsBody.IsKeyboardFocusWithin

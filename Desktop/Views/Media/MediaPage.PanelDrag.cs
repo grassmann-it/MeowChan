@@ -1,10 +1,13 @@
+using System;
 using System.Collections.Generic;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using MeowChan.Desktop;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan;
 
@@ -73,10 +76,49 @@ public sealed partial class MediaPage
             () => ReadyForPanelDrag(panel), PanelPlacementRoom, id => TryRunPanelPlacementCommand(id),
             includeLeft: true, namePrefix: "MediaPanelDrag",
             locked: () => _layoutLocked && CanRunPanel && panel.IsEffectivelyVisible && !_panelObscured,
-            title: () => _panelRow?.Entry.Name ?? panel.Title.Text ?? Texts.T("media.layout.panel"));
+            title: () => _panelRow?.Entry.Name ?? panel.Title.Text ?? Texts.T("media.layout.panel"), previewBounds: PanelDockPreview);
         panel.ConfigureMediaDockMenu(PanelDockMenu, ApplyLayoutRow, _panelDockDrag.TryCancel);
         UpdatePanelDragHeader();
         LocalizePanelDrag();
+    }
+
+    private Rect PanelDockPreview(PanelDragEdge edge)
+    {
+        if (_bodyRow is not { } host || _plan is not { } plan) return default;
+        Size size = host.Bounds.Size;
+        var density = DesignTokenRuntime.Current(ActualThemeVariant).Layout;
+        bool horizontal = edge is PanelDragEdge.Top or PanelDragEdge.Bottom;
+        bool right = edge == PanelDragEdge.Right;
+        double room = MediaPanelAvailableVertical(includeTagStrip: false);
+        double minimum = MediaPanelContentMinimumHeight();
+        double stripHeight = MeasureTagStripHeight(plan, size.Width, TagStripMaximum(room, minimum, horizontal));
+        double stripTrack = stripHeight > 0 ? stripHeight + AdaptiveMediaDockRules.GripHeight : 0;
+        double top = _layout.TagListSide == MediaTagListSide.Top ? stripTrack : 0;
+        double bottom = size.Height - (_layout.TagListSide == MediaTagListSide.Bottom ? stripTrack : 0);
+        int requestedWidth = _layout.PanelWidthAt(size.Width, ReadAutomaticPanelWidthPercent?.Invoke() ?? Config.MediaPanelAutoWidthPercentDefault);
+        var columns = MediaPanelColumns.ForSide(_layout with { PanelWidth = requestedWidth },
+            size.Width, !horizontal, plan.Toolbar, stackedToolbar: !_layout.HasSideTagList);
+        bool sideTags = plan.TagList && !_layout.TagListAtHorizontalEdge
+            && MediaPanelColumns.TagListShown(_layout, size.Width, columns, plan.Toolbar);
+        bool tagsRight = _layout.TagListSide == MediaTagListSide.Right;
+        double tagTrack = sideTags ? columns.TagListWidth + HandleWidth : 0;
+
+        if (!horizontal)
+        {
+            double farEdge = right ? size.Width - (tagsRight ? tagTrack : 0) : (!tagsRight ? tagTrack : 0);
+            double inset = sideTags && tagsRight == right ? 0 : density.PageInset.Right;
+            double x = right ? farEdge - inset - columns.PanelWidth : farEdge + inset;
+            top += density.SpacePageInset;
+            return new Rect(x, top, columns.PanelWidth, Math.Max(0, bottom - density.PageInset.Bottom - top));
+        }
+
+        double dockHeight = AdaptiveMediaDockRules.EffectiveBottomHeight(_panelDockHeight, Math.Max(1, room - stripTrack), minimum);
+        if (edge == PanelDragEdge.Top)
+            return new Rect(SidebarMargin, top + density.SpacePageInset, Math.Max(0, size.Width - 2 * SidebarMargin),
+                Math.Max(0, dockHeight - density.SpacePageInset));
+        double left = sideTags && !tagsRight ? tagTrack : density.PageInset.Left;
+        double end = size.Width - (sideTags && tagsRight ? tagTrack : density.PageInset.Right);
+        return new Rect(left, bottom - dockHeight, Math.Max(0, end - left), Math.Max(0, dockHeight - density.PageInset.Bottom));
     }
 
     private LayoutMenuModel PanelDockMenu()

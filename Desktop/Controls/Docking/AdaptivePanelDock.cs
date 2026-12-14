@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using MeowChan.Desktop.Localization;
@@ -23,7 +24,7 @@ internal sealed class AdaptivePanelDock
     internal AdaptivePanelDock(Control panel, Control header, Func<Panel?> overlayHost, Func<bool> ready,
         Func<MediaPanelPlacementRoom> room, Func<(MediaSidebarPlacement, MediaPanelSide)> read,
         Action<MediaSidebarPlacement, MediaPanelSide> place, Func<bool> locked, Action<bool> setLocked,
-        Func<string> title, bool includeLeft, string namePrefix)
+        Func<string> title, bool includeLeft, string namePrefix, Func<PanelDragEdge, Rect>? previewBounds = null)
     {
         _header = header;
         _room = room;
@@ -35,7 +36,7 @@ internal sealed class AdaptivePanelDock
         _lockIndicator = PanelDockDrag.CreateLockIndicator(namePrefix + "Lock");
         _drag = new PanelDockDrag(header, panel, overlayHost, () => ready() && !locked(), room,
             id => Apply(MediaLayoutMenu.RowIdForCommand(id)!), includeLeft, namePrefix,
-            () => ready() && locked(), title);
+            () => ready() && locked(), title, previewBounds: previewBounds);
         header.AttachedToVisualTree += (_, _) =>
         {
             Texts.Changed += OnLanguageChanged;

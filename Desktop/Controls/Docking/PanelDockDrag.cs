@@ -22,7 +22,8 @@ internal sealed class PanelDockDrag
 
     internal PanelDockDrag(Control header, object panel, Func<Panel?> overlayHost, Func<bool> ready,
         Func<MediaPanelPlacementRoom> placementRoom, Action<string> place, bool includeLeft, string namePrefix,
-        Func<bool> locked, Func<string> title, Func<Visual, bool>? exclude = null, Func<Visual, bool>? dragThrough = null)
+        Func<bool> locked, Func<string> title, Func<Visual, bool>? exclude = null, Func<Visual, bool>? dragThrough = null,
+        Func<PanelDragEdge, Rect>? previewBounds = null)
     {
         _includeLeft = includeLeft;
         _namePrefix = namePrefix;
@@ -145,8 +146,9 @@ internal sealed class PanelDockDrag
             // The host has bounds even if the pointer is released before the overlay's first render.
             MediaPanelPlacementRoom room = placementRoom();
             zones.Move(local, room.SideFits, room.BottomFits);
-            if (zones.HitTest(host.Bounds.Size, local) is not { } edge)
-                return null;
+            PanelDragEdge? target = zones.HitTest(host.Bounds.Size, local);
+            zones.Preview(target is { } preview && previewBounds != null ? previewBounds(preview) : default);
+            if (target is not { } edge) return null;
 
             string command = edge switch
             {

@@ -500,14 +500,8 @@ public sealed partial class MediaPage
             _layout.Panel && ShowPanelEmptyState && (_panelPlacement is MediaSidebarPlacement.Top or MediaSidebarPlacement.Bottom
                 || _panelPlacement == MediaSidebarPlacement.Auto
                     && !AdaptiveMediaDockRules.FitsOnSide(bodyWidth, nominalSideWidth, hardMinSideWidth, _panelDockState.WasOnSide)));
-        double tagStripHeight = 0;
-        if (plan.TagList && tagAtHorizontalEdge && tagStripMaximum > 0)
-        {
-            _tagSidebar.SetHorizontal(true);
-            var (header, tagContentWidth, tagInset) = _tagSidebar.HorizontalExtent(bodyWidth - 2 * SidebarMargin);
-            tagStripHeight = TagStripHeight(tagContentWidth, _tagSidebar.Items.Count, header, _layout.TagListHeight,
-                _layout.TagListFixedHeight, tagStripMaximum, tagInset);
-        }
+        if (plan.TagList && tagAtHorizontalEdge && tagStripMaximum > 0) _tagSidebar.SetHorizontal(true);
+        double tagStripHeight = MeasureTagStripHeight(plan, bodyWidth, tagStripMaximum);
         if (tagStripHeight > 0) availableVertical = Math.Max(1, availableVertical - tagStripHeight - AdaptiveMediaDockRules.GripHeight);
         AdaptiveMediaDockPlan dockPlan = _panelDockState.Resolve(
             panelEnabled: _layout.Panel,
