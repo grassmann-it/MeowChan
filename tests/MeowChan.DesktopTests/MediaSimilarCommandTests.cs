@@ -683,7 +683,7 @@ public sealed class MediaSimilarCommandTests : IDisposable
         }
     });
 
-    private static MenuItem OpenSimilarMenuItem(ContextMenu menu, Window window)
+    internal static MenuItem OpenSimilarMenuItem(ContextMenu menu, Window window)
     {
         MenuItem action = Assert.Single(MediaMenuBuilder.MenuItems(menu), item => Equals(item.Tag, CommandId));
         if (!menu.Items.Contains(action))

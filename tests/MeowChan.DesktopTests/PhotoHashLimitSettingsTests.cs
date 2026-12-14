@@ -476,6 +476,7 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
             setting.Set(config, maximum);
 
             using SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
+            Assert.True(editor.RevealSetting(name));
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => AutomationProperties.GetAutomationId(control) == name + "Input");
             Assert.Equal(((decimal)minimum, (decimal)maximum, (decimal?)maximum), (input.Minimum, input.Maximum, input.Value));
@@ -559,7 +560,9 @@ public sealed class PhotoHashLimitSettingsTests : IDisposable
         Assert.Contains("_photoVerified.Capacity = options.MemoEntries;", hostSource, StringComparison.Ordinal);
         Assert.Contains("_photoSkipped.Capacity = options.MemoEntries;", hostSource, StringComparison.Ordinal);
         Assert.Contains("options.PassIntervalSeconds", hostSource, StringComparison.Ordinal);
-        Assert.Contains("frame.Index.ReadPage(after, options.CandidateBatchSize", hostSource, StringComparison.Ordinal);
+        Assert.Contains("int pageSize = _photoIndexRequested ? Math.Min(32, options.CandidateBatchSize) : options.CandidateBatchSize",
+            hostSource, StringComparison.Ordinal);
+        Assert.Contains("frame.Index.ReadPage(after, pageSize, probePosters, token)", hostSource, StringComparison.Ordinal);
         Assert.Contains("index.ReadGroups(video, cursor, exclude, options.CandidateBatchSize", hostSource, StringComparison.Ordinal);
 
         string windowSource = File.ReadAllText(Path.Combine(RepositoryRoot(), "Desktop", "Views", "Media", "SimilarPhotosWindow.cs"));

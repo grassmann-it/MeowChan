@@ -1333,7 +1333,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
 
     private static SimilarPhotosWindow InvokeFindSimilar(MainWindow shell, ContextMenu menu)
     {
-        MenuItem command = Assert.Single(menu.Items.OfType<MenuItem>(), item => Equals(item.Tag, PhotoSimilarityMenu.CommandId));
+        MenuItem command = MediaSimilarCommandTests.OpenSimilarMenuItem(menu, shell);
         Assert.True(command.IsEnabled);
         command.Command!.Execute(command.CommandParameter);
         menu.Close();
@@ -2370,6 +2370,7 @@ public sealed class PhotoSimilarityUiTests : IDisposable
             setting.Set(config, maximum);
 
             using SettingsEditor editor = new(config, candidate => { saved = candidate; return Task.CompletedTask; }) { IsAvailable = true };
+            Assert.True(editor.RevealSetting(name));
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => AutomationProperties.GetAutomationId(control) == name + "Input");
             Assert.Equal(((decimal)minimum, (decimal)maximum, (decimal?)maximum), (input.Minimum, input.Maximum, input.Value));
@@ -2858,10 +2859,14 @@ public sealed class PhotoSimilarityUiTests : IDisposable
         Assert.Equal(new PixelSize(8, 8), allowedBooru);
         Assert.Single(booruCache);
 
-        // Static wiring checks: header-only SKCodec + ImageOrientation.DisplaySize, zero pixel decodes, no CancellationToken.None.
+        // The size probe hands only the bounded stream and the caller's token to the codec.
         SyntaxNode shell = CSharpSource.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), "Desktop", "Shell", "MainWindow.PerceptualHash.cs")));
         MethodDeclarationSyntax readDimensions = shell.Method(nameof(MainWindow.ReadSimilarPhotoDimensionsCoreAsync));
-        Assert.Single(readDimensions.Calls(nameof(SKCodec.Create), nameof(SKCodec)));
+        InvocationExpressionSyntax codec = Assert.Single(readDimensions.Calls(nameof(ImageOrientation.CreateCodec), nameof(ImageOrientation)));
+        Assert.Equal(new[] { "header", "token" }, codec.ArgumentList.Arguments.Select(argument => argument.Expression.ToString()));
+        Assert.Contains(readDimensions.DescendantNodes().OfType<ObjectCreationExpressionSyntax>(),
+            creation => creation.Type.ToString() == "ReaderPreviewHeaderProbe.HeaderWindowStream"
+                && creation.ArgumentList?.Arguments.Last().Expression.ToString() == "ReaderPreviewReservation.HeaderReadCeilingBytes");
         Assert.Single(readDimensions.Calls(nameof(ImageOrientation.DisplaySize), nameof(ImageOrientation)));
         Assert.Empty(readDimensions.Calls(nameof(SKBitmap.Decode)));
         Assert.Empty(readDimensions.Calls(nameof(ImageOrientation.DecodeOriginal)));
