@@ -28,7 +28,6 @@ public partial class MainWindow
 {
     internal ReaderMediaSidebar? InspectorMediaStage { get; private set; }
     internal ReaderInlineVideoSlot? InspectorMediaStageVideo { get; private set; }
-    private (ReaderMediaSidebar View, ReaderInlineVideoSlot Video)? _preparedInspectorStage;
     // r93: a video handed over from the Posts stage before the Media stage existed.
     private InlineVideoResume? _pendingInspectorStageResume;
     private MediaStageBar? _inspectorStageBar;
@@ -130,7 +129,7 @@ public partial class MainWindow
     private void LocalizeInspectorMediaStage()
     {
         InspectorMediaStageGrip.SetText(Texts.T("detail.stageResize"), Texts.T("detail.stageResizeHint"));
-        if ((InspectorMediaStage ?? _preparedInspectorStage?.View) is { } stage)
+        if (InspectorMediaStage is { } stage)
         {
             stage.Localize();
             CommandBindings.Apply(stage.Open, "gallery.open", iconOnly: true);
@@ -162,7 +161,6 @@ public partial class MainWindow
         bool fits = tabVisible && InspectorStageFits(bottom, slotSize.Width, slotSize.Height);
         bool hasSelection = InspectorMediaGrid.IsVisible && InspectorMediaGrid.PreviewSelection != null;
         bool showStage = fits && hasSelection;
-        if (fits && InspectorMediaGrid.IsVisible && !hasSelection) PrepareInspectorMediaStage(slotSize);
         bool wasSplit = wasShowing || gridInSplitSlot;
         bool returnFocus = !showStage && (InspectorMediaStageHost.IsKeyboardFocusWithin || InspectorMediaStageGrip.IsFocused);
         (int Index, double Offset)? scrollAnchor = wasSplit != showStage ? InspectorMediaGrid.CaptureScrollAnchor() : null;
@@ -205,7 +203,7 @@ public partial class MainWindow
         if (showStage)
         {
             if (!_config.ReaderHoverVideoAutoplay) EndInspectorVideoHover();
-            EnsureInspectorMediaStage();
+            PrepareInspectorMediaStage();
             InspectorMediaStageHost.IsVisible = true;
             InspectorMediaStage!.SetDockPlacement(bottom, InspectorMediaStageHost.Bounds.Width);
             RefreshInspectorStagedEntry();
@@ -349,24 +347,9 @@ public partial class MainWindow
         UpdateInspectorMediaLayout();
     }
 
-    private void EnsureInspectorMediaStage()
+    private void PrepareInspectorMediaStage()
     {
         if (InspectorMediaStage != null) return;
-        PrepareInspectorMediaStage(null);
-        var (view, video) = _preparedInspectorStage!.Value;
-        _preparedInspectorStage = null;
-        InspectorMediaStage = view;
-        InspectorMediaStageVideo = video;
-        if (_pendingInspectorStageResume is { } handedOver)
-        {
-            _pendingInspectorStageResume = null;
-            video.ResumeWhenOffered(handedOver);
-        }
-    }
-
-    private void PrepareInspectorMediaStage(Size? premeasure)
-    {
-        if (InspectorMediaStage != null || _preparedInspectorStage != null) return;
         DispatcherTimer update = new() { Interval = TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds) };
         update.Tick += (_, _) =>
         {
@@ -375,7 +358,7 @@ public partial class MainWindow
             PlayInspectorStageVideo();
         };
 
-        ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", docked: true);
+        ReaderMediaSidebar view = InspectorStagePicture.Create("InspectorMediaStage", docked: true, stageSurfaceOnly: true);
         view.RemovePosterPlayMark();
         view.SingleClickActs = true;
         view.DecisionKeyContext = "downloads";
@@ -398,13 +381,6 @@ public partial class MainWindow
         view.PictureActivated += (_, _) => OpenInspectorStageGallery(view);
         view.GalleryRequested += (_, _) => OpenInspectorStageGallery(view);
         view.Frame.SizeChanged += (_, _) => QueueInspectorStageUpdate();
-        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false, centeredPlay: true)
-        {
-            // A native Windows drawable receives pointer input outside the stage's Avalonia route.
-            ShortcutContext = "downloads", ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true,
-            PictureActivated = () => OpenInspectorStageGallery(view), PointerPlayFocus = () => view.Focus(NavigationMethod.Pointer)
-        };
-        view.VideoRow.Children.Add(video.Below);
         view.Open.IsVisible = false;
         view.LocalPictureExposureChanged = () =>
         {
@@ -440,40 +416,23 @@ public partial class MainWindow
         Button more = MediaStageBar.MoreButton("InspectorStageMore", origin => BuildInspectorStageMenu(origin));
         navigation.Attach(MediaStageSlot.Rate, rate);
         navigation.Attach(MediaStageSlot.Favorite, favorite);
-        navigation.EnableRating();
         navigation.Attach(MediaStageSlot.More, more);
         navigation.Attach(MediaStageSlot.Enlarge, gallery);
-        navigation.UseDirectColorEditor();
         _inspectorStageRate = rate;
         _inspectorStageFavorite = favorite;
         _inspectorStageGallery = gallery;
         _inspectorStageMore = more;
-        var post = new ScrollViewer
-        {
-            Name = "InspectorStagePost",
-            IsVisible = false, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
-        };
-        _inspectorStagePost = post;
-        AutomationProperties.SetAutomationId(post, post.Name);
-        Border information = new()
-        {
-            Child = post, Padding = new Thickness(WorkspaceMetrics.Space12),
-            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel")
-        };
-        information.Bind(IsVisibleProperty, post.GetObservable(IsVisibleProperty));
         var content = _inspectorStageSurface = new Grid
         {
             ColumnDefinitions = new("*,0"), RowDefinitions = new("*,40"),
-            Children = { view, information, navigation }
+            Children = { view, navigation }
         };
-        Grid.SetColumn(information, 1);
-        Grid.SetRowSpan(information, 2);
         Grid.SetRow(navigation, 1);
         content.SizeChanged += (_, _) => UpdateInspectorStagePost();
         navigation.BindPositionJump(content, number => StepInspectorStage(number - 1 - InspectorMediaGrid.PreviewIndex),
             source => !FromPost(source));
         bool FromPost(object? source) => source is Visual visual
-            && (ReferenceEquals(post, visual) || post.IsVisualAncestorOf(visual));
+            && _inspectorStagePost is { } post && (ReferenceEquals(post, visual) || post.IsVisualAncestorOf(visual));
         bool InStage(object? source) => !FromPost(source)
             && source is Visual visual && (ReferenceEquals(visual, content) || content.IsVisualAncestorOf(visual));
         _inspectorStageMenu = ContextMenuHost.ForMedia(content, () => BuildInspectorStageMenu(view),
@@ -485,9 +444,47 @@ public partial class MainWindow
 
         _inspectorStageBar = navigation;
         _inspectorMediaStageUpdate = update;
-        _preparedInspectorStage = (view, video);
+        InspectorMediaStage = view;
         InspectorMediaStageHost.Children.Add(content);
-        if (premeasure is { } slot) content.Measure(slot);
+    }
+
+    private ReaderInlineVideoSlot EnsureInspectorMediaStageVideo(ReaderMediaSidebar view)
+    {
+        if (InspectorMediaStageVideo is { } existing) return existing;
+        ReaderInlineVideoSlot video = new(view.FrameArea, activatorWhenIdle: false, centeredPlay: true)
+        {
+            // A native Windows drawable receives pointer input outside the stage's Avalonia route.
+            ShortcutContext = "downloads", ContainVideoFrame = true, ForceSoftwareVideo = true, StageTransportOverlay = true,
+            PictureActivated = () => OpenInspectorStageGallery(view), PointerPlayFocus = () => view.Focus(NavigationMethod.Pointer)
+        };
+        InspectorMediaStageVideo = video;
+        view.VideoRow.Children.Add(video.Below);
+        if (_pendingInspectorStageResume is { } handedOver)
+        {
+            _pendingInspectorStageResume = null;
+            video.ResumeWhenOffered(handedOver);
+        }
+        return video;
+    }
+
+    private ScrollViewer CreateInspectorStagePost(Grid stage)
+    {
+        var post = new ScrollViewer
+        {
+            Name = "InspectorStagePost",
+            HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+        };
+        AutomationProperties.SetAutomationId(post, post.Name);
+        Border information = new()
+        {
+            Child = post, Padding = new Thickness(WorkspaceMetrics.Space12),
+            [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Panel")
+        };
+        information.Bind(IsVisibleProperty, post.GetObservable(IsVisibleProperty));
+        Grid.SetColumn(information, 1);
+        Grid.SetRowSpan(information, 2);
+        stage.Children.Add(information);
+        return post;
     }
 
     private bool CanPresentInspectorMedia(GalleryEntry entry) => InspectorMediaBody.IsEffectivelyVisible
@@ -509,7 +506,7 @@ public partial class MainWindow
 
     private void RefreshInspectorStagedEntry()
     {
-        if (InspectorMediaStage is not { } view || InspectorMediaStageVideo is not { } video || !InspectorMediaStageHost.IsVisible) return;
+        if (InspectorMediaStage is not { } view || !InspectorMediaStageHost.IsVisible) return;
         if (InspectorMediaGrid.PreviewSelection is not { } entry || !CanPresentInspectorStage(entry))
         {
             ClearInspectorStagedEntry();
@@ -534,17 +531,21 @@ public partial class MainWindow
             view.Describe(postNumber ?? string.Empty, InspectorSplitFileName(entry), dimensions, canOpen: true, mediumKey: key);
             view.DescribeMediaHeader(postNumber);
             view.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true, entry);
+            bool playable = entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false };
+            ReaderInlineVideoSlot? video = playable ? EnsureInspectorMediaStageVideo(view) : InspectorMediaStageVideo;
             view.BindLocalPicture(new(LocalPreviewIdentity.FromEntry(entry), BooruPreviewTreatment.Show,
                 () => ReferenceEquals(_inspectorStagedEntry, entry) && CanPresentInspectorStage(entry)), video);
             view.SetVideoFrameAspect(entry.Kind == SavedMediaKind.Video
                 ? InspectorPostMediaLayout.Aspect(entry.Attachment?.Width, entry.Attachment?.Height) ?? InspectorPostMediaLayout.DefaultVideoAspect
                 : null, reservedTransportHeight: entry.Asset.PreviewOnly ? 0 : ReaderInlineVideoSlot.ReservedTransportHeight);
-            if (entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false })
-                video.Offer(_inspectorVideoController, key,
+            if (playable)
+                video!.Offer(_inspectorVideoController, key,
                     token => Task.FromResult<GalleryEntry?>(!token.IsCancellationRequested && ReferenceEquals(_inspectorStagedEntry, entry)
                         && CanPresentInspectorStage(entry) ? entry : null), InspectorSplitFileName(entry));
-            else video.WithdrawPreview();
-            AutomationProperties.SetHelpText(view, Texts.T(video.IsOffered ? "detail.stageVideoHint" : "detail.stageKeys"));
+            else video?.WithdrawPreview();
+            AutomationProperties.SetHelpText(view, Texts.T(playable ? "detail.stageVideoHint" : "detail.stageKeys"));
+            // Start the foreground decode before updating media facts and the stage bar.
+            LoadInspectorStagePicture();
             view.SetSourceFacts(InspectorMediaLocation(entry.Key.Thread), entry.Post?.Author, TimestampText.Detail(entry.Post?.PostedAt),
                 entry.Asset.Length, entry.Attachment?.ExpectedSize, entry.Attachment?.ProviderSizeHint,
                 provenance: MediaProvenanceText.Summary(entry.AttachmentResolution?.Binding, entry.Asset.PreviewOnly),
@@ -553,8 +554,6 @@ public partial class MainWindow
                 ? () => InspectorStageIsCurrent(entry) ? ExternalLauncher.OpenAsync(uri.AbsoluteUri) : Task.CompletedTask
                 : null), entry.Post?.PostId);
             view.SetBottomVideoEntry(key, entry);
-            // Start the foreground decode before updating the rest of the stage chrome.
-            LoadInspectorStagePicture();
             UpdateInspectorStagePost();
             PresentInspectorStageBar();
             PlayInspectorStageVideo();
@@ -564,7 +563,7 @@ public partial class MainWindow
 
     private void UpdateInspectorStagePost(bool refresh = false)
     {
-        if (_inspectorStagePost is not { } surface || _inspectorStageSurface is not { } stage) return;
+        if (_inspectorStageSurface is not { } stage) return;
         GalleryEntry? entry = _inspectorStagedEntry;
         ReaderMediaSidebar? view = InspectorMediaStage;
         double? aspect = InspectorPostMediaLayout.Aspect(entry?.Attachment?.Width, entry?.Attachment?.Height)
@@ -581,18 +580,19 @@ public partial class MainWindow
         double infoWidth = shows ? _config.InspectorMediaInfoWidth : 0;
         if (view is not null && !view.FactsFlyout.IsOpen) view.InfoToggle.IsChecked = shows;
         GridLength width = new(infoWidth);
-        bool wasVisible = surface.IsVisible;
+        bool wasVisible = _inspectorStagePost?.IsVisible == true;
         if (stage.ColumnDefinitions[1].Width != width) stage.ColumnDefinitions[1].Width = width;
         stage.ColumnSpacing = shows ? DetailsDockRules.Grip : 0;
-        surface.IsVisible = shows;
-        if (wasVisible != shows) _downloadsView?.Refresh();
+        if (_inspectorStagePost is { } existing) existing.IsVisible = shows;
         if (!shows)
         {
             _inspectorStagePostEntry = null;
-            surface.Content = null;
+            if (_inspectorStagePost is { } hidden) hidden.Content = null;
+            if (wasVisible) _downloadsView?.Refresh();
             return;
         }
         if (!refresh && ReferenceEquals(entry, _inspectorStagePostEntry)) return;
+        ScrollViewer surface = _inspectorStagePost ??= CreateInspectorStagePost(stage);
         entry = _inspectorStagePostEntry = entry!;
         bool Current() => InspectorStageIsCurrent(entry) && view!.IsLocalPictureExposed && !view.IsShowingStalePicture;
         var content = new StackPanel { Spacing = WorkspaceMetrics.Space8 };
@@ -646,6 +646,7 @@ public partial class MainWindow
         assignments.Present(() => ReaderMediaSidebar.BuildReadOnlyStageTags(tags), tags?.Length.ToString("N0", Texts.Culture));
         content.Children.Add(assignments);
         surface.Content = content;
+        if (!wasVisible) _downloadsView?.Refresh();
         surface.Offset = default;
     }
 
@@ -914,7 +915,7 @@ public partial class MainWindow
         CancelInspectorStagePicture();
         InspectorMediaStageVideo?.WithdrawPreview();
         InspectorMediaStage?.SetVideoFrameAspect(null);
-        InspectorMediaStage?.ShowEmpty();
+        InspectorMediaStage?.ClearMediaSelection();
         InspectorMediaStage?.BindLocalPicture(null);
         PresentInspectorStageBar();
         _inspectorStageBar?.SetPosition(0, 0, null);

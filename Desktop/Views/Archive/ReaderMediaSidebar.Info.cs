@@ -242,6 +242,7 @@ internal sealed partial class ReaderMediaSidebar
         }
         if (!_postWithoutMedia && _fileName.Length > 0 && !_sectionsObscured && !IsStageSectionProtected)
         {
+            if (_stageSurfaceOnly && !FactsFlyout.IsOpen) RefreshAdditionalFacts(openingFlyout: true);
             TopLevel.GetTopLevel(this)?.UpdateLayout();
             FactsFlyout.Toggle(InfoToggle, FactsPopupArea ?? this, FactsPopupArea == null ? PopupHeader : null,
                 maximumShare: 100);
@@ -493,12 +494,11 @@ internal sealed partial class ReaderMediaSidebar
 
     private static ThemeVariantScope BarScope(Control content) => new() { RequestedThemeVariant = ThemeVariant.Default, Child = content };
 
-    private void InitializeInfo()
+    private void InitializeFactsFlyout()
     {
+        _frame.Focusable = true;
         InfoToggle.Click += (_, _) => ToggleDetails();
-        _headBar.Child = BarScope(_header);
-        foreach (Control control in new Control[] { _expandedRows, _infoBar.Expand, _extraGrid, _allTags })
-            AutomationProperties.SetAutomationId(control, control.Name);
+        AutomationProperties.SetAutomationId(_extraGrid, _extraGrid.Name);
         _extraFacts.Children.Insert(0, _extraGrid);
         _info.Children.Add(_extraFacts);
         FactsFlyout.Body.Content = _info;
@@ -513,6 +513,15 @@ internal sealed partial class ReaderMediaSidebar
             CancelBottomVideoRead();
             InfoVisibilityChanged?.Invoke();
         };
+        DetachedFromVisualTree += (_, _) => FactsFlyout.Hide();
+    }
+
+    private void InitializeInfo()
+    {
+        InitializeFactsFlyout();
+        _headBar.Child = BarScope(_header);
+        foreach (Control control in new Control[] { _expandedRows, _infoBar.Expand, _allTags })
+            AutomationProperties.SetAutomationId(control, control.Name);
         _expandedRows.Content = new StackPanel
         {
             Margin = new Thickness(WorkspaceMetrics.Space8), Children = { _allTags }
@@ -564,7 +573,7 @@ internal sealed partial class ReaderMediaSidebar
             _hovered = _details.IsPointerOver || _hoverSurface.IsPointerOver;
             UpdateExpansion();
         };
-        DetachedFromVisualTree += (_, _) => { FactsFlyout.Hide(); CloseHover(); };
+        DetachedFromVisualTree += (_, _) => CloseHover();
         bool resetMetadataHeight = false;
         DeferredLayoutUpdate update = new(() =>
         {
@@ -634,7 +643,6 @@ internal sealed partial class ReaderMediaSidebar
             }
         };
         _hideOverlay.Tick += (_, _) => ObserveIdle(Stopwatch.GetTimestamp());
-        _frame.Focusable = true;
     }
 
     private void ScheduleExpansion()
@@ -885,6 +893,7 @@ internal sealed partial class ReaderMediaSidebar
 
     private void PositionBars()
     {
+        if (_stageSurfaceOnly) return;
         if (_mediaPostDock != null) Grid.SetRow(_bottomColumns, 0);
         bool overlay = UseOverlayBars;
         // A live tag flyout follows its anchor. Leave its bar attached until the editor closes.

@@ -972,39 +972,105 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
 
             var elapsed = Stopwatch.StartNew();
             toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            double toggleMs = elapsed.Elapsed.TotalMilliseconds;
             await UntilAsync(downloads, () => recent.ContainerFromIndex(0) is ListBoxItem row
                 && row.DataContext is InspectorRecentPost && PopupContentAssertions.VisibleBounds(row, window).Height > 0,
                 "the first bound Downloads post");
+            double postsArrangedMs = elapsed.Elapsed.TotalMilliseconds;
             using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
             double postsMs = elapsed.Elapsed.TotalMilliseconds;
             int rows = recent.GetVisualDescendants().OfType<ListBoxItem>().Count();
             int details = recent.GetVisualDescendants().OfType<Panel>().Count(panel => panel.Name == "RecentPostDetails");
 
-            await UntilAsync(downloads, () => recent.GetVisualDescendants().OfType<Border>().Any(border =>
+            bool HasThumbnail() => recent.GetVisualDescendants().OfType<Border>().Any(border =>
                 border.Name == "RecentPostThumbnail" && border.Background is Avalonia.Media.ImageBrush { Source: Bitmap }
-                && PopupContentAssertions.VisibleBounds(border, window).Height > 0), "the first visible local Posts thumbnail");
+                && PopupContentAssertions.VisibleBounds(border, window).Height > 0);
+            await UntilAsync(downloads, HasThumbnail, "the first visible local Posts thumbnail");
             using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
             double thumbnailMs = elapsed.Elapsed.TotalMilliseconds;
 
+            recent.SetDecodePaused(true);
+            Assert.False(HasThumbnail());
+            elapsed.Restart();
+            recent.SetDecodePaused(false);
+            bool synchronous = HasThumbnail();
+            await UntilAsync(downloads, HasThumbnail, "the visible Posts thumbnail from the warmed cache");
+            double warmThumbnailMs = elapsed.Elapsed.TotalMilliseconds;
+
+            elapsed.Restart();
             downloads.SelectInspectorTab("InspectorMediaTab");
             InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
             await UntilAsync(downloads, () => media.ItemCount == 6, "local Media tiles");
+            double mediaItemsMs = elapsed.Elapsed.TotalMilliseconds;
             Assert.Null(window.InspectorMediaStage);
             elapsed.Restart();
             media.SelectAndReveal(1);
+            double selectMs = elapsed.Elapsed.TotalMilliseconds;
             Assert.Same(media.Items[1], media.PreviewSelection);
             await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false } stage
                 && PopupContentAssertions.VisibleBounds(stage.Frame, window).Height > 0, "the current Downloads stage picture");
             using (var frame = window.CaptureRenderedFrame()) Assert.NotNull(frame);
             double stageMs = elapsed.Elapsed.TotalMilliseconds;
 
-            _output.WriteLine($"{placement}: Posts frame {postsMs:F1} ms ({rows} rows, {details} detail panels); "
-                + $"thumbnail frame {thumbnailMs:F1} ms; Media stage frame {stageMs:F1} ms");
+            _output.WriteLine($"{placement}: Posts frame {postsMs:F1} ms ({rows} rows, {details} detail panels; "
+                + $"click returned {toggleMs:F1} ms, arranged {postsArrangedMs:F1} ms); "
+                + $"thumbnail frame {thumbnailMs:F1} ms, warm restore {warmThumbnailMs:F1} ms (synchronous: {synchronous}); "
+                + $"Media items {mediaItemsMs:F1} ms; stage frame {stageMs:F1} ms (selection returned {selectMs:F1} ms)");
             Assert.True(postsMs <= DockFirstDisplayBudgetMs, $"First Downloads post frame {postsMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
             Assert.True(stageMs <= DockFirstDisplayBudgetMs, $"First Downloads Media stage frame {stageMs:F1} ms > {DockFirstDisplayBudgetMs} ms.");
         }, configure: config =>
         {
             config.ThreadPreviewPlacement = placement;
+            config.DownloadsDetailsDockSize = DetailsDockSize.Large;
+        });
+
+    [Fact]
+    public Task BottomPostsDockReservesTheSplitBeforeTheFirstManifestReturns() =>
+        RunAsync(async (window, downloads, recent) =>
+        {
+            window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.User);
+            TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            window.InspectorReads.Dispose();
+            using InspectorThreadReads reads = new(async (thread, token) =>
+            {
+                await using ArchiveReader reader = await window.SessionHost.OpenArchiveReaderAsync(token);
+                return await reader.ReadThreadAsync(thread, token);
+            }, async (thread, limit, token) =>
+            {
+                await using ArchiveReader reader = await window.SessionHost.OpenArchiveReaderAsync(token);
+                return await reader.ReadThreadExcerptAsync(thread, limit, token);
+            }, async (directory, profile, token) =>
+            {
+                await release.Task.WaitAsync(token);
+                return await MediaAssetReader.OpenAsync(directory, profile, token);
+            });
+            typeof(MainWindow).GetField("_inspectorThreadReads", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(window, reads);
+
+            downloads.CallWindow("OpenWorkspaceDetails");
+            Grid posts = downloads.Find<Grid>("InspectorRecentPosts");
+            double before;
+            double postWidth;
+            try
+            {
+                await UntilAsync(downloads, () => recent.ContainerFromIndex(0) is ListBoxItem { Bounds.Width: > 0 }
+                    && reads.ManifestReads == 1, "the opening post with its manifest held");
+                Assert.False(recent.SelectedPostHasPreview);
+                before = posts.ColumnDefinitions[2].Width.Value;
+                postWidth = recent.Bounds.Width;
+            }
+            finally { release.TrySetResult(); }
+
+            await UntilAsync(downloads, () => window.InspectorSplitMedia is { IsEffectivelyVisible: true, Shown: not null },
+                "the verified opening image");
+            double after = posts.ColumnDefinitions[2].Width.Value;
+            _output.WriteLine($"Split column {before:F1} → {after:F1} DIP, post list {postWidth:F1} → {recent.Bounds.Width:F1} DIP.");
+            Assert.True(before > 0);
+            Assert.Equal(before, after, precision: 1);
+            Assert.Equal(postWidth, recent.Bounds.Width, precision: 1);
+        }, openingHasMedia: true, configure: config =>
+        {
+            config.ThreadPreviewPlacement = ThreadPreviewPlacement.Bottom;
             config.DownloadsDetailsDockSize = DetailsDockSize.Large;
         });
 
@@ -3499,7 +3565,7 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
                 window.MouseUp(point, MouseButton.Left);
                 downloads.Layout();
                 Assert.True(rows[index].IsSelected);
-                Assert.False(Media(rows[index]).IsVisible);
+                Assert.Empty(rows[index].GetVisualDescendants().OfType<PostMediaView>());
                 Assert.Equal(originalRows[index].Height, rows[index].Bounds.Height, 0);
                 Assert.Equal(originalTextLeft[index], BoundsIn(Part<ReaderBodyTextBlock>(rows[index], "RecentPostText"), recent).Left, 0);
                 for (int earlier = 0; earlier <= index; earlier++)
