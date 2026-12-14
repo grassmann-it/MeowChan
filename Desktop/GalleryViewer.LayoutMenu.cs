@@ -70,6 +70,7 @@ internal sealed partial class GalleryViewer
         {
             if (!e.Handled) TryToggleLayoutFromMenu(e, _galleryView.Flyout);
         }, RoutingStrategies.Tunnel);
+        _galleryView.Surface.AddHandler(KeyUpEvent, OnContextKeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
         _galleryView.Flyout.Opening += (_, _) =>
         {
             _overflowFlyout.Hide();
@@ -114,10 +115,8 @@ internal sealed partial class GalleryViewer
             return;
 
         if (!SetLayoutMenuOpen(true)) return;
-        e.Handled = true;
-        // KeyUp can arrive at either root after the menu receives focus. The
-        // gallery's general KeyDown handler also observes this handled press.
-        ContextClick.ConsumeOpeningKeyRelease(null, e.Key, TopLevel.GetTopLevel(owner));
+        // The layout flyout can receive the release after taking focus.
+        ConsumeContextKey(e, null);
     }
 
     private bool IsToolbarLayoutContextSource(object? source) =>
