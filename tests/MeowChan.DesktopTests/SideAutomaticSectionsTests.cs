@@ -101,8 +101,9 @@ public sealed class SideAutomaticSectionsTests
     [InlineData(false)]
     [InlineData(true)]
     public void LateShortPostBorrowsItsMeasuredBodyHeightOnBothEdges(bool left) =>
-        ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
+        BooruComponentDispatcher.Run(() =>
         {
+            using IDisposable platform = BooruReviewTestPlatform.Enter();
             var (stage, picture, bar, sections) = CreateStage(3997d / 2581);
             stage.HorizontalAlignment = left ? HorizontalAlignment.Left : HorizontalAlignment.Right;
             sections[0].Present(() => new Border { Height = 32 });
@@ -110,23 +111,29 @@ public sealed class SideAutomaticSectionsTests
             sections[1].Present(post, autoReady: false);
             sections[2].Present(() => new Border { Height = 32 });
             Size size = new(360, 756);
-            ReaderMediaSidebarLayoutTests.Layout(stage, size);
-            Assert.False(sections[1].Expanded);
-            Rect initialPicture = picture.Bounds;
-            Rect initialBar = bar.Bounds;
+            Window window = new() { Content = stage, Width = size.Width, Height = size.Height };
+            try
+            {
+                window.Show();
+                ReaderMediaSidebarLayoutTests.Layout(stage, size);
+                Assert.False(sections[1].Expanded);
+                Rect initialPicture = picture.Bounds;
+                Rect initialBar = bar.Bounds;
 
-            sections[1].Present(post, autoReady: true);
-            ReaderMediaSidebarLayoutTests.Layout(stage, size);
-            Assert.All(sections, section => Assert.True(section.Expanded));
-            double added = sections[1].Bounds.Height - sections[1].MeasureHeader(size.Width);
-            Assert.True(added > 0);
-            Assert.Equal(initialPicture.Height - added, picture.Bounds.Height, 1);
-            Assert.Equal(initialBar.Top - added, bar.Bounds.Top, 1);
+                sections[1].Present(post, autoReady: true);
+                ReaderMediaSidebarLayoutTests.Layout(stage, size);
+                Assert.All(sections, section => Assert.True(section.Expanded));
+                double added = sections[1].Bounds.Height - sections[1].MeasureHeader(size.Width);
+                Assert.True(added > 0);
+                Assert.Equal(initialPicture.Height - added, picture.Bounds.Height, 1);
+                Assert.Equal(initialBar.Top - added, bar.Bounds.Top, 1);
 
-            stage.Protected = true;
-            sections[1].InvalidateBodyMeasure();
-            ReaderMediaSidebarLayoutTests.Layout(stage, size);
-            Assert.DoesNotContain(sections, section => section.Expanded);
+                stage.Protected = true;
+                sections[1].InvalidateBodyMeasure();
+                ReaderMediaSidebarLayoutTests.Layout(stage, size);
+                Assert.DoesNotContain(sections, section => section.Expanded);
+            }
+            finally { window.Close(); }
         });
 
     [Fact]
