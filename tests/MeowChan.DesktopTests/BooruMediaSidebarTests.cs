@@ -1575,7 +1575,7 @@ public sealed class BooruMediaSidebarTests
         Size panelSize = sidebar.Bounds.Size;
         Rect preview = sidebar.PreviewFrameForTests.Bounds;
         BooruGalleryHitsDock? galleryPosts = mode == BooruResultView.Gallery
-            ? ById<BooruGalleryHitsDock>(view, "BooruGalleryHitsDock") : null;
+            ? Assert.Single(view.GetVisualDescendants().OfType<BooruGalleryHitsDock>(), dock => dock.Name == "BooruGalleryHitsDock") : null;
         double initialPostsHeight = galleryPosts?.Bounds.Height ?? 0;
 
         ExpandInfo(sidebar, window);
