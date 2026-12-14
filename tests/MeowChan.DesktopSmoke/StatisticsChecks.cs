@@ -70,7 +70,9 @@ internal static class StatisticsChecks
     private static async Task GenerateTrafficAsync(CancellationToken stop)
     {
         SourceCounters first = TransferMeter.For(Fixture), second = TransferMeter.For(SecondFixture);
-        using HttpMessageInvoker transport = new(new MeteringHandler(new StatusSourceCaptures.FailedTransport()));
+        using StatusSourceCaptures.FailedTransport failed = new();
+        using MeteringHandler metering = new(failed);
+        using HttpMessageInvoker transport = new(metering, disposeHandler: false);
         for (long tick = 0; !stop.IsCancellationRequested; tick++)
         {
             double wave = 0.5 + 0.5 * Math.Sin(tick / 7.0);

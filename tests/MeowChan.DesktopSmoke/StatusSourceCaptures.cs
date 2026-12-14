@@ -24,7 +24,9 @@ internal static class StatusSourceCaptures
             ("danbooru", 1, 171 * 1024),
             ("fixture-unavailable", 3, 0)
         ];
-        using HttpMessageInvoker transport = new(new MeteringHandler(new FailedTransport()));
+        using FailedTransport failed = new();
+        using MeteringHandler metering = new(failed);
+        using HttpMessageInvoker transport = new(metering, disposeHandler: false);
         foreach (var source in active)
         {
             SourceCounters counters = TransferMeter.For(source.Key);
