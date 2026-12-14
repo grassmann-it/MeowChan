@@ -134,7 +134,9 @@ public sealed class SurfaceStyleTests
     public void ElevatedSurfaceIsBrighterThanPanelInLightAndLighterInDark()
     {
         string xaml = File.ReadAllText(Root("Desktop/WorkspaceStyles.axaml"));
-        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#2A2A2F</SolidColorBrush>", xaml);
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Panel\">#101014</SolidColorBrush>", xaml);
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#161619</SolidColorBrush>", xaml);
+        Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Panel\">#EEECE8</SolidColorBrush>", xaml);
         Assert.Contains("<SolidColorBrush x:Key=\"Workspace.Elevated\">#FFFFFF</SolidColorBrush>", xaml);
         Assert.Contains("_thumbnailFrame[!Border.BackgroundProperty] = new DynamicResourceExtension(\"Workspace.Elevation.E0\");", File.ReadAllText(Root("Desktop/Controls/InspectorRecentPostList.cs")));
     }

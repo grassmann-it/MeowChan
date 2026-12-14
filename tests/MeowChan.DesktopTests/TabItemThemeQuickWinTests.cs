@@ -51,6 +51,9 @@ public sealed class TabItemThemeQuickWinTests
                 Border leftPart = Part<Border>(leftTab, "PART_RootBorder");
                 Border rightPart = Part<Border>(rightTab, "PART_RootBorder");
 
+                Assert.All(new[] { topTab, bottomTab, leftTab, rightTab }, tab => Assert.Equal(default, tab.CornerRadius));
+                Assert.All(new[] { topPart, bottomPart, leftPart, rightPart }, part => Assert.Equal(default, part.CornerRadius));
+                ApplyShapePercent(window, theme, 100);
                 Assert.Equal(new CornerRadius(4, 4, 0, 0), topTab.CornerRadius);
                 Assert.Equal(new CornerRadius(4, 4, 0, 0), topPart.CornerRadius);
                 Assert.Equal(new Thickness(0, 0, 0, 3), topPart.BorderThickness);
@@ -235,6 +238,8 @@ public sealed class TabItemThemeQuickWinTests
         var config = new Config { PersonalAppearance = new() { ShapePercent = shapePercent } };
         var resources = new ResourceDictionary();
         var tokens = ThemeTokenResolver.Resolve(null, theme, config.PersonalDesignTokens).Tokens!;
+        // The shipping palette is square. A rounded sample makes the directional template binding observable.
+        tokens = tokens with { Shape = tokens.Shape with { ControlDip = 4 * tokens.Shape.Scale } };
         DesignTokenRuntime.WriteResources(resources, tokens);
         window.Resources.MergedDictionaries.Add(resources);
         Settle(window);

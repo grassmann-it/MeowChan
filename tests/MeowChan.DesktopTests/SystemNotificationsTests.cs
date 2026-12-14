@@ -395,7 +395,7 @@ public sealed class SystemNotificationsTests : IDisposable
         DesktopThreadEntry fastNew = MakeThread(3, "", ThreadActivity.Finished, completedMedia: 2, board: "wg", threadId: "999");
         IReadOnlyList<CompletedThreadDownload> third = CaptureDownloads(tracker, [alreadyDone, MakeThread(2, "Active Thread", ThreadActivity.Finished, completedMedia: 7), fastNew]);
         CompletedThreadDownload fastHit = Assert.Single(third);
-        Assert.Equal((3L, "/wg/999", 2), (fastHit.WatchId, fastHit.Label, fastHit.CompletedMedia));
+        Assert.Equal((3L, Texts.T("reader.postNumber", "999"), 2), (fastHit.WatchId, fastHit.Label, fastHit.CompletedMedia));
 
         // Transition to WorkIntent.Completed with ArchiveOnce notifies once.
         DesktopThreadEntry archiveOnce = MakeThread(4, "Archive Once", ThreadActivity.Checking, completedMedia: 0, archiveOnce: true);

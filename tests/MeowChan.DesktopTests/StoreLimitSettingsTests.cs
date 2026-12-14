@@ -237,9 +237,9 @@ public sealed class StoreLimitSettingsTests
         string previous = Texts.Language;
         (string Language, string PixelBudget, string Unit, string Separator)[] expected = [
             ("en", "pixel budget", "MiB", "–"), ("de", "Pixelbudget", "MiB", "–"),
-            ("cs", "rozpočet pixelů", "MiB", "–"), ("es", "presupuesto de píxeles", "MiB", "–"),
+            ("cs", "rozpočet pixelů", "MiB", "–"), ("es", "presupuesto de píxeles", "MiB", " a "),
             ("fr", "budget de pixels", "MiB", "–"), ("it", "budget dei pixel", "MiB", "–"),
-            ("ja", "画素容量", "MiB", "〜"), ("ko", "픽셀 예산", "MiB", "–"),
+            ("ja", "画素容量", "MiB", "～"), ("ko", "픽셀 예산", "MiB", "~"),
             ("pl", "Budżet pikseli", "MiB", "–"), ("pt-BR", "orçamento de pixels", "MiB", "–"),
             ("ru", "Бюджет пикселей", "МиБ", "–"), ("zh-Hans", "像素预算", "MiB", "–")];
         try

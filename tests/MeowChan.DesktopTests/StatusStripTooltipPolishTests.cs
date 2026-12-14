@@ -166,8 +166,7 @@ public sealed class StatusStripTooltipPolishTests : IDisposable
     {
         Assert.Equal(ResourceColor(inspector, "Workspace.Panel"),
             Assert.IsAssignableFrom<ISolidColorBrush>(inspector.Background).Color);
-        Assert.Equal(ResourceColor(inspector, "Workspace.Border"),
-            Assert.IsAssignableFrom<ISolidColorBrush>(inspector.BorderBrush).Color);
+        Assert.Null(inspector.BorderBrush);
         Assert.Equal(default, inspector.BoxShadow);
         Assert.Equal(new Thickness(0), inspector.BorderThickness);
     }
