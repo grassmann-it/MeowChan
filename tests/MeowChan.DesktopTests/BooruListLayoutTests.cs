@@ -18,6 +18,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.WorkViews;
 using MeowChan.PluginSdk;
@@ -606,10 +607,9 @@ public sealed class BooruListLayoutTests
         Assert.DoesNotContain(local.GetVisualDescendants().OfType<Button>(),
             button => AutomationProperties.GetAutomationId(button) == BooruWorkbenchView.LoadPrefix + "101");
         ContextMenu localMenu = BooruResultActionsTests.OpenContext(fixture.Window, local);
-        MenuItem localLoad = BooruResultActionsTests.Item(localMenu, BooruWorkbenchView.MenuLoad);
-        Assert.Equal(Texts.T("booru.ui.load"), localLoad.Header);
-        Assert.False(localLoad.Command!.CanExecute(localLoad.CommandParameter));
-        Assert.Contains(BooruText.LocalLoad(fixture.Model.Search.View.Rows[0])!, AutomationProperties.GetHelpText(localLoad));
+        Assert.DoesNotContain(MediaMenuBuilder.MenuItems(localMenu), item => Equals(item.Tag, BooruWorkbenchView.MenuLoad));
+        MenuItem localCopy = BooruResultActionsTests.Item(localMenu, BooruWorkbenchView.MenuShowInMedia);
+        Assert.True(localCopy.Command!.CanExecute(localCopy.CommandParameter));
         localMenu.Close();
         fixture.Settle();
         Button showInMedia = FindById<Button>(local, BooruWorkbenchView.ShowInMediaPrefix + "101");
@@ -776,6 +776,9 @@ public sealed class BooruListLayoutTests
         editor.IsAvailable = true;
         try
         {
+            editor.SelectCategory("settings.worker-budgets");
+            editor.FindControl<Expander>("SettingsLimitsGroup")!.IsExpanded = true;
+            editor.FindControl<Expander>("BooruListAdvanced")!.IsExpanded = true;
             NumericUpDown input = Assert.Single(editor.GetLogicalDescendants().OfType<NumericUpDown>(),
                 control => control.Name == "BooruListPreviewWidthInput");
             Assert.Equal(256, input.Value);
