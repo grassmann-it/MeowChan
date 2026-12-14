@@ -219,7 +219,8 @@ public sealed class SidebarContextGestureTests
         PrivateTagStoreSnapshot before = ReadSavedTags(window);
         QuickTagSurface draft = await OpenEditorAsync();
         draft.Input.Text = "discarded-occurrence";
-        ContextGestures.Click(draft.CloseButton);
+        if (draft.FindAncestorOfType<MediaTagDock>() is { } tagDock) ContextGestures.Click(tagDock.Header);
+        else ContextGestures.Click(draft.CloseButton);
         await BooruTestSupport.WaitAsync(() => !draft.IsEffectivelyVisible || !draft.IsAttachedToVisualTree(), "the draft to close");
         PrivateTagStoreSnapshot discarded = ReadSavedTags(window);
         Assert.Equal(before.Revision, discarded.Revision);
