@@ -24,7 +24,7 @@ public sealed class MakabaUboachanWaveIntegrationTests
     private static readonly string[] NewSources = ["2ch", "leftypol", "uboachan", "zzzchan", "sushichan"];
 
     // Leftypol, Uboachan and SushiChan are sites of the vichan family, ZZZchan of the jschan family.
-    private static string Owner(string source) => ChanSourceFamilies.Replaced.TryGetValue("meowchan.source." + source, out var site)
+    internal static string Owner(string source) => ChanSourceFamilies.Replaced.TryGetValue("meowchan.source." + source, out var site)
         ? site.Family : "meowchan.source." + source;
 
     [Theory]
@@ -255,7 +255,7 @@ public sealed class MakabaUboachanWaveIntegrationTests
         Assert.Empty(plugins.Runtime.GetSnapshots());
     }
 
-    private static async Task ActivateStrictAsync(DesktopSessionHost host, MakabaUboachanWaveFixtures fixture, string source)
+    internal static async Task ActivateStrictAsync(DesktopSessionHost host, MakabaUboachanWaveFixtures fixture, string source)
     {
         var projection = await host.ProjectExperimentalSourceActivationAsync(MakabaUboachanWaveFixtures.ThreadUrl(source));
         Assert.Equal(ExperimentalSourceActivationProjectionStatus.ConfirmationRequired, projection.Status);

@@ -8,6 +8,7 @@ using MeowChan.Downloader;
 using MeowChan.Gallery;
 using MeowChan.Persistence;
 using MeowChan.Storage;
+using static MeowChan.DesktopTests.MakabaUboachanWaveIntegrationTests;
 
 namespace MeowChan.DesktopTests;
 
@@ -69,11 +70,14 @@ public sealed class SourceWaveProcessRestartTests
                 var installed = await host.Plugins.ProfileStore.ReadAsync();
                 foreach (string source in MakabaUboachanWaveFixtures.Sources)
                 {
-                    string owner = "meowchan.source." + source;
-                    Assert.False(Assert.Single(installed.Plugins, row => row.PluginId == owner).Enabled);
-                    installed = await host.Plugins.ProfileStore.SetEnabledAsync(owner, true, installed.Revision);
-                    Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(MakabaUboachanWaveFixtures.ThreadUrl(source))).Status);
+                    string owner = Owner(source);
+                    Assert.False(Assert.Single(host.Plugins.Sources, row => row.Name == source).Enabled);
+                    Assert.Equal(ChanSourceFamilies.IsFamily(owner),
+                        Assert.Single(installed.Plugins, row => row.PluginId == owner).Enabled);
+                    await ActivateStrictAsync(host, fixture, source);
                 }
+                foreach (string source in MakabaUboachanWaveFixtures.Sources)
+                    Assert.Equal(AdmissionStatus.Added, (await host.AddAsync(MakabaUboachanWaveFixtures.ThreadUrl(source))).Status);
                 await host.SetPausedAsync(false);
                 using CancellationTokenSource timeout = new(Deadline);
                 while (!Settled(host)) await Task.Delay(25, timeout.Token);
@@ -86,8 +90,9 @@ public sealed class SourceWaveProcessRestartTests
             foreach (string source in MakabaUboachanWaveFixtures.Sources)
             {
                 var installed = Assert.Single((await host.Plugins.ProfileStore.ReadAsync()).Plugins,
-                    row => row.PluginId == "meowchan.source." + source);
+                    row => row.PluginId == Owner(source));
                 Assert.True(installed.Enabled);
+                Assert.True(Assert.Single(host.Plugins.Sources, row => row.Name == source).Enabled);
                 Assert.NotNull(installed.Active);
                 var active = installed.Active!;
                 Assert.Equal(active.Artifact.AssemblySha256, Hash(await File.ReadAllBytesAsync(active.Artifact.AssemblyPath)), ignoreCase: true);
@@ -217,7 +222,7 @@ public sealed class SourceWaveProcessRestartTests
                 ExpectedSha256 = provider.ExpectedSha256, ExpectedSha1 = provider.ExpectedSha1, ProviderSizeHint = provider.ProviderSizeHint,
                 AcquisitionRevisionKey = binding.AcquisitionRevisionKey, AttachmentReferences = [binding.Reference]
             };
-            Assert.Same(host.GetOrCreateSourceMediaIntegrityPolicy("meowchan.source." + source, source), item.MediaIntegrityPolicy);
+            Assert.Same(host.GetOrCreateSourceMediaIntegrityPolicy(Owner(source), source), item.MediaIntegrityPolicy);
             var restored = Assert.IsType<MediaCommitResult>(await new MediaStore().TryRestoreAsync(item, CancellationToken.None));
             Assert.True(restored.Reused);
             Assert.Equal(binding.AssetId, restored.AssetId);
