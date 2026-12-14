@@ -351,7 +351,7 @@ public sealed class BooruResultActionsTests(ITestOutputHelper output)
         Border first = fixture.Hit("101"), second = fixture.Hit("102");
 
         ContextMenu saved = OpenContext(fixture.Window, first);
-        Assert.False(Item(saved, BooruWorkbenchView.MenuLoad).IsEnabled);
+        Assert.DoesNotContain(MediaMenuBuilder.MenuItems(saved), item => Equals(item.Tag, BooruWorkbenchView.MenuLoad));
         Assert.Equal(Texts.T("booru.media.openPost"), Item(saved, BooruWorkbenchView.MenuOpenPost).Header);
         Click(Item(saved, BooruWorkbenchView.MenuShowInMedia));
         Assert.Equal("101", Assert.Single(fixture.LocallyOpened));
