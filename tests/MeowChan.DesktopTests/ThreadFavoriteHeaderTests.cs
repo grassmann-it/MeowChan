@@ -80,7 +80,7 @@ public sealed class ThreadFavoriteHeaderTests
             Assert.Null(fixture.WindowField<ArchivePage?>("_archivePage"));
             AssertHeart(inspector, marked: true);
             Assert.True(Assert.Single(inspectorTitle.TextLayout.TextLines).HasCollapsed);
-            AssertHeartBeforeTitle(inspectorHeader, inspector, inspectorTitle);
+            AssertHeartBeforeTitle(inspectorHeader, inspector, inspectorTitle, expectedWidth: 28);
             Assert.True(inspector.Focus(NavigationMethod.Tab));
 
             ClickHeart(inspector);
@@ -109,7 +109,7 @@ public sealed class ThreadFavoriteHeaderTests
             Assert.Equal(320, pane.Bounds.Width, 1);
             AssertHeart(favorite, marked: false);
             Assert.True(readerTitle.IsTrimmed);
-            AssertHeartBeforeTitle(readerHeader, favorite, readerTitle);
+            AssertHeartBeforeTitle(readerHeader, favorite, readerTitle, expectedWidth: 24);
             Assert.True(BoundsIn(readerTitle, readerHeader).Right <= BoundsIn(downloadStatus, readerHeader).Left);
 
             var back = page.FindControl<Button>("ArchiveCloseReader")!;
@@ -194,10 +194,10 @@ public sealed class ThreadFavoriteHeaderTests
         Assert.Equal(label, AutomationProperties.GetName(button));
     }
 
-    private static void AssertHeartBeforeTitle(Control header, Control favorite, Control title)
+    private static void AssertHeartBeforeTitle(Control header, Control favorite, Control title, double expectedWidth)
     {
         Rect titleBox = BoundsIn(title, header), favoriteBox = BoundsIn(favorite, header);
-        Assert.Equal(24, favoriteBox.Width, 1);
+        Assert.Equal(expectedWidth, favoriteBox.Width, 1);
         Assert.InRange(titleBox.Left - favoriteBox.Right, 3, 5);
         Assert.InRange(Math.Abs(favoriteBox.Center.Y - titleBox.Center.Y), 0, 1);
         Assert.True(new Rect(header.Bounds.Size).Inflate(1).Contains(favoriteBox));

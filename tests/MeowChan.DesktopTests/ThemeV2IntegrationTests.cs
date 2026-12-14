@@ -62,7 +62,7 @@ public sealed class ThemeV2IntegrationTests
     }
 
     [Fact]
-    public void DualVariantSurvivesLibrarySerializationAndExport()
+    public void DualVariantSurvivesLibrarySerializationAndExport() => BooruComponentDispatcher.Run(() =>
     {
         ThemeFileData imported = ThemeFile.Parse(Encoding.UTF8.GetBytes(Dual));
         Assert.Equal(UserThemeError.None, UserThemeLibrary.Empty.TryAdd("Local square", imported.BaseTheme, imported.Overrides,
@@ -108,7 +108,7 @@ public sealed class ThemeV2IntegrationTests
         Assert.Equal(ElevationProfile.Flat, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.Profile);
         Assert.Equal(1d, host.CurrentTokens(ThemeTokenTheme.Light)!.Elevation.SurfaceTintHint!.Value);
         Assert.NotSame(both, Assert.Single(resources.MergedDictionaries));
-    }
+    });
 
     [Fact]
     public void PersonalCompactDensityIsIdenticalWithAnOmittedOrEmptyDensitySection()
@@ -163,7 +163,7 @@ public sealed class ThemeV2IntegrationTests
     }
 
     [Fact]
-    public void InvalidFilesAndRejectedVariantKeepThePublishedPaletteAndTokens()
+    public void InvalidFilesAndRejectedVariantKeepThePublishedPaletteAndTokens() => BooruComponentDispatcher.Run(() =>
     {
         var resources = new ResourceDictionary();
         var host = new ThemeRuntimeHost(resources, ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
@@ -195,7 +195,7 @@ public sealed class ThemeV2IntegrationTests
         byte[] unknown = Encoding.UTF8.GetBytes(Dual.Replace("\"scale\":0.8", "\"scale\":0.8,\"future\":true", StringComparison.Ordinal));
         Assert.Contains(ThemeFile.Parse(unknown).Diagnostics, issue => issue is
             { Code: ThemeTokenDiagnosticCode.UnknownField, TokenPath: "variants.Dark.motion.future" });
-    }
+    });
 
     [Fact]
     public async Task ConfiguredLimitsSurviveSavingAndAreUsedAtTheReadBoundary()

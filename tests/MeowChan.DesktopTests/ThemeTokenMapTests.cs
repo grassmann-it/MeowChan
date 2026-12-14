@@ -135,25 +135,25 @@ public sealed class ThemeTokenMapTests
     {
         ThemeTokenTheme theme = Enum.Parse<ThemeTokenTheme>(themeName);
         var expected = new Dictionary<string, (ThemeTokenVariation Kind, string Dark, string Light)>(StringComparer.Ordinal);
-        Add(ThemeTokenVariation.DisabledOutline, "#53535E", "#948A7D",
+        Add(ThemeTokenVariation.DisabledOutline, "#4B4B55", "#948A7D",
             "ButtonDefaultDisabledBorderBrush", "ButtonSolidDisabledBorderBrush",
             "CheckBoxCheckedDisabledBackground", "CheckBoxCheckedDisabledBorderBrush", "CheckBoxCardCheckedDisabledBorderBrush",
             "RadioButtonCheckIconDisabledBackground", "RadioButtonCheckIconDisabledBorderBrush", "SliderThumbDisabledBorderBrush",
             "ToggleSwitchContainerCheckedDisabledBackground");
         Add(ThemeTokenVariation.PrimaryPressedAccent, "#688FCC", "#662F05",
             "ButtonSolidPrimaryPressedBackground", "ButtonSolidPrimaryPressedBorderBrush", "Workspace.AccentButtonPressedBackground");
-        Add(ThemeTokenVariation.SegmentPressed, "#3E3E46", "#DAD6D0", "Workspace.SegmentPressed");
-        Add(ThemeTokenVariation.ChipFill, "#313135", "#E1E0DC",
+        Add(ThemeTokenVariation.SegmentPressed, "#2F2F38", "#DAD6D0", "Workspace.SegmentPressed");
+        Add(ThemeTokenVariation.ChipFill, "#222226", "#E1E0DC",
             "Workspace.ChipFill", "ClosableTagBackground", "Workspace.TagCategory.General.ChipBackground",
             "Workspace.Status.Neutral.Background", "Workspace.LoadingPlaceholder");
-        Add(ThemeTokenVariation.ChipHoverFill, "#3C3C40", "#D3D1CD", "Workspace.ChipHoverFill");
-        Add(ThemeTokenVariation.QuietChipFill, "#535358", "#C0BEBB", "Workspace.QuietChipFill");
-        Add(ThemeTokenVariation.QuietChipHoverFill, "#5F5F65", "#BCBAB7", "Workspace.QuietChipHoverFill");
-        Add(ThemeTokenVariation.TagChipArtistBackground, "#3D3033", "#F5EAEA", "Workspace.TagCategory.Artist.ChipBackground");
-        Add(ThemeTokenVariation.TagChipCopyrightBackground, "#383241", "#F0EBF6", "Workspace.TagCategory.Copyright.ChipBackground");
-        Add(ThemeTokenVariation.TagChipCharacterBackground, "#303A36", "#E9EFEB", "Workspace.TagCategory.Character.ChipBackground");
-        Add(ThemeTokenVariation.TagChipMetaBackground, "#3D3730", "#F2EEE6", "Workspace.TagCategory.Meta.ChipBackground");
-        Add(ThemeTokenVariation.LoadingShimmerHighlight, "#3C3C40", "#FFFFFF", "Workspace.LoadingShimmerHighlight");
+        Add(ThemeTokenVariation.ChipHoverFill, "#2F2E33", "#D3D1CD", "Workspace.ChipHoverFill");
+        Add(ThemeTokenVariation.QuietChipFill, "#48484F", "#C0BEBB", "Workspace.QuietChipFill");
+        Add(ThemeTokenVariation.QuietChipHoverFill, "#56565E", "#BCBAB7", "Workspace.QuietChipHoverFill");
+        Add(ThemeTokenVariation.TagChipArtistBackground, "#2E2125", "#F5EAEA", "Workspace.TagCategory.Artist.ChipBackground");
+        Add(ThemeTokenVariation.TagChipCopyrightBackground, "#2A2333", "#F0EBF6", "Workspace.TagCategory.Copyright.ChipBackground");
+        Add(ThemeTokenVariation.TagChipCharacterBackground, "#222B28", "#E9EFEB", "Workspace.TagCategory.Character.ChipBackground");
+        Add(ThemeTokenVariation.TagChipMetaBackground, "#2E2821", "#F2EEE6", "Workspace.TagCategory.Meta.ChipBackground");
+        Add(ThemeTokenVariation.LoadingShimmerHighlight, "#2F2E33", "#FFFFFF", "Workspace.LoadingShimmerHighlight");
         Add(ThemeTokenVariation.MediaOverlayScrim, "#D616181D", "#DE181A1F", "Workspace.MediaOverlayScrim");
         Add(ThemeTokenVariation.MediaOverlayScrimHover, "#EB22252D", "#F0181A1F", "Workspace.MediaOverlayScrimHover");
         Add(ThemeTokenVariation.MediaOverlayScrimPressed, "#F22C303A", "#F5262A33", "Workspace.MediaOverlayScrimPressed");
@@ -167,11 +167,11 @@ public sealed class ThemeTokenMapTests
             "CheckBoxPressedBorderBrush", "CheckBoxCardCheckedPressedBorderBrush",
             "RadioButtonUncheckIconPressedBorderBrush", "RadioButtonCardCheckPressedBorderBrush");
         Add(ThemeTokenVariation.PressedAccentText, "#A2C7FF", "#662F05", "BreadcrumbItemPressedForeground");
-        Add(ThemeTokenVariation.ToolbarToggleSurface, "#2D3549", "#7D7367", "Workspace.ToolbarToggleSurface");
+        Add(ThemeTokenVariation.ToolbarToggleSurface, "#202B41", "#7D7367", "Workspace.ToolbarToggleSurface");
         Add(ThemeTokenVariation.ToolbarToggleForeground, "#FFFFFF", "#FFFFFF", "Workspace.ToolbarToggleForeground");
         Add(ThemeTokenVariation.CaptionCloseBackground, "#C42B1C", "#C42B1C", "Workspace.CaptionCloseBackground");
         Add(ThemeTokenVariation.OnCaptionClose, "#FFFFFF", "#FFFFFF", "Workspace.OnCaptionClose");
-        Add(ThemeTokenVariation.MediaBarScrim, "#E6222024", "#E6FFFFFF", "Workspace.MediaBarScrim");
+        Add(ThemeTokenVariation.MediaBarScrim, "#E6080608", "#E6FFFFFF", "Workspace.MediaBarScrim");
         Add(ThemeTokenVariation.AccentPreview, "#6682B3FF", "#66803B06",
             "GridSplitterPreviewBackground", "DataGridDropLocationIndicatorBackground");
         if (theme == ThemeTokenTheme.Light)

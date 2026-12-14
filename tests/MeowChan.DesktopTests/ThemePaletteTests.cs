@@ -26,8 +26,11 @@ public sealed class ThemePaletteTests
 
         Assert.Equal(xaml.Keys.Order(StringComparer.Ordinal), palette.Colors.Keys.Concat(palette.Shadows.Keys).Order(StringComparer.Ordinal));
         foreach (var (key, color) in palette.Colors)
-            Assert.True(string.Equals(xaml[key].Value.Trim(), ThemePalette.Hex(color), StringComparison.OrdinalIgnoreCase),
-                $"{theme}: {key} is {ThemePalette.Hex(color)}, the XAML says {xaml[key].Value.Trim()}.");
+        {
+            string expected = ThemeTokenMapTests.Value(xaml, key);
+            Assert.True(string.Equals(expected, ThemePalette.Hex(color), StringComparison.OrdinalIgnoreCase),
+                $"{theme}: {key} is {ThemePalette.Hex(color)}, the XAML says {expected}.");
+        }
         foreach (var (key, shadows) in palette.Shadows)
             Assert.Equal(BoxShadows.Parse(xaml[key].Value.Trim()), shadows);
         Assert.Empty(palette.Overrides);
@@ -183,7 +186,7 @@ public sealed class ThemePaletteTests
         Assert.Throws<ArgumentException>(() => new ThemePaletteBase(ThemeTokenTheme.Dark, colors, dark.Shadows));
         // A Light-only override in a Dark base is not part of the Dark inventory.
         colors = dark.Colors.ToDictionary(StringComparer.Ordinal);
-        colors["ScrollBarThumbForeground"] = Green;
+        colors["SliderTrackBackground"] = Green;
         Assert.Throws<ArgumentException>(() => new ThemePaletteBase(ThemeTokenTheme.Dark, colors, dark.Shadows));
         var shadows = dark.Shadows.ToDictionary(StringComparer.Ordinal);
         shadows.Remove("FlyoutBorderBoxShadow");
@@ -229,9 +232,10 @@ public sealed class ThemePaletteTests
         Assert.Same(host.Generated, first);
         Assert.Equal(Base(ThemeTokenTheme.Dark).Colors["Workspace.Accent"], Brush(target, "Workspace.Accent", ThemeVariant.Dark));
         Assert.Equal(Base(ThemeTokenTheme.Light).Colors["Workspace.Accent"], Brush(target, "Workspace.Accent", ThemeVariant.Light));
-        // Light-only overrides stay Light-only: Dark keeps Semi's own value for them.
-        Assert.True(target.TryGetResource("ScrollBarThumbForeground", ThemeVariant.Light, out _));
-        Assert.False(((ResourceDictionary)first.ThemeDictionaries[ThemeVariant.Dark]).ContainsKey("ScrollBarThumbForeground"));
+        Assert.True(target.TryGetResource("SliderTrackBackground", ThemeVariant.Light, out _));
+        Assert.False(((ResourceDictionary)first.ThemeDictionaries[ThemeVariant.Dark]).ContainsKey("SliderTrackBackground"));
+        Assert.Equal(Brush(target, "Workspace.ControlBorder", ThemeVariant.Dark),
+            Brush(target, "ScrollBarThumbForeground", ThemeVariant.Dark));
         Assert.True(target.TryGetResource("NotificationCardBoxShadows", ThemeVariant.Dark, out object? shadow) && shadow is BoxShadows);
 
         ThemePalette applied = host.Apply(ThemeTokenTheme.Dark, new Dictionary<string, Color> { ["Workspace.Accent"] = Green });
