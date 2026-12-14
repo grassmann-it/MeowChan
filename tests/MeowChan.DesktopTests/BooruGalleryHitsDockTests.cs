@@ -315,6 +315,99 @@ public sealed class BooruGalleryHitsDockTests
         }
     });
 
+    [Fact]
+    public void GalleryDetailsEliminateVerticalGapsPackInfoColumnsAndKeepTopTilesWhole() => BooruComponentDispatcher.Run(async () =>
+    {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
+        BooruTag[] tags = new[]
+        {
+            new BooruTag("inari_(ambercrown)", BooruTagCategory.Artist),
+            new BooruTag("original", BooruTagCategory.Copyright)
+        }.Concat(Enumerable.Range(1, 16).Select(i => new BooruTag("tag_" + i, BooruTagCategory.General))).ToArray();
+        BooruPostView[] posts = Enumerable.Range(1, 20).Select(index =>
+            BooruPostView.From(BooruUiFixtures.Post((405414 + index).ToString(), score: 29).Post with { Tags = tags })).ToArray();
+        BooruUiHarness harness = new();
+        harness.Search.OnSearch = (query, page, _) => Task.FromResult(BooruCallResult<BooruResultPage>.Ok(
+            BooruUiFixtures.Page(query, page, true, posts)));
+        Config config = new();
+        using BooruWorkbenchModel model = new(harness.Services);
+        using BooruWorkbenchView view = new(model, ownsModel: false)
+        {
+            MediaSidebarSettings = new QuickSettingsHost
+            {
+                CurrentConfig = () => config,
+                SaveAsync = update => { update(config); return Task.CompletedTask; }
+            },
+            ReadMediaSidebarWidth = () => 680
+        };
+        view.RestoreResultView(BooruResultView.Gallery, MediaTileSize.Medium);
+        view.RestoreMediaSidebar(true);
+        Window window = new() { Content = view, Width = 1920, Height = 1040 };
+        window.Show();
+        try
+        {
+            window.PlatformImpl!.Activated?.Invoke();
+            await BooruTestSupport.SearchAsync(model.Search, "cat");
+            Assert.True(view.OpenGallery(posts[17].PostId));
+            ContextGestures.Settle(window);
+
+            BooruMediaSidebar sidebar = BooruMediaSidebarTests.Sidebar(view);
+            BooruGalleryHitsDock dock = Find<BooruGalleryHitsDock>(view, "BooruGalleryHitsDock");
+            await BooruTestSupport.WaitAsync(() => dock.RealizedCount > 0 && sidebar.Facts.IsEffectivelyVisible,
+                "open gallery details and posts grid");
+            ContextGestures.Settle(window);
+
+            Control column = view.DetailsPaneFocusScope;
+            Grid actionLine = Find<Grid>(sidebar, "BooruMediaActionLine");
+            Rect headerRect = BooruMediaSidebarTests.In(sidebar.HeaderRow, column);
+            Rect actionsRect = BooruMediaSidebarTests.In(actionLine, column);
+            Rect tagsHeadRect = BooruMediaSidebarTests.In(sidebar.TagsHeader, column);
+            Rect infoFactsRect = BooruMediaSidebarTests.In(sidebar.Facts, column);
+            Rect dockRect = BooruMediaSidebarTests.In(dock, column);
+
+            // 1. Header, action row, and Source tags connect without empty vertical gaps.
+            Assert.InRange(actionsRect.Top - headerRect.Bottom, -0.5, 0.5);
+            Assert.InRange(tagsHeadRect.Top - actionsRect.Bottom, -0.5, 0.5);
+
+            // 2. No empty space below Info: Posts dock + 8 DIP grip immediately follow Info and reach the bottom edge.
+            Assert.InRange(dockRect.Top - infoFactsRect.Bottom, 0, BooruGalleryHitsDockPlan.GripHeight + WorkspaceMetrics.Space8 + 1);
+            Assert.InRange(column.Bounds.Height - dockRect.Bottom, -0.5, 0.5);
+            Assert.True(dockRect.Height > Config.BooruGalleryDockHeightDefault + 80);
+
+            // 3. Info facts use two densely packed columns at 680 DIP without a wide center hole.
+            MediaFactGrid factGrid = Assert.IsType<MediaFactGrid>(sidebar.Facts.Content);
+            Assert.Equal(4, factGrid.ColumnDefinitions.Count);
+            Assert.True(factGrid.ColumnDefinitions[1].Width.IsAuto);
+            Control dimensions = BooruMediaSidebarTests.Fact<Control>(sidebar, "BooruMediaDimensions");
+            Control sizeFact = BooruMediaSidebarTests.Fact<Control>(sidebar, "BooruMediaSize");
+            Control sizeLabel = factGrid.Children[factGrid.Children.IndexOf(sizeFact) - 1];
+            double middleGap = BooruMediaSidebarTests.In(sizeLabel, factGrid).Left - BooruMediaSidebarTests.In(dimensions, factGrid).Right;
+            Assert.InRange(middleGap, WorkspaceMetrics.Space12 - 1, WorkspaceMetrics.Space24 + 4);
+
+            // 4. First visible row of Posts is whole tiles (starts at Y = 0 in the scroll viewport, never a sliced strip).
+            ScrollViewer scroll = Find<ScrollViewer>(dock, "BooruGalleryHitsScroll");
+            Border[] visibleCells = dock.GetVisualDescendants().OfType<Border>()
+                .Where(cell => cell.Classes.Contains("booru-hit-cell"))
+                .Select(cell => (Cell: cell, Bounds: BooruMediaSidebarTests.In(cell, scroll)))
+                .Where(item => item.Bounds.Bottom > 0.5 && item.Bounds.Top < scroll.Bounds.Height - 0.5)
+                .OrderBy(item => item.Bounds.Top)
+                .Select(item => item.Cell)
+                .ToArray();
+            Assert.NotEmpty(visibleCells);
+            Rect topRowCell = BooruMediaSidebarTests.In(visibleCells[0], scroll);
+            Assert.InRange(topRowCell.Top, -0.5, 0.5);
+
+            // Also verify RevealOffset on a scrolling 40-post page never slices the top visible row when revealing the last row.
+            var plan = BooruGalleryHitsDockPlan.ForWidth(360, BooruGalleryDockView.Tiles);
+            double viewport = 2.35 * plan.RowStride;
+            double revealLast = plan.RevealOffset(37, 0, viewport, 40);
+            Assert.Equal(0, revealLast % plan.RowStride, 5);
+            int firstVisibleRow = (int)Math.Round(revealLast / plan.RowStride);
+            Assert.Equal(0, plan.Top(firstVisibleRow * plan.Columns) - revealLast, 5);
+        }
+        finally { window.Close(); }
+    });
+
     private static T Find<T>(Control owner, string name) where T : Control =>
         Assert.Single(owner.GetVisualDescendants().OfType<T>(), control => control.Name == name);
 }

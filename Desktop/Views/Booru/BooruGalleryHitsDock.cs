@@ -105,7 +105,11 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
     {
         Name = "BooruGalleryHitsDock";
         ClipToBounds = true;
-        RowDefinitions = new RowDefinitions($"{DetailsDockRules.Head},*");
+        RowDefinitions =
+        [
+            new RowDefinition(BooruGalleryHitsDockPlan.HeaderHeight, GridUnitType.Pixel),
+            new RowDefinition(GridLength.Star)
+        ];
         Styles.Add(new Style(selector => selector.OfType<HitCell>())
         {
             Setters =
@@ -585,7 +589,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
         public bool CanHorizontallyScroll { get; set; }
         public bool CanVerticallyScroll { get; set; }
         public bool IsLogicalScrollEnabled => true;
-        public Size ScrollSize => new(0, DetailsDockRules.KeyStep);
+        public Size ScrollSize => new(0, Plan.RowStride > 0 ? Plan.RowStride : DetailsDockRules.KeyStep);
         public Size PageScrollSize => Viewport;
         public Size Extent { get; private set; }
         public Size Viewport { get; private set; }
@@ -613,7 +617,7 @@ internal sealed class BooruGalleryHitsDock : Grid, IDisposable
             double height = double.IsFinite(availableSize.Height) ? availableSize.Height : Bounds.Height;
             Plan = BooruGalleryHitsDockPlan.ForWidth(width, _owner._view, _owner.TileSize);
             Size viewport = new(width, height);
-            Size extent = new(width, Plan.Extent(_owner._rows.Length));
+            Size extent = new(width, Plan.ScrollExtent(_owner._rows.Length, height));
             Vector offset = new(0, Math.Clamp(_offset.Y, 0, Math.Max(0, extent.Height - viewport.Height)));
             bool changed = Viewport != viewport || Extent != extent || _offset != offset;
             Viewport = viewport;

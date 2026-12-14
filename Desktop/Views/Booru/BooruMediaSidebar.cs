@@ -453,11 +453,11 @@ internal sealed partial class BooruMediaSidebar : Grid, IDisposable
         string? file = post.Original?.Url is { IsAbsoluteUri: true } url
             ? Uri.UnescapeDataString(Path.GetFileName(url.AbsolutePath)) : null;
         string? format = FileFormat(post.Original?.Extension) ?? FileFormat(Path.GetExtension(file));
-        AddWrappedFact(Texts.T("media.fact.file"), format, "BooruMediaFile", file);
+        AddWrappedFact(Texts.T("media.fact.file"), format, "BooruMediaFile", file, shortFact: true);
         if (CreateSourceLink?.Invoke(source) is { } sourceLink)
-            facts.AddControl(Texts.T("booru.facts.source"), sourceLink);
+            facts.AddControl(Texts.T("booru.facts.source"), sourceLink, shortFact: true);
         else
-            facts.Add(Texts.T("booru.facts.source"), source, "BooruMediaSource");
+            facts.Add(Texts.T("booru.facts.source"), source, "BooruMediaSource", shortFact: true);
         BooruGalleryShown shown = BooruGalleryStatus.Shown(row, picture, sampleState, limits, preview);
         if (shown.Failed)
         {
