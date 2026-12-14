@@ -33,8 +33,13 @@ public sealed class RoundButtonSingleCircleTests
         List<string> users = [];
         foreach (string file in ProductFiles())
         {
-            string text = File.ReadAllText(file);
-            if (text.Contains("help-round", StringComparison.Ordinal) && !file.EndsWith("WorkspaceStyles.axaml", StringComparison.Ordinal)) users.Add(Path.GetFileName(file));
+            bool assignsHelpClass = file.EndsWith(".axaml", StringComparison.Ordinal)
+                ? XDocument.Load(file).Descendants().Attributes().Any(attribute =>
+                    attribute.Name.LocalName == "Classes.help-round"
+                    || attribute.Name.LocalName == "Classes" && attribute.Value.Split((char[]?)null,
+                        StringSplitOptions.RemoveEmptyEntries).Contains("help-round", StringComparer.Ordinal))
+                : File.ReadAllText(file).Contains("\"help-round\"", StringComparison.Ordinal);
+            if (assignsHelpClass) users.Add(Path.GetFileName(file));
         }
         Assert.Equal(["HelpButton.cs"], users.Order(StringComparer.Ordinal).ToArray());
         string help = string.Join("\n", File.ReadAllLines(Root("Desktop/Controls/HelpButton.cs")).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
