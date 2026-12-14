@@ -221,6 +221,9 @@ public sealed class CommandRouter : IDisposable
 
     public static bool IsNativeInput(object? source, Key key) => IsNativeInput(source, key, textSelection: true);
 
+    internal static bool IsNativeInputWithin(object? source, Key key, Visual owner) =>
+        IsNativeInput(source, key, textSelection: true, owner);
+
     /// <summary>
     /// True when only a selection in a read-only text keeps the key from a command (the key is no native input otherwise) and the gesture has no Ctrl or ⌘:
     /// a bare letter such as R does nothing to a selected post text, so the reader's "Rate and tag" must not be swallowed by it (audit 16.11.2026).
@@ -229,11 +232,12 @@ public sealed class CommandRouter : IDisposable
         (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) == 0
         && IsNativeInput(e.Source, e.Key) && !IsNativeInput(e.Source, e.Key, textSelection: false);
 
-    private static bool IsNativeInput(object? source, Key key, bool textSelection)
+    private static bool IsNativeInput(object? source, Key key, bool textSelection, Visual? owner = null)
     {
         if (source is not Visual visual) return false;
         foreach (var v in visual.GetSelfAndVisualAncestors())
         {
+            if (ReferenceEquals(v, owner)) break;
             if (PointerFocusReclaim.IsTextInput(v) || v is ScrollBar or MenuItem) return true;
             // Slider owns seek/navigation, not every possible effective gallery gesture.
             // Reserve arrows even with modifiers: this key-only policy is also used by

@@ -162,7 +162,7 @@ public sealed partial class MediaPage
     {
         _gridArrowSelectionPending = !e.Handled && !ShortcutService.IsCapturing
             && e.Source is Visual source && (ReferenceEquals(source, _grid) || _grid.IsVisualAncestorOf(source))
-            && !CommandRouter.IsNativeInput(e.Source, e.Key)
+            && !CommandRouter.IsNativeInputWithin(source, e.Key, _grid)
             && e.Key is Key.Left or Key.Right or Key.Up or Key.Down
             && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift;
     }
