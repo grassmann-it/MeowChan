@@ -109,7 +109,7 @@ internal sealed class ViewFlyout
                 if (!IsOpen || revision != _openRevision || Flyout.Target is not { } target) return;
                 IInputElement? focus = TopLevel.GetTopLevel(target)?.FocusManager?.GetFocusedElement();
                 if (focus is Visual focused && !ReferenceEquals(focus, _focusAtOpen) && !ReferenceEquals(focus, target)
-                    && focused is not TopLevel && !Surface.IsVisualAncestorOf(focused) && !focused.IsVisualAncestorOf(Surface)) return;
+                    && focused is not TopLevel && !OwnFocus(focused)) return;
                 Control? preferred = InitialEditor?.Invoke(target) is { } id ? EditorOf(id) : null;
                 (preferred is { IsEffectivelyEnabled: true } ? preferred : TabStops().FirstOrDefault())?.Focus(_method);
             }, DispatcherPriority.Loaded);
@@ -123,9 +123,12 @@ internal sealed class ViewFlyout
             if (!_restoreFocus || Flyout.Target is not { IsEffectivelyVisible: true } target) return;
             IInputElement? focus = TopLevel.GetTopLevel(target)?.FocusManager?.GetFocusedElement();
             if (focus is Control control && control is not TopLevel && control.IsAttachedToVisualTree()
-                && !ReferenceEquals(focus, focusAtOpen) && !Surface.IsVisualAncestorOf(control)) return;
+                && !ReferenceEquals(focus, focusAtOpen) && !OwnFocus(control)) return;
             target.Focus(WorkspaceFocusInput.Current == NavigationMethod.Pointer ? NavigationMethod.Pointer : _method);
         };
+
+        bool OwnFocus(Visual focused) => ReferenceEquals(focused, viewport)
+            || viewport.IsVisualAncestorOf(focused) || focused.IsVisualAncestorOf(viewport);
         Surface.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.KeyModifiers != KeyModifiers.None ||
