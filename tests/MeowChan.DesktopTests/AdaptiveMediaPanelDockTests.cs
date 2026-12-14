@@ -1907,9 +1907,6 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                 // This matrix uses a recording player and queue entries with synthetic paths. Decode a real
                 // poster for the stage so the info control has a picture corner to attach to.
                 using var posterFile = await ArchiveAttachmentMatchingTests.Fixture.CreateAsync(mismatch: false);
-                Bitmap poster = new(posterFile.Asset.Path);
-                panel.ShowPicture(poster, bitmap => bitmap.Dispose(), playable: true,
-                    double.PositiveInfinity, double.PositiveInfinity, mediumKey: panel.DescribedMediumKey, source: poster.PixelSize);
                 foreach ((MediaPanelSide side, MediaSidebarPlacement placement, int width, bool bottom) in new[]
                 {
                     (MediaPanelSide.Left, MediaSidebarPlacement.Right, 1920, false),
@@ -1925,7 +1922,11 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.Equal(bottom, panel.IsBottomDock);
                     if (!bottom) Assert.Equal(side == MediaPanelSide.Left ? 0 : 2, Grid.GetColumn(panel));
                     Assert.True(SidePanelDesignTests.ById<ToggleButton>(panel, "TaggingStageBarRating3").IsEffectivelyVisible);
-                    await BooruTestSupport.WaitAsync(() => ReferenceEquals(poster, panel.Picture.Source) && panel.InfoToggle.IsEffectivelyVisible,
+                    Bitmap poster = new(posterFile.Asset.Path);
+                    panel.ShowPicture(poster, bitmap => bitmap.Dispose(), playable: true,
+                        double.PositiveInfinity, double.PositiveInfinity, mediumKey: panel.DescribedMediumKey, source: poster.PixelSize);
+                    Settle(window, width, 900);
+                    await BooruTestSupport.WaitAsync(() => ReferenceEquals(poster, panel.Shown) && panel.InfoToggle.IsEffectivelyVisible,
                         "the facts control over the decoded Tagging preview");
                     Rect frame = panel.Frame.Bounds;
                     Assert.False(panel.FactsFlyout.IsOpen);
@@ -1933,6 +1934,7 @@ public sealed class AdaptiveMediaPanelDockTests : IDisposable
                     Assert.True(panel.FactsFlyout.IsOpen);
                     Assert.DoesNotContain(panel.FactsFlyout.Body, panel.GetVisualDescendants());
                     Assert.Equal(frame, panel.Frame.Bounds);
+                    Assert.Same(poster, panel.Shown);
                     ContextGestures.Click(panel.InfoToggle);
                     Assert.False(panel.FactsFlyout.IsOpen);
                 }

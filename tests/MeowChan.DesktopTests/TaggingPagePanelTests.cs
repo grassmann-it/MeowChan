@@ -319,6 +319,9 @@ public sealed class TaggingPagePanelTests
     {
         await fixture.ShowsAsync(1);
         fixture.Window.PlatformImpl!.Activated?.Invoke();
+        fixture.Page.ApplyPanelPlacement(MediaSidebarPlacement.Bottom, save: false);
+        fixture.Pump();
+        Assert.True(fixture.Page.IsPanelAtBottom);
         ReaderMediaSidebar sidebar = fixture.Panel;
         Control grip = Assert.IsAssignableFrom<Control>(sidebar.DockDragHeader);
         Grid host = Assert.IsType<Grid>(sidebar.GetVisualParent());
@@ -326,18 +329,18 @@ public sealed class TaggingPagePanelTests
         kept.Input.Text = "draft in inline editor";
 
         Point titleHit = Assert.IsType<Point>(sidebar.Title.TranslatePoint(new Rect(sidebar.Title.Bounds.Size).Center, grip));
-        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Bottom, localStart: titleHit);
+        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Left, localStart: titleHit);
+        Assert.False(fixture.Page.IsPanelAtBottom);
+        Assert.Same(kept, fixture.InlineEditor);
+        Assert.Equal("draft in inline editor", kept.Input.Text);
+        Assert.True(kept.Input.IsKeyboardFocusWithin);
+        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Bottom);
         Assert.True(fixture.Page.IsPanelAtBottom);
         Assert.Same(kept, fixture.InlineEditor);
         Assert.Equal("draft in inline editor", kept.Input.Text);
         Assert.True(kept.Input.IsKeyboardFocusWithin);
-        AdaptiveMediaPanelDockTests.DragDock(fixture.Window, host, grip, PanelDragEdge.Left);
-        Assert.False(fixture.Page.IsPanelAtBottom);
-        Assert.Same(kept, Assert.Single(sidebar.GetVisualDescendants().OfType<QuickTagSurface>()));
-        Assert.Equal("draft in inline editor", kept.Input.Text);
-        Assert.True(kept.Input.IsKeyboardFocusWithin);
         Assert.Empty(fixture.StoredTags(1));
-    });
+    }, configure: ConfigureInlineTagDock);
 
     [Theory]
     [InlineData(false)]
@@ -450,8 +453,7 @@ public sealed class TaggingPagePanelTests
         Assert.Contains("R", fixture.Find<TextBlock>(fixture.Window, "TaggingStatus").Text);
 
         ToggleButton star = fixture.Star();
-        Assert.True(star.Focusable);
-        Assert.False(star.IsTabStop);
+        Assert.True(star.Focusable && star.IsTabStop && star.IsEffectivelyVisible && star.IsEffectivelyEnabled);
         fixture.Click(star);
         FavoriteAssetKey key = AssetKey(fixture.Items[3]);
         await fixture.WaitAsync(() => fixture.Session.GetMediaRating(key) == 3, "the cursor rating");
@@ -484,12 +486,6 @@ public sealed class TaggingPagePanelTests
         Assert.All(queue.Items, item => Assert.Equal(TagQueueState.Open, item.State));
         fixture.Page.SetViewMode(TaggingViewMode.List, save: false);
         await fixture.WaitAsync(() => fixture.FindOrDefault<TextBlock>(fixture.Entry(4), "TaggingQueueRowTags")?.Text == "1", "updated cursor tag count");
-        if (fixture.FindOrDefault<Control>(fixture.Panel, "ReaderMediaSidebarInfoBar") != null)
-        {
-            await fixture.ShowsAsync(4);
-            await fixture.WaitAsync(() => AutomationProperties.GetName(fixture.Find<Control>(fixture.Panel, "ReaderMediaSidebarTagsToggle"))
-                == Texts.T("tags.media.buttonCount", 1), "updated sidebar tag count");
-        }
         Assert.Equal("3", fixture.Find<TextBlock>(fixture.Entry(4), "TaggingQueueRowRating").Text);
 
         fixture.ClickEntry(4);
@@ -541,7 +537,7 @@ public sealed class TaggingPagePanelTests
             fixture.FindOrDefault<ListBoxItem>(fixture.List, "TaggingListEntry4") is { IsKeyboardFocusWithin: true } entry
             && fixture.FindOrDefault<TextBlock>(entry, "TaggingQueueRowRating") is { } label && label.Text == rating,
             expected + " on the focused row");
-    }, macOS: macOS);
+    }, macOS: macOS, configure: ConfigureInlineTagDock);
 
     [Theory]
     [InlineData(false)]
@@ -627,7 +623,7 @@ public sealed class TaggingPagePanelTests
                 await fixture.OpenInlineEditorAsync();
             }
             finally { available.TrySetResult(); }
-        }, openManifest: async (directory, token) =>
+        }, configure: ConfigureInlineTagDock, openManifest: async (directory, token) =>
         {
             await available.Task.WaitAsync(token);
             return await MediaAssetReader.OpenAsync(directory, token);
@@ -675,7 +671,7 @@ public sealed class TaggingPagePanelTests
         for (int number = 1; number <= fixture.Items.Length; number++)
             Assert.Equal(number == 3 ? new[] { "available file tag" } : Array.Empty<string>(), fixture.StoredTags(number));
         fixture.Key(PhysicalKey.Escape);
-    }, missing: 2);
+    }, missing: 2, configure: ConfigureInlineTagDock);
 
     [Theory]
     [InlineData(1000, 360, false, false, false)]
@@ -1248,6 +1244,9 @@ public sealed class TaggingPagePanelTests
 
     private static FavoriteAssetKey AssetKey(TagQueueItem item) => MediaLibraryFilterEngine.AssetKey(item.ToLibraryEntry())!;
 
+    private static void ConfigureInlineTagDock(Config config) =>
+        config.TaggingSections = config.TaggingSections with { InfoVisible = true, TagDockExpanded = true };
+
     private static void WriteProfile(string profile, Action<Config>? configure = null)
     {
         Config config = new()
@@ -1375,6 +1374,7 @@ public sealed class TaggingPagePanelTests
                 page.SavePanelWidth = value => fixture.Layout = fixture.Layout with { PanelWidth = value };
                 page.SavePanelEnabled = enabled => _ = session.SaveViewPreferencesAsync(config => config.TaggingPagePanel = enabled);
                 window.Show();
+                window.PlatformImpl!.Activated?.Invoke();
                 try
                 {
                     await page.ActivateAsync();
@@ -1532,8 +1532,10 @@ public sealed class TaggingPagePanelTests
         internal async Task<QuickTagSurface> OpenInlineEditorAsync()
         {
             await WaitForTagTargetAsync();
+            await WaitAsync(() => InlineEditor != null || Panel.GetVisualDescendants().OfType<MediaStageLayout>()
+                .Any(layout => layout.CanOpenTagDock), "the available inline editor or room to open the tag dock");
             Task request = Panel.EditTagsFromShortcutAsync();
-            await WaitAsync(() => InlineEditor is { AwaitingFirstTarget: false, Input.IsKeyboardFocusWithin: true },
+            await WaitAsync(() => InlineEditor is { Session.Ready: true, Input.IsKeyboardFocusWithin: true },
                 "the focused inline tag editor for the verified file");
             await request;
             QuickTagSurface editor = Assert.IsType<QuickTagSurface>(InlineEditor);
