@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -309,10 +310,11 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Assert.True(host.IsVisualAncestorOf(state));
         Assert.Equal(Avalonia.Layout.HorizontalAlignment.Center, host.HorizontalAlignment);
         Assert.Equal(Avalonia.Layout.VerticalAlignment.Center, host.VerticalAlignment);
-        Control results = ById<Control>(view, "BooruResultScroll");
+        ScrollContentPresenter viewport = host.GetVisualAncestors().OfType<ScrollContentPresenter>().First();
+        Assert.True(ByName<ScrollViewer>(view, "BooruStateScroll").IsVisualAncestorOf(viewport));
         Assert.True(state.Bounds.Width > 0 && state.Bounds.Height > 0);
-        Assert.InRange(Math.Abs(In(state, view).Center.X - In(results, view).Center.X), 0, 1);
-        Assert.InRange(Math.Abs(In(state, view).Center.Y - In(results, view).Center.Y), 0, 1);
+        Assert.InRange(Math.Abs(In(state, view).Center.X - In(viewport, view).Center.X), 0, 1);
+        Assert.InRange(Math.Abs(In(state, view).Center.Y - In(viewport, view).Center.Y), 0, 1);
     }
 
     // A source with two paused watchers: the tab and the header button both say 2; the tooltip says none of them is active; a click
