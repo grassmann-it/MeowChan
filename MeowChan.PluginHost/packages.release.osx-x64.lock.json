@@ -4,9 +4,9 @@
     "net10.0": {
       "Microsoft.NET.ILLink.Tasks": {
         "type": "Direct",
-        "requested": "[10.0.11, )",
-        "resolved": "10.0.11",
-        "contentHash": "IBf7lbovvjGWVWXZX5cJ/cO0WXbId0Zq4BuSeT94mGZuOAP66oMeH9PTBZ9Jpp3Jb6jtK0qm/NyUbPRo1gC/wQ=="
+        "requested": "[10.0.12, )",
+        "resolved": "10.0.12",
+        "contentHash": "xi+BDjFpW+Sb+MHFHaH6Y/gV9I8BluFwRXc1QyCdoZbIK26eNiBeFuMTe/FMwc33G1wdHCyDg7CVTmb8OdQrMQ=="
       },
       "Microsoft.Data.Sqlite": {
         "type": "Transitive",
@@ -73,8 +73,8 @@
         "dependencies": {
           "Microsoft.Data.Sqlite": "[10.0.12, )",
           "Newtonsoft.Json": "[13.0.3, )",
-          "Serilog": "[4.0.2, )",
-          "NodaTime": "[3.3.6, )"
+          "NodaTime": "[3.3.6, )",
+          "Serilog": "[4.0.2, )"
         }
       },
       "meowchan.pluginsdk": {
