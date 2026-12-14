@@ -2557,7 +2557,7 @@
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
-    <Style Selector="Button.inspector-reply-toggle:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.inspector-reply-toggle:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.TextRole.Primary}" />
     </Style>
@@ -2573,7 +2573,7 @@
         <Setter Property="FontWeight" Value="Medium" />
         <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
-    <Style Selector="Button.inspector-reply-more:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.inspector-reply-more:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Accent}" />
     </Style>
@@ -5482,15 +5482,15 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
-    <Style Selector="Button.strip-scope-button:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.strip-tool-button:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.icon-only.strip-tool-button:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.strip-scope-button:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-tool-button:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.icon-only.strip-tool-button:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
-    <Style Selector="Button.strip-scope-button:pressed /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.strip-tool-button:pressed /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.icon-only.strip-tool-button:pressed /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.strip-scope-button:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-tool-button:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.icon-only.strip-tool-button:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.SelectionSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Accent}" />
     </Style>
@@ -5521,7 +5521,7 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
         <Setter Property="BorderThickness" Value="1" />
     </Style>
-    <Style Selector="ToggleButton.thread-strip-filter:not(:checked):not(.has-active-filters):pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="ToggleButton.thread-strip-filter:not(:checked):not(.has-active-filters):pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Hover}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.ControlBorder}" />
     </Style>
@@ -5668,13 +5668,13 @@
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.strip-filter-reset /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.strip-filter-reset:pointerover /template/ ContentPresenter#PART_ContentPresenter,
-                     Button.strip-filter-reset:pressed /template/ ContentPresenter#PART_ContentPresenter">
+                     Button.strip-filter-reset:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter,
+                     Button.strip-filter-reset:pressed:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
     </Style>
-    <Style Selector="Button.strip-filter-reset:pointerover">
+    <Style Selector="Button.strip-filter-reset:pointerover:not(:disabled)">
         <Setter Property="Foreground" Value="{DynamicResource Workspace.AccentHoverText}" />
     </Style>
 
@@ -5756,16 +5756,32 @@
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Opacity" Value="0.88" />
     </Style>
+    <Style Selector="Button.inspector-reply-toggle:disabled, Button.inspector-reply-more:disabled,
+                     Button.strip-scope-button:disabled, Button.strip-tool-button:disabled,
+                     Button.icon-only.strip-tool-button:disabled, Button.strip-filter-reset:disabled,
+                     Button.thread-strip-fav:disabled, ToggleButton.thread-strip-filter:disabled">
+        <Setter Property="Foreground" Value="{DynamicResource Workspace.Muted}" />
+        <Setter Property="Opacity" Value="0.75" />
+    </Style>
+    <Style Selector=":is(TopLevel).high-contrast Button.inspector-reply-toggle:disabled,
+                     :is(TopLevel).high-contrast Button.inspector-reply-more:disabled,
+                     :is(TopLevel).high-contrast Button.strip-scope-button:disabled,
+                     :is(TopLevel).high-contrast Button.strip-tool-button:disabled,
+                     :is(TopLevel).high-contrast Button.strip-filter-reset:disabled,
+                     :is(TopLevel).high-contrast Button.thread-strip-fav:disabled,
+                     :is(TopLevel).high-contrast ToggleButton.thread-strip-filter:disabled">
+        <Setter Property="Opacity" Value="1" />
+    </Style>
     <Style Selector="Button.thread-strip-fav /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="CornerRadius" Value="{DynamicResource Workspace.Shape.Radius.Control}" />
     </Style>
-    <Style Selector="Button.thread-strip-fav:pointerover">
+    <Style Selector="Button.thread-strip-fav:pointerover:not(:disabled)">
         <Setter Property="Opacity" Value="1" />
         <Setter Property="Foreground" Value="{DynamicResource Workspace.Text}" />
     </Style>
-    <Style Selector="Button.thread-strip-fav:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+    <Style Selector="Button.thread-strip-fav:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource Workspace.Overlay}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Workspace.Line.Strong}" />
         <Setter Property="BorderThickness" Value="1" />
