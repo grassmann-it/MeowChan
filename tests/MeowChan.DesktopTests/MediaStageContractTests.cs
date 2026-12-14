@@ -708,8 +708,10 @@ public sealed class MediaStageContractTests
                         else
                         {
                             Assert.True(post.Top >= barRect.Bottom - 0.5);
-                            double expected = landscapeSide ? LandscapeHeight()
-                                : DockStageMetrics.InfoSlotHeight(available);
+                            MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
+                            double tagDockHeight = stage.Children.OfType<MediaTagDock>()
+                                .SingleOrDefault(tags => tags.IsEffectivelyVisible)?.Bounds.Height ?? 0;
+                            double expected = landscapeSide ? LandscapeHeight() : available - stage.Sections.Bounds.Height - tagDockHeight;
                             Assert.Equal(expected, card.Height, 0.5);
                         }
                     }
