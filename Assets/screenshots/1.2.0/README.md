@@ -1,5 +1,7 @@
 # MeowChan 1.2.0 screenshots
 
+[Promo screenshots](#promo-screenshots) · [Release screenshots](#release-screenshots)
+
 ## Release screenshots
 
 These five preview scenes were captured on an earlier 1.2.0 release candidate in **Dark** mode at 1× (before OLED pure black and the auto-hiding stage overlay). The app window is 1920 × 1080 with the English UI, except scene 4 at 900 × 920 in German.
@@ -83,3 +85,178 @@ scripts/ui/release-gallery.sh \
 ```
 
 Detailed pipeline documentation: [docs/development/release-gallery.md](../../../docs/development/release-gallery.md).
+
+## Promo screenshots
+
+Captured on the 1.2.0 integration build r247 at 1× with live, safe-for-work content from 4chan /an/ and /p/ and Danbooru (General only). Third-party images and posts belong to their authors. S17 (Find similar) follows with the final build.
+
+| ID | Size | Theme | PNG |
+| --- | --- | --- | --- |
+| S01 | 1920x1080 | Dark | `promo-S01-reader.png` |
+| S02 | 1920x1080 | Dark | `promo-S02-dock.png` |
+| S03 | 1380x900 | Sepia | `promo-S03-calendar.png` |
+| S04 | 2560x1440 | Dark | `promo-S04-archive.png` |
+| S05 | 1920x1080 | Dark | `promo-S05-intake.png` |
+| S06 | 1920x1080 | Dark | `promo-S06-replies.png` |
+| S07 | 1920x1080 | Dark | `promo-S07-grid.png` |
+| S08 | 960x920 | Dark | `promo-S08-narrow.png` |
+| S09 | 1920x1080 | Dark | `promo-S09-opening.png` |
+| S10 | 1920x1080 | Light | `promo-S10-library.png` |
+| S11 | 1920x1080 | Dark | `promo-S11-stage.png` |
+| S12 | 1920x1080 | Dark | `promo-S12-tags.png` |
+| S13 | 1920x1080 | Dark | `promo-S13-origin.png` |
+| S14 | 1920x1080 | Dark | `promo-S14-gallery.png` |
+| S15 | 1920x1080 | Dark | `promo-S15-queue.png` |
+| S16 | 1380x900 | Dark | `promo-S16-walk.png` |
+| S17 | 1920x1080 | Dark | `promo-S17-similar.png` |
+| S18 | 1380x900 | Dark | `promo-S18-trash.png` |
+| S19 | 1920x1080 | Dark | `promo-S19-booru.png` |
+| S20 | 1920x1080 | Light | `promo-S20-save.png` |
+| S21 | 1920x1080 | Dark | `promo-S21-paste.png` |
+| S22 | 1920x1080 | Dark (soft)+Simba orange | `promo-S22-theme.png` |
+| S23 | 1920x1080 | Dark | `promo-S23-limit.png` |
+| S24 | 1920x1080 | Dark | `promo-S24-board.png` |
+
+[![Henry the grey cat filling the photo panel, his post with two birthday replies on the left, and the thread strip below.](promo-S01-reader.png)](promo-S01-reader.png)
+
+*Keep the whole thread in view.*
+
+*Den ganzen Thread im Blick behalten.*
+
+[![The Reader with the View menu open: show, arrange and dock threads and the media sidebar.](promo-S02-dock.png)](promo-S02-dock.png)
+
+*Arrange the Reader your way.*
+
+*Den Reader nach eigenem Geschmack anordnen.*
+
+[![The Sepia Archive with the Jump to day calendar open over a cat thread and a cat in autumn leaves.](promo-S03-calendar.png)](promo-S03-calendar.png)
+
+*Jump to a day in the thread.*
+
+*Zu einem Tag im Thread springen.*
+
+[![The Archive at 2560 × 1440 with Find in thread highlighting “saturation” beside a sunset in a car mirror.](promo-S04-archive.png)](promo-S04-archive.png)
+
+*Find a reply in a saved thread.*
+
+*Eine Antwort in einem gespeicherten Thread finden.*
+
+[![Downloads with a newly added penguin thread and its progress bar.](promo-S05-intake.png)](promo-S05-intake.png)
+
+*Paste a link to start watching.*
+
+*Link einfügen und beobachten.*
+
+[![Downloads details docked right: the cat video on the stage, the opening post and its replies below.](promo-S06-replies.png)](promo-S06-replies.png)
+
+*Read replies inside Downloads.*
+
+*Antworten direkt in Downloads lesen.*
+
+[![Downloads → Media with a misty valley photo on the stage beside the grid.](promo-S07-grid.png)](promo-S07-grid.png)
+
+*Open a photo above the grid.*
+
+*Ein Foto über dem Raster öffnen.*
+
+[![A narrow 960 × 920 window with the thread list above and the docked details below.](promo-S08-narrow.png)](promo-S08-narrow.png)
+
+*Keep the post in view in a narrow window.*
+
+*Im schmalen Fenster den Post im Blick behalten.*
+
+[![Downloads → Info with two foxes in the opening post and the watch and source cards.](promo-S09-opening.png)](promo-S09-opening.png)
+
+*Check the opening post.*
+
+*Den Eröffnungspost prüfen.*
+
+[![Light theme Media filtered by the tag landscape, a canyon photo in the sidebar and the tag list below.](promo-S10-library.png)](promo-S10-library.png)
+
+*Browse saved photos by tag.*
+
+*Gespeicherte Fotos nach Tag durchsuchen.*
+
+[![Media with a black cat in the sidebar after the controls faded out.](promo-S11-stage.png)](promo-S11-stage.png)
+
+*The controls fade away, the photo stays.*
+
+*Die Leisten blenden aus, das Foto bleibt.*
+
+[![Media with Henry selected, the tags window and cat, and numbered suggestions in the sidebar.](promo-S12-tags.png)](promo-S12-tags.png)
+
+*Tag a photo without leaving the grid.*
+
+*Ein Foto taggen, ohne das Raster zu verlassen.*
+
+[![Henry selected in Media with his post, two replies and Read in thread over the photo.](promo-S13-origin.png)](promo-S13-origin.png)
+
+*Go from a photo to its saved thread.*
+
+*Vom Foto zum gespeicherten Thread.*
+
+[![The Gallery with two foxes kissing in the snow above the filmstrip.](promo-S14-gallery.png)](promo-S14-gallery.png)
+
+*Browse the filmstrip.*
+
+*Den Filmstreifen durchblättern.*
+
+[![The Tagging queue with six Pallas’s cat photos, one finished, the next one in the sidebar.](promo-S15-queue.png)](promo-S15-queue.png)
+
+*Pick up the next untagged photo.*
+
+*Das nächste ungetaggte Foto aufnehmen.*
+
+[![A round Pallas’s cat in tagging mode with manul and portrait applied.](promo-S16-walk.png)](promo-S16-walk.png)
+
+*Finish one photo and move to the next.*
+
+*Ein Foto abschließen und weitergehen.*
+
+[![Find similar for Henry.jpg: the smaller copy henry-small.jpg found at 97 % similarity, with its size and dimensions.](promo-S17-similar.png)](promo-S17-similar.png)
+
+*Find smaller copies of the same photo.*
+
+*Kleinere Kopien desselben Fotos finden.*
+
+[![The Trash dialog with a field landscape preview and Restore.](promo-S18-trash.png)](promo-S18-trash.png)
+
+*Preview a file before restoring it.*
+
+*Eine Datei vor dem Wiederherstellen ansehen.*
+
+[![Danbooru Gallery with a painted black cat, source tags and the result tiles.](promo-S19-booru.png)](promo-S19-booru.png)
+
+*Keep the results beside the selected image.*
+
+*Ergebnisse neben dem gewählten Bild behalten.*
+
+[![Light theme Danbooru grid of black cats with two search tabs and Saved in details.](promo-S20-save.png)](promo-S20-save.png)
+
+*Save an original from a search.*
+
+*Ein Original aus einer Suche speichern.*
+
+[![Settings → Session and window with Submit URLs immediately on paste turned on.](promo-S21-paste.png)](promo-S21-paste.png)
+
+*Choose what happens when you paste.*
+
+*Festlegen, was beim Einfügen passiert.*
+
+[![Settings → Interface in Dark (soft) with an orange accent.](promo-S22-theme.png)](promo-S22-theme.png)
+
+*Choose a theme and adjust its colors.*
+
+*Ein Theme wählen und die Farben anpassen.*
+
+[![Rules review for board 4chan/an with a 10 MiB maximum file size.](promo-S23-limit.png)](promo-S23-limit.png)
+
+*Limit file size on one board.*
+
+*Dateigröße für ein Board begrenzen.*
+
+[![Select board threads for /an/ with a Title · Include · General rule, 16 of 150 selected.](promo-S24-board.png)](promo-S24-board.png)
+
+*Watch new threads by title.*
+
+*Neue Threads nach Titel beobachten.*
