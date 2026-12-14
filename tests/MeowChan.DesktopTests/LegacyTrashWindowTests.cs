@@ -1253,7 +1253,6 @@ public sealed class LegacyTrashWindowTests
             var list = Find<ListBox>(dialog, "LegacyTrashEntries");
             await BooruTestSupport.WaitAsync(() => list.ItemCount == 2, "both trash rows");
             var scroll = Find<ScrollViewer>(dialog, "LegacyTrashDetailScroll");
-            var recovery = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
 
             list.SelectedItem = present;
             await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Image,
@@ -1266,6 +1265,9 @@ public sealed class LegacyTrashWindowTests
             list.SelectedItem = missing;
             await BooruTestSupport.WaitAsync(() => dialog.CurrentPreviewStatusForTests == LegacyTrashWindow.PreviewStatus.Missing,
                 "the missing trash image state");
+            ContextGestures.Settle(dialog);
+            var recovery = Find<Expander>(dialog, "LegacyTrashRecoveryDetails");
+            Assert.True(recovery.IsEffectivelyVisible);
             recovery.IsExpanded = true;
             ContextGestures.Settle(dialog);
             Assert.Equal(before, scroll.Bounds.Size);
