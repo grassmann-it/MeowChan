@@ -2357,7 +2357,7 @@
         <Setter Property="Background" Value="{DynamicResource Workspace.MediaOverlayScrim}" />
     </Style>
     <Style Selector=":is(TopLevel).high-contrast Border.dock-controls-scrim">
-        <Setter Property="Background" Value="#16181D" />
+        <Setter Property="Background" Value="#F016181D" />
     </Style>
     <Style Selector=":is(TopLevel).high-contrast :is(Panel).dock-controls-overlay Border.media-section-drawer-surface">
         <Setter Property="Background" Value="{DynamicResource Workspace.Panel}" />
