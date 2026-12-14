@@ -779,6 +779,7 @@ internal sealed partial class ReaderMediaSidebar
         || _sectionLayout is { IsCompactDock: true } stage && InBar(stage, anchor);
 
     private bool HasBarPopup(bool includeToolTips = false) => _cancelTagEditor != null || _settingsMenu.IsOpen || FactsFlyout.IsOpen
+        || QuickTagPopover.Current is { IsOpen: true } tags && OwnsPopupAnchor(tags.Anchor)
         || ColorLabelEditor?.Flyout is MenuFlyout { IsOpen: true } || StageBar?.DirectColorEditor?.Flyout is MenuFlyout { IsOpen: true }
         || _sectionBar?.DirectColorEditor?.Flyout is MenuFlyout { IsOpen: true }
         || _sectionBar?.More?.ContextMenu is { IsOpen: true } || TopLevel.GetTopLevel(this)?.OpenedPopups.Any(p =>
