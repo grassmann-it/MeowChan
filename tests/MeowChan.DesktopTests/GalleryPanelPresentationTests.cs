@@ -268,7 +268,7 @@ public sealed class GalleryPanelPresentationTests
                 Assert.Equal(footer, ColorOf(info.Background));
                 MediaFactGrid[] facts = frame.GetVisualDescendants().OfType<MediaFactGrid>()
                     .Where(grid => grid.IsEffectivelyVisible).ToArray();
-                Assert.Equal(new[] { "GalleryPostFacts", "GalleryPostOriginFacts" }, facts.Select(grid => grid.Name));
+                Assert.Equal(new[] { "GalleryPostOriginFacts", "GalleryPostFacts" }, facts.Select(grid => grid.Name));
                 foreach (MediaFactGrid grid in facts)
                 {
                     var caption = Assert.IsType<TextBlock>(grid.Children[0]);
