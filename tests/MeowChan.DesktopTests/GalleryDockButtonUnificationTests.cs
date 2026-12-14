@@ -95,7 +95,9 @@ public sealed class GalleryDockButtonUnificationTests
             Assert.InRange(button.Bounds.Height, 31.5, 32.5);
         }
         ToggleButton gifPlayPause = FindLogical<ToggleButton>(viewer, "GalleryGifPlayPause");
-        Assert.Contains("icon-only", gifPlayPause.Classes);
+        Assert.Contains("icon-square", gifPlayPause.Classes);
+        Assert.Equal(WorkspaceMetrics.InputHeight, gifPlayPause.Width);
+        Assert.Equal(WorkspaceMetrics.InputHeight, gifPlayPause.Height);
         Assert.DoesNotContain("media-control", gifPlayPause.Classes);
     });
 

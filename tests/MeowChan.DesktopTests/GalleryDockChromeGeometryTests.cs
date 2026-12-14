@@ -24,7 +24,7 @@ using SkiaSharp;
 namespace MeowChan.DesktopTests;
 
 // F1 & F4 (dock-concept-fable-2026-12-06):
-// - Full-height docked side panel with shared WorkspaceMetrics.GalleryChromeGap across picture, panel, and dock
+// - Full-height docked side panel with an aligned resize grip between picture and panel
 //   at 1380, 1000, and 800 dip, both with visible and hidden footer.
 // - Floating insets on WorkspaceMetrics tokens and breakpoints defined in a single place (GalleryChromePlan).
 [Collection("Avalonia global state")]
@@ -48,7 +48,7 @@ public sealed class GalleryDockChromeGeometryTests
         Border info = Find<Border>(viewer, "GalleryOverlayInfo");
         GalleryFilmstrip filmstrip = viewer.Filmstrip;
 
-        // 1. Docked footer visible: panel spans full height; picture, dock, info, and bottom filmstrip end Gap before panel.
+        // 1. Docked footer visible: the picture, dock, info and bottom filmstrip align with the splitter.
         viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: false, AutoHideControls: false));
         Layout(host);
 
@@ -61,6 +61,7 @@ public sealed class GalleryDockChromeGeometryTests
         Rect chromeRect = RectIn(chrome, viewer);
         Rect infoRect = RectIn(info, viewer);
         Rect filmstripRect = RectIn(filmstrip, viewer);
+        Rect splitterRect = RectIn(viewer.PanelSplitter, viewer);
 
         Assert.True(panel.IsEffectivelyVisible);
         Assert.True(chrome.IsEffectivelyVisible);
@@ -70,15 +71,16 @@ public sealed class GalleryDockChromeGeometryTests
         AssertNear(viewerW - Gap, panelRect.Right, $"docked panel right at {width}");
         AssertNear(viewerH - Gap, panelRect.Bottom, $"docked panel bottom at {width}");
         AssertNear(Gap, panelRect.Top, $"docked panel top at {width}");
-        AssertNear(panelRect.Left - Gap, viewportRect.Right, $"viewport right vs panel left at {width}");
-        AssertNear(panelRect.Left - Gap, chromeRect.Right, $"dock chrome right vs panel left at {width}");
+        AssertNear(GalleryViewer.PanelSplitterWidth, splitterRect.Width, $"splitter width at {width}");
+        AssertNear(panelRect.Left, splitterRect.Right, $"splitter right vs panel left at {width}");
+        AssertNear(splitterRect.Left, viewportRect.Right, $"viewport right vs splitter at {width}");
         AssertNear(viewportRect.Right, chromeRect.Right, $"dock chrome right flush with picture at {width}");
         AssertNear(Gap, chromeRect.Left, $"dock chrome left at {width}");
-        AssertNear(panelRect.Left - Gap, infoRect.Right, $"info right vs panel left at {width}");
+        AssertNear(splitterRect.Left, infoRect.Right, $"info right vs splitter at {width}");
         AssertNear(panelRect.Bottom, infoRect.Bottom, $"dock bottom flush with panel bottom at {width}");
-        AssertNear(panelRect.Left - Gap, filmstripRect.Right, $"bottom filmstrip right vs panel left at {width}");
+        AssertNear(splitterRect.Left, filmstripRect.Right, $"bottom filmstrip right vs splitter at {width}");
 
-        // 2. Overlay footer visible: panel keeps full height; overlay footer stays in Col 0 and ends Gap before panel.
+        // 2. Overlay footer visible: panel keeps full height and the footer stays in the picture column.
         viewer.ConfigurePlayback(new GalleryPlaybackPreferences(OverlayControls: true, AutoHideControls: true));
         SetOverlayHidden(viewer, false, host);
         StackPanel footer = Find<StackPanel>(viewer, "GalleryOverlayFooter");
@@ -91,7 +93,7 @@ public sealed class GalleryDockChromeGeometryTests
         Assert.True(footer.IsEffectivelyVisible);
         AssertNear(viewerW - Gap, overlayPanelVisible.Right, $"overlay-visible docked panel right at {width}");
         AssertNear(viewerH - Gap, overlayPanelVisible.Bottom, $"overlay-visible docked panel bottom at {width}");
-        AssertNear(overlayPanelVisible.Left - Gap, overlayChrome.Right, $"overlay chrome right vs panel left at {width}");
+        AssertNear(overlayPanelVisible.Left - GalleryViewer.PanelSplitterWidth, overlayChrome.Right, $"overlay chrome right vs splitter at {width}");
         AssertNear(overlayPanelVisible.Bottom, overlayInfo.Bottom, $"overlay footer bottom flush with panel bottom at {width}");
         Assert.True(overlayFooterRect.Right <= overlayPanelVisible.Left + Tolerance,
             $"Overlay footer ({overlayFooterRect.Right:0.##}) must not overlap docked panel ({overlayPanelVisible.Left:0.##}).");
@@ -107,7 +109,7 @@ public sealed class GalleryDockChromeGeometryTests
         AssertNear(overlayPanelVisible.Top, overlayPanelHidden.Top, $"panel top invariant when footer hides at {width}");
         AssertNear(overlayPanelVisible.Right, overlayPanelHidden.Right, $"panel right invariant when footer hides at {width}");
         AssertNear(overlayPanelVisible.Bottom, overlayPanelHidden.Bottom, $"panel bottom invariant when footer hides at {width}");
-        AssertNear(overlayPanelHidden.Left - Gap, hiddenViewportRect.Right, $"viewport right vs panel left when footer hides at {width}");
+        AssertNear(overlayPanelHidden.Left - GalleryViewer.PanelSplitterWidth, hiddenViewportRect.Right, $"viewport right vs splitter when footer hides at {width}");
     });
 
     [Fact]
