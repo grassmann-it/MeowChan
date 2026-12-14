@@ -349,9 +349,7 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
     {
         int prefix = 0;
         while (prefix < count && prefix < _entries.Count
-            && _entries[prefix] is GalleryEntry previous && previous.EntryKey == entries[prefix].EntryKey && previous.Asset == entries[prefix].Asset
-            && previous.Attachment?.Width == entries[prefix].Attachment?.Width
-            && previous.Attachment?.Height == entries[prefix].Attachment?.Height) prefix++;
+            && _entries[prefix] is GalleryEntry previous && SamePresentation(previous, entries[prefix])) prefix++;
         if (prefix < _entries.Count)
         {
             // Preserve the keyboard cursor when a changed capture actually replaces the preview sequence.
@@ -373,6 +371,13 @@ internal sealed partial class InspectorMediaGrid : MountedListBox
             _entries.AddRange(entries.Skip(prefix).Take(count - prefix));
         RefreshTileNames();
     }
+
+    private static bool SamePresentation(GalleryEntry previous, GalleryEntry next) =>
+        previous.EntryKey == next.EntryKey && previous.Asset == next.Asset && previous.Attachment == next.Attachment
+        && previous.SourceTitle == next.SourceTitle && previous.ThreadUrl == next.ThreadUrl
+        && previous.Post?.Html == next.Post?.Html && previous.Post?.Author == next.Post?.Author
+        && previous.Post?.Subject == next.Post?.Subject && previous.Post?.PostedAt == next.Post?.PostedAt
+        && previous.Post?.IsDeleted == next.Post?.IsDeleted;
 
     internal void ClearEntries()
     {

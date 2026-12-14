@@ -111,7 +111,8 @@ public partial class MainWindow
     {
         bool fromStage = InspectorMediaStage is { IsEffectivelyVisible: true } stage
             && (ReferenceEquals(anchor, stage) || InspectorMediaStageHost.IsVisualAncestorOf(anchor));
-        bool Current() => current() && CanPresentInspectorMedia(entry) && MediaFileActions.IsPresent(entry)
+        bool Current() => current() && CanPresentInspectorMedia(entry)
+            && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp) && MediaFileActions.IsPresent(entry)
             && _session.AllowsLocalMediaThread(entry.Key.Thread)
             && (!fromStage || InspectorMediaStage is { IsLocalPictureExposed: true, IsShowingStalePicture: false });
         void Step(int delta)

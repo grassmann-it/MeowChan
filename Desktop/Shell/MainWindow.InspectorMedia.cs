@@ -722,7 +722,10 @@ public partial class MainWindow
             if (_inspectorMediaRead == null) ApplyInspectorMediaEntries();
             return;
         }
-        if (_inspectorMediaStamp?.Content != stamp.Content || _inspectorMediaOnly != InspectorMediaOnly) ClearInspectorMedia();
+        if (_inspectorMediaStamp is { } previous &&
+            (previous.Directory != stamp.Directory || previous.Content != stamp.Content && filters.AppliesTo(stamp.Thread)
+                || _inspectorMediaOnly != InspectorMediaOnly))
+            ClearInspectorMedia();
         else CancelInspectorMediaRead();
         _inspectorMediaStamp = stamp;
         _inspectorMediaOnly = InspectorMediaOnly;

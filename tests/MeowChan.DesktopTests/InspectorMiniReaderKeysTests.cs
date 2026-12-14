@@ -956,6 +956,37 @@ public sealed class InspectorMiniReaderKeysTests : IDisposable
         return (media, StageBarOf(host));
     }
 
+    [Theory]
+    [InlineData(ThreadPreviewPlacement.Right)]
+    [InlineData(ThreadPreviewPlacement.Bottom)]
+    public Task LocalMediaStageDecodesWhileBothPostsPreviewSlotsAreOccupied(ThreadPreviewPlacement placement) =>
+        RunAsync(async (window, downloads, _) =>
+        {
+            window.PlatformImpl!.Resize(new Size(1920, 1040), WindowResizeReason.User);
+            downloads.CallWindow("OpenWorkspaceDetails");
+            downloads.SelectInspectorTab("InspectorMediaTab");
+            InspectorMediaGrid media = downloads.Find<InspectorMediaGrid>("InspectorMediaGrid");
+            await UntilAsync(downloads, () => media.ItemCount == 6, "local Media tiles");
+            TaskCompletionSource<bool> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            ThumbnailDecodeGate gate = window.InspectorSplitPreviewGate;
+            Task<bool>[] held = Enumerable.Range(0, ThumbnailDecodeGate.InspectorPostMediaSlots)
+                .Select(slot => gate.RunAsync(ThumbnailDecodePriority.Image, () => release.Task, CancellationToken.None)).ToArray();
+            try
+            {
+                Assert.Equal(0, gate.Free);
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                media.SelectAndReveal(1);
+                await UntilAsync(downloads, () => window.InspectorMediaStage is { Shown: not null, IsShowingStalePicture: false },
+                    "the selected local image while the Posts preview queue remains full", milliseconds: 300);
+                Assert.True(elapsed.ElapsedMilliseconds < 300, $"Clicked local file after {elapsed.ElapsedMilliseconds} ms");
+            }
+            finally
+            {
+                release.TrySetResult(true);
+                await Task.WhenAll(held);
+            }
+        }, configure: config => config.ThreadPreviewPlacement = placement);
+
     private static MediaStageBar StageBarOf(Control stageHost)
     {
         MediaStageBar bar = Assert.Single(stageHost.GetVisualDescendants().OfType<MediaStageBar>());

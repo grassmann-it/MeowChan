@@ -28,6 +28,7 @@ public partial class MainWindow
 {
     internal ReaderMediaSidebar? InspectorMediaStage { get; private set; }
     internal ReaderInlineVideoSlot? InspectorMediaStageVideo { get; private set; }
+    private (ReaderMediaSidebar View, ReaderInlineVideoSlot Video)? _preparedInspectorStage;
     // r93: a video handed over from the Posts stage before the Media stage existed.
     private InlineVideoResume? _pendingInspectorStageResume;
     private MediaStageBar? _inspectorStageBar;
@@ -43,6 +44,8 @@ public partial class MainWindow
     private readonly MiddleClickTracker _inspectorStageMiddleClick = new();
     private readonly WheelSteps _inspectorStageWheel = new();
     private DispatcherTimer? _inspectorMediaStageUpdate;
+    private readonly ThumbnailDecodeGate _inspectorStagePreviewGate = new(1);
+    private InspectorVideoPosters? _inspectorStageVideoPosters;
     private GalleryEntry? _inspectorStagedEntry;
     private bool _inspectorStageGalleryOpening;
     private GalleryFitPreferences _inspectorStageFit;
@@ -127,7 +130,7 @@ public partial class MainWindow
     private void LocalizeInspectorMediaStage()
     {
         InspectorMediaStageGrip.SetText(Texts.T("detail.stageResize"), Texts.T("detail.stageResizeHint"));
-        if (InspectorMediaStage is { } stage)
+        if ((InspectorMediaStage ?? _preparedInspectorStage?.View) is { } stage)
         {
             stage.Localize();
             CommandBindings.Apply(stage.Open, "gallery.open", iconOnly: true);
@@ -159,6 +162,7 @@ public partial class MainWindow
         bool fits = tabVisible && InspectorStageFits(bottom, slotSize.Width, slotSize.Height);
         bool hasSelection = InspectorMediaGrid.IsVisible && InspectorMediaGrid.PreviewSelection != null;
         bool showStage = fits && hasSelection;
+        if (fits && InspectorMediaGrid.IsVisible && !hasSelection) PrepareInspectorMediaStage(slotSize);
         bool wasSplit = wasShowing || gridInSplitSlot;
         bool returnFocus = !showStage && (InspectorMediaStageHost.IsKeyboardFocusWithin || InspectorMediaStageGrip.IsFocused);
         (int Index, double Offset)? scrollAnchor = wasSplit != showStage ? InspectorMediaGrid.CaptureScrollAnchor() : null;
@@ -348,6 +352,21 @@ public partial class MainWindow
     private void EnsureInspectorMediaStage()
     {
         if (InspectorMediaStage != null) return;
+        PrepareInspectorMediaStage(null);
+        var (view, video) = _preparedInspectorStage!.Value;
+        _preparedInspectorStage = null;
+        InspectorMediaStage = view;
+        InspectorMediaStageVideo = video;
+        if (_pendingInspectorStageResume is { } handedOver)
+        {
+            _pendingInspectorStageResume = null;
+            video.ResumeWhenOffered(handedOver);
+        }
+    }
+
+    private void PrepareInspectorMediaStage(Size? premeasure)
+    {
+        if (InspectorMediaStage != null || _preparedInspectorStage != null) return;
         DispatcherTimer update = new() { Interval = TimeSpan.FromMilliseconds(InspectorVideoPosters.ResizeDelayMilliseconds) };
         update.Tick += (_, _) =>
         {
@@ -466,25 +485,27 @@ public partial class MainWindow
 
         _inspectorStageBar = navigation;
         _inspectorMediaStageUpdate = update;
-        InspectorMediaStageVideo = video;
-        if (_pendingInspectorStageResume is { } handedOver)
-        {
-            _pendingInspectorStageResume = null;
-            video.ResumeWhenOffered(handedOver);
-        }
-        InspectorMediaStage = view;
+        _preparedInspectorStage = (view, video);
         InspectorMediaStageHost.Children.Add(content);
+        if (premeasure is { } slot) content.Measure(slot);
     }
 
     private bool CanPresentInspectorMedia(GalleryEntry entry) => InspectorMediaBody.IsEffectivelyVisible
-        && ActiveInspectorTab == InspectorDetailTab.Media && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp)
+        && ActiveInspectorTab == InspectorDetailTab.Media && DownloadsTabs.SelectedIndex == 0
+        && CanShowInspectorPreviews() && _restoreCompleted
+        && _inspectorMediaStamp is { } stamp && stamp.Thread == entry.Key.Thread
+        && (_sessionRowsApplying
+            // Row reconciliation temporarily withholds the selection from commands.
+            // The stage still owns the last published selection until reconciliation completes.
+            ? _inspectorSelectionWatch == stamp.Watch && _inspectorSelectionThread == stamp.Thread
+            : SelectedThreads() is [var row] && row.WatchId == stamp.Watch && row.Snapshot.Id == stamp.Thread)
         && InspectorMediaGrid.PreviewAllowed?.Invoke(entry) == true;
 
     private bool CanPresentInspectorStage(GalleryEntry entry) => InspectorMediaStageHost.IsEffectivelyVisible
         && CanPresentInspectorMedia(entry);
 
     private bool InspectorStageIsCurrent(GalleryEntry entry) => !_isClosing && ReferenceEquals(entry, _inspectorStagedEntry)
-        && CanPresentInspectorStage(entry);
+        && CanPresentInspectorStage(entry) && _inspectorMediaStamp is { } stamp && CanActivateInspectorThread(stamp);
 
     private void RefreshInspectorStagedEntry()
     {
@@ -534,7 +555,8 @@ public partial class MainWindow
             view.SetBottomVideoEntry(key, entry);
             UpdateInspectorStagePost();
             PresentInspectorStageBar();
-            QueueInspectorStageUpdate();
+            LoadInspectorStagePicture();
+            PlayInspectorStageVideo();
         }
         PresentInspectorMediaPosition();
     }
@@ -551,7 +573,7 @@ public partial class MainWindow
             : stage.Bounds.Width;
         double room = stage.Bounds.Width - pictureWidth;
         _inspectorStageInfoFits = _inspectorStageBeside && InspectorMediaGrid.Bounds.Width >= 336
-            && entry != null && InspectorStageIsCurrent(entry)
+            && entry != null && CanPresentInspectorStage(entry)
             && view is { IsLocalPictureExposed: true, IsShowingStalePicture: false }
             && room >= _config.InspectorMediaInfoWidth + DetailsDockRules.Grip;
         bool shows = _inspectorStageInfoFits && !_inspectorStageInfoHidden;
@@ -799,8 +821,19 @@ public partial class MainWindow
 
     private void LoadInspectorStagePicture()
     {
-        if (InspectorMediaStage is not { } view || _inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)) return;
+        if (_inspectorStageLoad != null || InspectorMediaStage is not { } view
+            || _inspectorStagedEntry is not { } entry || !CanPresentInspectorStage(entry)) return;
         Size box = view.Frame.Bounds.Size;
+        if ((box.Width < 1 || box.Height < 1) && _inspectorStageAttempt == null)
+        {
+            // The first click admits a foreground read before arranging the split.
+            // The subsequent arrange can refine the decode size without hiding it.
+            Size slot = InspectorPreviewSlot.Bounds.Size;
+            double share = _config.InspectorStagePercent(_downloadsDetailsAtBottom, !_inspectorStageBeside) / 100d;
+            double height = _inspectorStageBeside ? slot.Height : (slot.Height - DetailsDockRules.Grip) * share;
+            double width = _inspectorStageBeside ? (slot.Width - DetailsDockRules.Grip) * share : slot.Width;
+            box = new Size(width, height - MediaStageBar.Height40);
+        }
         if (box.Width < 1 || box.Height < 1) return;
         double scale = RenderScaling;
         var target = ReaderMediaSidebarRules.PhysicalTarget(box, scale);
@@ -810,8 +843,6 @@ public partial class MainWindow
         _inspectorStageAttempt = attempt;
 
         ReaderMediaLoadTicket ticket = view.Load.Begin(key, target);
-        _inspectorStageLoad?.Cancel();
-        _inspectorStageLoad = null;
         if (ticket.UpToDate) return;
 
         _inspectorStageLoad = new CancellationTokenSource();
@@ -822,12 +853,20 @@ public partial class MainWindow
         {
             try
             {
-                await LoadInspectorPictureAsync(view, entry, key, box, scale, ticket, _inspectorStageFit, Current, request.Token);
+                // A clicked tile has a dedicated slot. Posts previews and speculative
+                // posters may occupy their own slots while downloads arrive.
+                await InspectorStagePicture.LoadAsync(view, entry, key, box, scale, ticket, _inspectorStageFit, Current,
+                    request.Token, _inspectorStagePreviewGate,
+                    _inspectorStageVideoPosters ??= new(_inspectorStagePreviewGate));
                 if (Current()) PresentInspectorStageBar();
             }
             finally
             {
-                if (ReferenceEquals(_inspectorStageLoad, request)) _inspectorStageLoad = null;
+                if (ReferenceEquals(_inspectorStageLoad, request))
+                {
+                    _inspectorStageLoad = null;
+                    if (view.Frame.Bounds.Size != box || RenderScaling != scale) QueueInspectorStageUpdate();
+                }
                 request.Dispose();
             }
         }, "inspector.stage-picture");
