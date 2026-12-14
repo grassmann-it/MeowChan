@@ -219,16 +219,15 @@ public sealed class MediaLibraryBadgeTests : IDisposable
     }
 
     [Fact]
-    public void MediaPageCentersThePictureAndUsesItsCornersUntilItGetsTooNarrow() => BooruComponentDispatcher.Run(() =>
+    public void MediaPageCentersThePictureAndAnchorsMarksToTheTileSlot() => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         Assert.Equal(MediaBadgeAnchor.Picture, MediaBadgeOptions.MediaPage.Anchor);
         foreach (double aspect in new[] { 2d / 3, 16d / 9, 1, 0.4 })
         {
             var tile = Lay(aspect, true, MediaBadgeOptions.MediaPage);
-            Rect picture = MediaSlotGeometry.Letterbox(new Size(174, 120), aspect);
-            Rect frame = picture.Width < 72 ? new Rect(0, 0, 174, 120) : picture;
-            Assert.Equal(new Rect(0, 0, 174, 120), tile.Badges);
+            Rect frame = new(0, 0, 174, 120);
+            Assert.Equal(frame, tile.Badges);
             Assert.Equal(frame.Right, tile.Check.Right, 0);
             Assert.Equal(frame.Top, tile.Check.Top, 0);
             Assert.Equal(new Point(87, 60), tile.Play.Center);
@@ -270,9 +269,9 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             Assert.Equal(new Thickness(2), ring.BorderThickness);
             Assert.Equal(new CornerRadius(0), ring.CornerRadius);
             Assert.Equal(frame.Bounds.Width, ring.Bounds.Width, 1);
-            Assert.Equal(WorkspaceMetrics.Space4, view.FavoriteToggleButton.Bounds.Top);
-            Assert.Equal(WorkspaceMetrics.Space4, view.FavoriteToggleButton.Bounds.Left);
-            Assert.Equal(WorkspaceMetrics.Space4, check.Bounds.Top);
+            Assert.Equal(6, view.FavoriteToggleButton.Bounds.Top);
+            Assert.Equal(6, view.FavoriteToggleButton.Bounds.Left);
+            Assert.Equal(6, check.Bounds.Top);
 
             MediaLibraryTileRow rebound = new(new MediaLibraryTile(missing, [missing]), 1);
             view.DataContext = rebound;
@@ -283,7 +282,7 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                 Assert.Same(rebound, view.DataContext);
                 Assert.Equal(view.Appearance.PreviewHeight, slot.Bounds.Height);
                 PlacedBadge flag = Assert.Single(badges.Plan.Badges, mark => mark.Badge.Id == MediaBadgeId.Missing);
-                Assert.Equal(WorkspaceMetrics.Space4, check.Bounds.Top);
+                Assert.Equal(6, check.Bounds.Top);
                 Assert.True(flag.Bounds.Left - check.Bounds.Right >= WorkspaceMetrics.Space4 - 0.5,
                     $"{size}: selection check {check.Bounds} keeps no gap to the corner badge {flag.Bounds}.");
             }
@@ -344,7 +343,7 @@ public sealed class MediaLibraryBadgeTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void TheSelectionRingRetainsItsInnerGapAndTracksGridFocusInBothThemes(bool dark) => BooruComponentDispatcher.Run(() =>
+    public void TheTileGridSelectionOutlineTracksFocusInBothThemes(bool dark) => BooruComponentDispatcher.Run(() =>
     {
         using IDisposable platform = BooruReviewTestPlatform.Enter();
         MediaLibraryTileView view = new() { DataContext = Row(Entry()) };
@@ -362,12 +361,14 @@ public sealed class MediaLibraryBadgeTests : IDisposable
             Color Stroke(Border border) => Assert.IsAssignableFrom<ISolidColorBrush>(border.BorderBrush).Color;
 
             Assert.True(outside.Focus(NavigationMethod.Tab));
-            Assert.Equal(Token("Workspace.Muted"), Stroke(ring));
+            Assert.Equal(Token("Workspace.Accent"), Stroke(ring));
+            Assert.Contains("tile-grid-outline", ring.Classes);
             Assert.Equal(new CornerRadius(0), ring.CornerRadius);
             Assert.Equal(new Thickness(2), ring.BorderThickness);
             Border gap = Assert.IsType<Border>(ring.Child);
             Assert.Equal(new Thickness(1), gap.BorderThickness);
             Assert.Equal(Token("Workspace.Elevation.E0"), Stroke(gap));
+            Assert.False(gap.IsVisible);
             Assert.Equal(1d, ring.Opacity);
 
             Assert.True(item.Focus(NavigationMethod.Pointer));

@@ -346,11 +346,11 @@ public sealed class MediaPageSelectionLayoutTests
                 "MediaSelectionExport", "MediaSelectionContactSheet", "MediaSelectionCopyTable", "MediaCheckCollection",
                 "MediaSelectionInvert", "MediaSelectionMore"];
             Assert.Equal(declared.Order(StringComparer.Ordinal), actions.Children.Select(child => child.Name).Order(StringComparer.Ordinal));
-            string[] inline = width == 1440
-                ? ["MediaSelectionGallery", "MediaSelectionCopyTable", "MediaSelectionContactSheet", "MediaSelectionInvert"]
-                : ["MediaSelectionGallery", "MediaSelectionCopyTable"];
-            Assert.Equal(inline, actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
+            Assert.Equal(new[] { "MediaSelectionGallery" }, actions.Children.Where(child => child.IsEffectivelyVisible && child.Name != "MediaSelectionMore")
                 .Select(child => child.Name));
+            Assert.Contains("media.selection.copy-table", page.SelectionMoreIds);
+            Assert.Contains("media.selection.contact-sheet", page.SelectionMoreIds);
+            Assert.Contains("media.selection.invert", page.SelectionMoreIds);
             Assert.Equal(32, row.Bounds.Height);
             Assert.Equal(before, fixture.Grid.TranslatePoint(default, page)!.Value.Y);
             Assert.False(chipRow.IsEffectivelyVisible);

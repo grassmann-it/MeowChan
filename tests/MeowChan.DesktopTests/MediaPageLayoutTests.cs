@@ -287,8 +287,10 @@ public sealed class MediaPageLayoutTests : IDisposable
         Assert.Equal(full.CellHeight - MediaTileMetrics.SourceLine, noSource.CellHeight);
         Assert.Equal(full.CellHeight - MediaTileMetrics.DetailsLine, noDetails.CellHeight);
         Assert.Equal(full.CellHeight - MediaTileMetrics.NameLine - MediaTileMetrics.SourceLine - MediaTileMetrics.DetailsLine, bare.CellHeight);
-        Assert.Equal(full.CellHeight + 4, MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All, 12).CellHeight);
-        Assert.Equal(full.PictureWidth - 4, MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All, 12).PictureWidth);
+        MediaTileAppearance widerGap = MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.All, 12);
+        Assert.Equal(full.PictureWidth - 4, widerGap.PictureWidth);
+        Assert.Equal(full.PreviewHeight - 4 * (2d / 3), widerGap.PreviewHeight, 6);
+        Assert.Equal(full.CellHeight + 4 - 4 * (2d / 3), widerGap.CellHeight, 6);
         // The corner marks do not change the cell: the tag count and the queue mark sit on the picture.
         Assert.Equal(medium.CellHeight, MediaTileMetrics.For(MediaTileSize.Medium, MediaTileCaption.Name | MediaTileCaption.Source).CellHeight);
         Assert.True(medium.Shows(MediaTileCaption.TagCount) && !bare.Shows(MediaTileCaption.TagCount));
@@ -514,7 +516,7 @@ public sealed class MediaPageLayoutTests : IDisposable
         LayoutMenuRow bottomRow = shortMenu.Find(MediaLayoutMenu.PanelPlacementBottomId)!;
         Assert.True(bottomRow.Checked); // keeps showing the chosen state while explaining why it does not fit
         Assert.False(bottomRow.Enabled);
-        Assert.Equal(Texts.T("media.layout.panelPlacement.needsHeight", 464), bottomRow.DisabledReason);
+        Assert.Equal(Texts.T("media.layout.panelPlacement.needsHeight", 474), bottomRow.DisabledReason);
         Assert.Equal(bottomRow.DisabledReason, MediaLayoutMenu.PlacementDisabledReason(MediaPanelKeys.PlacementBottomCommandId, MediaPageLayout.Standard, shortRoom));
         LayoutMenuRow topRow = shortMenu.Find(MediaLayoutMenu.PanelPlacementTopId)!;
         Assert.False(topRow.Enabled);
