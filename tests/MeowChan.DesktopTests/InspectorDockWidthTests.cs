@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using MeowChan.Desktop;
+using MeowChan.Desktop.Controls.Docking;
 using MeowChan.Desktop.Motion;
 using MeowChan.Desktop.Updates;
 
@@ -74,7 +75,7 @@ public sealed class InspectorDockWidthTests
             Grid grid = fixture.Find<Grid>("WorkspaceContentGrid");
             BooruReviewTestPlatform.Resize(fixture.Window, 1280);
             fixture.Layout();
-            Assert.Equal(grid.Bounds.Width - 488, column.MaxWidth);
+            Assert.Equal(grid.Bounds.Width - 480 - PanelResizeGrip.DockGap, column.MaxWidth);
             Assert.True(grid.ColumnDefinitions[0].ActualWidth >= 480);
             Assert.Equal(1200, column.Width.Value);
             BooruReviewTestPlatform.Resize(fixture.Window, 1920);
@@ -135,7 +136,8 @@ public sealed class InspectorDockWidthTests
                 setPlacement.Invoke(fixture.Window, [placement]);
                 fixture.Layout();
                 Assert.Equal(480, work.ColumnDefinitions[Grid.GetColumn(inspector)].ActualWidth, 0);
-                Assert.True(list.Bounds.Width >= 860);
+                double availableListWidth = work.Bounds.Width - 480 - PanelResizeGrip.DockGap;
+                Assert.InRange(list.Bounds.Width, availableListWidth - 1, availableListWidth + 1);
                 double titleWidth = title.ActualWidth;
 
                 stored.SetValue(fixture.Window, 560d);
