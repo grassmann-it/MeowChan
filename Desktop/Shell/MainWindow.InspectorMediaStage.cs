@@ -553,9 +553,10 @@ public partial class MainWindow
                 ? () => InspectorStageIsCurrent(entry) ? ExternalLauncher.OpenAsync(uri.AbsoluteUri) : Task.CompletedTask
                 : null), entry.Post?.PostId);
             view.SetBottomVideoEntry(key, entry);
+            // Start the foreground decode before updating the rest of the stage chrome.
+            LoadInspectorStagePicture();
             UpdateInspectorStagePost();
             PresentInspectorStageBar();
-            LoadInspectorStagePicture();
             PlayInspectorStageVideo();
         }
         PresentInspectorMediaPosition();
