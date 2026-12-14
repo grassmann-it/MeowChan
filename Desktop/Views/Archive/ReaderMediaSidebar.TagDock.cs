@@ -82,11 +82,11 @@ internal sealed partial class ReaderMediaSidebar
 
     private void OnTagDockRequested(bool open)
     {
-        if (open) OpenActions.Start(() => EditTagsAsync(_tagDock!.Header), "media.tags.edit");
+        if (open) OpenActions.Start(() => EditTagsAsync(_tagDock!.Header, focusInline: false), "media.tags.edit");
         else CloseSideTagDock();
     }
 
-    private bool TryOpenSideTagDock(Control? origin)
+    private bool TryOpenSideTagDock(Control? origin, bool focusInline)
     {
         if (!AutoTagDockAvailable()) return false;
         if (_sectionLayout?.CanOpenTagDock != true && !(_tagDock!.Expanded && _bottomTagSlot.IsKeyboardFocusWithin))
@@ -99,8 +99,8 @@ internal sealed partial class ReaderMediaSidebar
         _tagDockReturnFocus = origin ?? TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control;
         SaveTagDockChoice(true);
         if (_sections is { SideInfoVisible: true, SideAutomatic: false }) _sections.SelectSideTags();
-        _inlineFocusRequested = !ReferenceEquals(origin, _tagDock!.Header);
-        _tagDock.SetExpanded(true);
+        _inlineFocusRequested = focusInline;
+        _tagDock!.SetExpanded(true);
         _sectionLayout.InvalidateMeasure();
         UpdateBottomTags();
         FocusSideTagDock();

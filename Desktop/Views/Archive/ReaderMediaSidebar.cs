@@ -973,7 +973,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         return Task.CompletedTask;
     }
 
-    private async Task EditTagsAsync(Control? origin)
+    private async Task EditTagsAsync(Control? origin, bool focusInline = true)
     {
         if (!IsEffectivelyVisible || !CanUseMediaActions || IsShowingStalePicture
             || StageBar != null && !IsPictureVisiblyExposed || _fileName.Length == 0
@@ -981,7 +981,7 @@ internal sealed partial class ReaderMediaSidebar : Border
         if (StageBar?.FocusLabel != true && TryOpenHorizontalMediaTagDock(origin)) return;
         if (SideTagDockActive)
         {
-            if (StageBar?.FocusLabel != true && TryOpenSideTagDock(origin)) return;
+            if (StageBar?.FocusLabel != true && TryOpenSideTagDock(origin, focusInline)) return;
             _tagDock!.SetExpanded(false);
             if (!UsesTagFlyout && origin?.IsEffectivelyVisible != true) origin = DockDragHeader ?? _header;
         }
