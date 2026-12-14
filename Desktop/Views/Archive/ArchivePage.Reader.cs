@@ -465,6 +465,7 @@ public partial class ArchivePage
         pane.AddHandler(ContextRequestedEvent, OnArchiveMediaContextRequested, RoutingStrategies.Tunnel);
         pane.AddHandler(PointerPressedEvent, OnArchiveMediaControlPress, RoutingStrategies.Tunnel);
         ReaderHostingStep("wire.02");
+        pane.AddHandler(KeyDownEvent, ThreadStripKeyDown, RoutingStrategies.Tunnel);
         pane.AddHandler(KeyDownEvent, OnArchiveMediaContextKey, RoutingStrategies.Tunnel);
         ReaderHostingStep("wire.03");
         pane.AddHandler(ArchiveMediaTileView.RateAndTagRequestedEvent, OnTileRateAndTagRequested);
@@ -487,6 +488,7 @@ public partial class ArchivePage
         pane.RemoveHandler(KeyDownEvent, OnReaderKeyDown);
         pane.RemoveHandler(ContextRequestedEvent, OnArchiveMediaContextRequested);
         pane.RemoveHandler(PointerPressedEvent, OnArchiveMediaControlPress);
+        pane.RemoveHandler(KeyDownEvent, ThreadStripKeyDown);
         pane.RemoveHandler(KeyDownEvent, OnArchiveMediaContextKey);
         pane.RemoveHandler(ArchiveMediaTileView.RateAndTagRequestedEvent, OnTileRateAndTagRequested);
     }

@@ -192,6 +192,7 @@ public partial class ArchivePage
         _stripHeader.AddHandler(PointerWheelChangedEvent, ThreadStripWheel, RoutingStrategies.Tunnel);
         _stripPrevious.AddHandler(PointerWheelChangedEvent, ThreadStripWheel, RoutingStrategies.Tunnel);
         _stripNext.AddHandler(PointerWheelChangedEvent, ThreadStripWheel, RoutingStrategies.Tunnel);
+        ArchiveListPane.AddHandler(KeyDownEvent, ThreadStripKeyDown, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, ThreadStripKeyDown, RoutingStrategies.Tunnel);
     }
 
