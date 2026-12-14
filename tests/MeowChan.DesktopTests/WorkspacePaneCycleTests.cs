@@ -25,7 +25,9 @@ public sealed class WorkspacePaneCycleTests
             var tile = Assert.IsType<ListBoxItem>(page.Grid.ContainerFromIndex(0));
             Assert.True(tile.Focus());
             page.Grid.SelectedIndex = -1;
+            stage.ShowNoMedia("Empty fixture");
             Layout(window);
+            Assert.Null(stage.SectionFocusTarget);
             var ring = Assert.Single(stage.FrameArea.Children.OfType<DockPictureChrome>(), c => c.Child is Border);
             foreach (var modifiers in new[] { RawInputModifiers.None, RawInputModifiers.Shift })
             {
@@ -63,10 +65,12 @@ public sealed class WorkspacePaneCycleTests
             object? selection = grid.SelectedItem;
             ScrollViewer scroll = grid.GetVisualDescendants().OfType<ScrollViewer>().First();
             var offset = scroll.Offset;
+            await BooruTestSupport.WaitAsync(() => stage.SectionFocusTarget != null, "the Media stage sections");
+            Control sections = Assert.IsAssignableFrom<Control>(stage.SectionFocusTarget);
 
             using DockLayoutCycleProbe cycles = new();
-            Expect(window, RawInputModifiers.None, stage, tile);
-            Expect(window, RawInputModifiers.Shift, stage, tile);
+            Expect(window, RawInputModifiers.None, stage, sections, tile);
+            Expect(window, RawInputModifiers.Shift, sections, stage, tile);
             Assert.Same(selection, grid.SelectedItem);
             Assert.Equal(offset, scroll.Offset);
             Assert.Equal(MainWindow.WorkspacePage.Media, window.SelectedPage);
@@ -109,11 +113,13 @@ public sealed class WorkspacePaneCycleTests
                 return archive.MediaSidebar?.IsEffectivelyVisible == true;
             }, "the archive stage alongside the reader");
             ReaderMediaSidebar stage = Assert.IsType<ReaderMediaSidebar>(archive.MediaSidebar);
+            await BooruTestSupport.WaitAsync(() => stage.SectionFocusTarget != null, "the archive stage sections");
+            Control sections = Assert.IsAssignableFrom<Control>(stage.SectionFocusTarget);
             object? selection = threads.SelectedItem;
             using DockLayoutCycleProbe cycles = new();
             Assert.True(threads.Focus());
-            Expect(window, RawInputModifiers.None, dock, stage, threads);
-            Expect(window, RawInputModifiers.Shift, stage, dock, threads);
+            Expect(window, RawInputModifiers.None, dock, stage, sections, threads);
+            Expect(window, RawInputModifiers.Shift, sections, stage, dock, threads);
             Assert.Same(selection, threads.SelectedItem);
             Assert.Same(dock, archive.ReaderTabFocusTarget);
             Assert.Equal(MainWindow.WorkspacePage.Archive, window.SelectedPage);

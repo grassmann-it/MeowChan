@@ -337,11 +337,11 @@ public sealed class ViewerTransportTests : IDisposable
         Assert.Contains("UpdateVolumePopup();\n            return;", transport, StringComparison.Ordinal);
         string player = ReadSource("Desktop/GalleryVideoPlayer.cs");
         Assert.Contains("Dispatcher.UIThread.Post(UpdateVolumePopup, DispatcherPriority.Loaded)", player, StringComparison.Ordinal);
-        Assert.Contains("TransportIcon(\"video.frame-step\"", transport, StringComparison.Ordinal);
+        Assert.Contains("CommandBindings.CreateMenuItem(\"video.frame-step\", () => OpenActions.Start(StepFrameAsync, \"video.frame-step\"),\n            () => CanStepFrame)", transport, StringComparison.Ordinal);
+        Assert.Contains("SetTimelineMenuItem(_playerMenuFrameStep)", transport, StringComparison.Ordinal);
+        Assert.DoesNotContain("TransportIcon(\"video.frame-step\"", transport, StringComparison.Ordinal);
         Assert.Contains("TransportIcon(\"window.fullscreen\"", transport, StringComparison.Ordinal);
-        // The player menu is the sliders, never a second "⋯" above the viewer's own More.
-        Assert.Contains("CommandBindings.NamedIcon(\"sliders\", 16)", transport, StringComparison.Ordinal);
-        Assert.DoesNotContain("_playerMenuButton.Content = WorkspaceIcons.Create(WorkspaceIcons.More)", transport, StringComparison.Ordinal);
+        Assert.Contains("_playerMenuButton.Content = CommandBindings.NamedIcon(\"more-horizontal\", 16)", transport, StringComparison.Ordinal);
     }
 
     // ---- texts ----
