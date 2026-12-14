@@ -122,8 +122,10 @@ public sealed class UpdateNotificationTests
     [Theory]
     [InlineData("en", "MeowChan 2.0.0 is available", "Release notes", "Later", "Skip this version")]
     [InlineData("de", "MeowChan 2.0.0 ist verfügbar", "Versionshinweise", "Später", "Diese Version überspringen")]
-    public async Task ToastHasTitleThreeNamedActionsAndRunsExactlyOne(string language, string title, string notes, string later, string skip)
+    public void ToastHasTitleThreeNamedActionsAndRunsExactlyOne(string language, string title, string notes, string later, string skip) =>
+        BooruComponentDispatcher.Run(async () =>
     {
+        using IDisposable platform = BooruReviewTestPlatform.Enter();
         string previous = Texts.Language;
         try
         {
@@ -154,7 +156,7 @@ public sealed class UpdateNotificationTests
             Assert.All(toast.ActionButtons, button => Assert.False(button.IsEnabled));
         }
         finally { Texts.SetLanguage(previous); }
-    }
+    });
 
     private static string Release(string version) => JsonSerializer.Serialize(new
     {

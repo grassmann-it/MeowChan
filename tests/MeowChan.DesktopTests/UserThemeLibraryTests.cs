@@ -123,7 +123,7 @@ public sealed class UserThemeLibraryTests
     }
 
     [Fact]
-    public void SwitchingPalettesRestoresBuiltInColorsEvenWhenTheVariantStaysDark()
+    public void SwitchingPalettesRestoresBuiltInColorsEvenWhenTheVariantStaysDark() => BooruComponentDispatcher.Run(() =>
     {
         const string accent = "Workspace.Accent";
         ThemeRuntimeHost host = new(new ResourceDictionary(), ThemePaletteTests.Base(ThemeTokenTheme.Dark), ThemePaletteTests.Base(ThemeTokenTheme.Light));
@@ -143,7 +143,7 @@ public sealed class UserThemeLibraryTests
         config.Theme = "Dark";
         Assert.Equal(ThemeVariant.Dark, ThemePreference.Variant(config));
         Assert.Equal("#6DC793", Apply());
-    }
+    });
 
     [Fact]
     public void DamagedLibraryKeepsValidThemesAndAStaleSelectionFallsBackToDark()
