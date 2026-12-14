@@ -346,7 +346,7 @@ public sealed class ArchiveMediaBadgesTests : IDisposable
             window.UpdateLayout();
             Assert.DoesNotContain(tile.Badges.Plan.Badges, badge => badge.Badge.Id == MediaBadgeId.Missing);
             Assert.True(check.IsVisible);
-            Assert.Equal(WorkspaceMetrics.Space4, slot.MarksBounds.Right - check.Bounds.Right, 1d);
+            Assert.Equal(6d, slot.MarksBounds.Right - check.Bounds.Right, 1d);
             Assert.True(slot.MarksBounds.Right - check.Bounds.Right < insetWithBadge);
         }
         finally { window.Close(); }

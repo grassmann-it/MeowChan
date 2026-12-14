@@ -225,7 +225,8 @@ public sealed class ArchiveExportStatusLocalizationTests : IDisposable
         string collection = ReadExportSource("ArchivePage.Export.Collection.cs");
         Assert.Contains("ArchiveExportStatusText.CollectionResult(result)", collection);
         Assert.DoesNotContain("IOException(Texts.T(\"export.changed\")", collection, StringComparison.Ordinal);
-        Assert.Contains("ArchiveExportStatusText.Localized(\"export.changed\")", collection);
+        Assert.Contains("await InspectAndOpenExportAsync", collection);
+        Assert.Contains("current.ObservedFingerprint == expected.ObservedFingerprint ? current.Directory : null", collection);
         Assert.Contains("ArchiveExportStatusText.Localized(\"export.collectionProgress\"", collection);
         Assert.Contains("ArchiveExportStatusText.Failed(exception.Message)", collection);
         Assert.Contains("Language = Texts.Language", collection);
