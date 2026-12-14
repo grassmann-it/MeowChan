@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -615,12 +616,22 @@ public sealed class MediaStageContractTests
                 ContextGestures.Settle(window);
                 Rect before = Bounds(bar, panel);
                 string firstPost = Assert.IsType<MediaLibraryTileRow>(page.PanelRow).Entry.PostId!;
+                panel.Frame.Focusable = true;
+                Assert.True(panel.Frame.Focus(NavigationMethod.Pointer));
                 foreach (int index in new[] { 1 - selected, selected })
                 {
-                    page.Grid.SelectedIndex = index;
+                    window.MouseMove(panel.Frame.TranslatePoint(new Rect(panel.Frame.Bounds.Size).Center, window)!.Value);
+                    long idle = Stopwatch.GetTimestamp() + 10 * Stopwatch.Frequency;
+                    panel.ObserveIdle(idle);
+                    panel.ObserveIdle(idle + Stopwatch.Frequency);
+                    Assert.False(bar.IsHitTestVisible);
+                    bool forwards = index > page.Grid.SelectedIndex;
+                    window.KeyPress(forwards ? Key.Right : Key.Left, RawInputModifiers.None,
+                        forwards ? PhysicalKey.ArrowRight : PhysicalKey.ArrowLeft, null);
                     await BooruTestSupport.WaitAsync(() => page.PanelRow?.Index == index && page.PanelTask.IsCompleted
                         && !panel.IsShowingStalePicture && dock.HasPost, "the next Media picture and its post");
                     ContextGestures.Settle(window);
+                    Assert.True(panel.IsKeyboardFocusWithin);
                     Assert.False(dock.IsExpanded);
                     Assert.Equal(index == selected, page.PanelRow!.Entry.PostId == firstPost);
                     Rect current = Bounds(bar, panel);

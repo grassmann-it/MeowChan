@@ -185,9 +185,9 @@ public sealed class MediaPanelTests
         MediaPanelKeys.Route(key, modifiers, id => id == matched || id == alsoMatched, panelShown, videoOffered, nativeInput, fromPanel);
 
     [Fact]
-    public void ThePanelHasNoArrowCommandsAndTheGridsArrowKeysAreNoPanelKeys()
+    public void TheGridsArrowKeysStayOutsideThePanelVideoRouter()
     {
-        // The panel shows exactly one medium: no previous/next command, no route that steps. The grid's own arrow keys are not panel keys.
+        // The panel stage handles plain Left and Right locally when it owns the focus.
         Assert.DoesNotContain(CommandCatalog.All, command => command.Id is "media.panel.previous" or "media.panel.next");
         Assert.Equal(["None", "Video", "ReturnToGrid"], Enum.GetNames<MediaPanelKeyKind>());
         Assert.Equal(MediaPanelKeyRoute.None, Route(null, Key.Right));
