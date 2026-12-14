@@ -70,11 +70,9 @@ public sealed class ReaderToolbarAppearanceTests
                 AssertBarActions(page, "ArchiveResultActions");
                 AssertBarActions(page, "ReaderToolbar");
                 Button[] mediaTools = AssertBarActions(page, "ReaderMediaTools", mayBeEmpty: view == WorkView.Barebones);
-                // AP5 §1.5 (WV3) puts the favorite filter directly in Simple and Advanced.
-                // F01 puts Columns on the table layout, and WV3 puts it on the bar only in Advanced.
-                Assert.Equal(view != WorkView.Barebones,
-                    mediaTools.Any(action => AutomationProperties.GetAutomationId(action) == "ArchiveFavoritesFilter"));
-                Assert.Equal(!tiles && view == WorkView.Advanced,
+                // Core icons keep filtering and the table's column picker directly available at this width.
+                Assert.Contains(mediaTools, action => AutomationProperties.GetAutomationId(action) == "ArchiveFavoritesFilter");
+                Assert.Equal(!tiles,
                     mediaTools.Any(action => AutomationProperties.GetAutomationId(action) == "ArchiveMediaColumnsButton"));
                 Assert.False(page.FindControl<Grid>("ArchiveMediaSelectionStrip")!.IsVisible);
 
@@ -137,7 +135,7 @@ public sealed class ReaderToolbarAppearanceTests
             Assert.Equal(new Point(8, 8), heart.TranslatePoint(default, favorite));
             var outline = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(heart.Child).Child);
             Assert.Null(outline.Fill);
-            Assert.Equal(Token("Workspace.Text", theme), ColorOf(outline.Stroke));
+            Assert.Equal(ColorOf(favorite.Foreground), ColorOf(outline.Stroke));
             AssertChrome(Colors.Transparent, Colors.Transparent);
 
             Assert.True(favorite.Focus(NavigationMethod.Tab));

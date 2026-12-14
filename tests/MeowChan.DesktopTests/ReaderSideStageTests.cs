@@ -24,6 +24,9 @@ public sealed class ReaderSideStageTests
             ArchivePage page = ReaderMediaSidebarLayoutTests.Page();
             page.IsReadable = true;
             page.ArchiveThreadListHiddenPreference = true;
+            var sections = new MediaSectionPreferences().RestoreAutomatic();
+            page.ArchiveSectionPreferences = sections;
+            page.ReaderSectionPreferences = sections;
             page.ApplyReaderMediaPreferences(ReaderMediaPreferences.From(new Config
             {
                 ReaderMediaSidebar = true, ReaderMediaSidebarScope = Config.ReaderMediaSidebarScopeAlways,

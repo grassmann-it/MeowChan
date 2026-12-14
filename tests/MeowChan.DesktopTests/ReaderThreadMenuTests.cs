@@ -86,7 +86,7 @@ public sealed class ReaderThreadMenuTests : IDisposable
     }
 
     [Fact]
-    public void TheToolbarHasAThreadMenuButtonRightBeforeTheSettingsGearAndNoCaptureButton()
+    public void TheToolbarKeepsTheThreadMenuInTheThreadGroupAndSettingsAtTheEnd()
     {
         XDocument page = XDocument.Load(Root("Desktop/Views/Archive/ArchivePage.axaml"));
         XElement[] items = page.Descendants().Where(element => element.Name.LocalName == "ActionToolBar").Single(bar => (string?)bar.Attribute(X + "Name") == "ReaderToolbar")
@@ -94,7 +94,10 @@ public sealed class ReaderThreadMenuTests : IDisposable
         string?[] names = items.Select(item => (string?)item.Attribute(X + "Name")).ToArray();
         Assert.DoesNotContain("CapturePostsButton", names);
         int gear = Array.IndexOf(names, "ReaderSettingsOpen"), thread = Array.IndexOf(names, "ReaderThreadOpen");
-        Assert.True(thread >= 0 && gear == thread + 1, "Thread ▾ stands right before the settings gear (Tom, F16 21.11.: thread, then settings).");
+        Assert.True(thread >= 0 && gear > thread);
+        Assert.Equal(thread - 1, Array.IndexOf(names, "ReaderThreadInfoOpen"));
+        Assert.Equal(thread + 1, Array.IndexOf(names, "ReaderPostFiltersOpen"));
+        Assert.Contains(items[gear].Attributes(), attribute => attribute.Name.LocalName == "ActionToolBar.PanelSlot" && attribute.Value == "Right");
         Assert.DoesNotContain("ReaderViewOpen", names);
         Assert.Contains("OnReaderThreadMenuClick", (string?)items[thread].Attribute("Click"));
         // Work-view id of the menu button (the policy row of the same id decides bar or More).
@@ -165,8 +168,9 @@ public sealed class ReaderThreadMenuTests : IDisposable
         Assert.True(Regex.IsMatch(live, @"RegisterViewOption\(""watch\.follow-live""[^;]*shortcutViaRouter:\s*true\)"),
             "watch.follow-live must declare shortcutViaRouter: true so OnReaderViewKeyDown skips it.");
         string readerView = Source("Desktop/Views/Archive/ArchivePage.ReaderView.cs");
-        Assert.Contains("option.ShortcutViaRouter ||", readerView);
-        Assert.Contains("if (option.ShortcutViaRouter || !CommandBindings.Matches(e, option.CommandId)) continue;", readerView);
+        int skip = readerView.IndexOf("if (option.ShortcutViaRouter) continue;", StringComparison.Ordinal);
+        int match = readerView.IndexOf("CommandBindings.Matches(e, option.CommandId)", skip, StringComparison.Ordinal);
+        Assert.True(skip >= 0 && match > skip);
         string threadMenu = Source("Desktop/Views/Archive/ArchivePage.ThreadMenu.cs");
         Assert.DoesNotContain("watch.follow-live", threadMenu);
         Assert.DoesNotContain("ToggleFollowLiveByShortcut", threadMenu);
