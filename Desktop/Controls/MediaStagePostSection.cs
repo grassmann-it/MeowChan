@@ -36,7 +36,8 @@ internal sealed class MediaStagePostSection : Decorator
         : this(sidebar, replies)
     {
         if (deferHiddenChrome) StageBar.IsVisible = false;
-        var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true, deferHiddenChrome: deferHiddenChrome);
+        var layout = sidebar.PlaceStageSections(picture, StageBar, _post, horizontalInfo: true, compactTabs: true,
+            deferHiddenChrome: deferHiddenChrome);
         layout.FitMediaSideStage = true;
         layout.PictureChromeHeight = sidebar.MediaSidePictureChromeHeight;
         sidebar.UseResponsiveMediaPicture();

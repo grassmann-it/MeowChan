@@ -61,9 +61,11 @@ public sealed class ReaderSidebarAlignmentTests
                         if (edge is MediaSidebarPlacement.Left or MediaSidebarPlacement.Right)
                         {
                             Assert.Equal(head.Top, In(sidebar.HeaderRow).Top, 1.0);
-                            // The dock title sits against its second line of file facts.
-                            Assert.Equal(head.Bottom, In(sidebar.Title).Bottom, 1.0);
-                            Assert.Equal(In(sidebar.HeaderRow).Center.Y, In(sidebar.Close).Center.Y, 1.0);
+                            Rect mediaHeader = In(sidebar.HeaderRow);
+                            Assert.Equal(sidebar.IsMediaControlsOverlay ? mediaHeader.Top : mediaHeader.Bottom,
+                                In(sidebar.Card).Top, 1.0);
+                            Assert.True(mediaHeader.Contains(In(sidebar.Title)));
+                            Assert.True(mediaHeader.Contains(In(sidebar.Close)));
                         }
                         if (listShown)
                         {
@@ -130,8 +132,7 @@ public sealed class ReaderSidebarAlignmentTests
                 "the empty sidebar announcement");
             Assert.False(sidebar.PositionPill.IsVisible);
             Assert.Equal(Texts.T(sidebar.TitleKey), sidebar.Title.Text);
-            // r93: the reader's sidebar is the shared stage: the 48 DIP stage header (file over location), the picture directly under it and
-            // the 40 DIP stage bar; no compact two-line head, no info strip under the picture.
+            // The narrow header keeps its two rows over the picture.
             Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);
 
             string file = new string('W', 250) + ".png";
@@ -141,13 +142,13 @@ public sealed class ReaderSidebarAlignmentTests
             var header = Assert.IsType<MediaCompactHeader>(sidebar.HeaderRow);
             Assert.Equal(DockStageMetrics.HeaderHeight, header.Bounds.Height);
             Assert.Equal(file, sidebar.Title.Text);
-            Assert.False(header.Meta.IsEffectivelyVisible);
-            Assert.Null(header.Meta.Text);
+            Assert.True(header.Meta.IsEffectivelyVisible);
+            Assert.Equal("/g/ · No. 123", header.Meta.Text);
             Assert.False(sidebar.Details.IsEffectivelyVisible);
             MediaStageBar bar = Assert.IsType<MediaStageBar>(sidebar.StageBar);
             double cardTop = sidebar.Card.TranslatePoint(default, sidebar)!.Value.Y;
-            Assert.Equal(DockStageMetrics.HeaderHeight, cardTop, 0.5);
-            Assert.Equal(sidebar.Bounds.Height - MediaStageBar.Height40, bar.TranslatePoint(default, sidebar)!.Value.Y, 0.5);
+            Assert.Equal(0, cardTop, 0.5);
+            Assert.Equal(sidebar.Bounds.Height - DockStageMetrics.CompactBandHeight, bar.TranslatePoint(default, sidebar)!.Value.Y, 0.5);
             double frameHeight = sidebar.Frame.Bounds.Height;
             LayoutAt(900);
             Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);

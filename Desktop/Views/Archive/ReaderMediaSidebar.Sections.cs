@@ -21,7 +21,8 @@ internal sealed partial class ReaderMediaSidebar
 {
     private MediaStageLayout? _sectionLayout;
     private MediaInfoSections? _sections;
-    private MediaInfoSection? _tagsSection, _fileSection;
+    private MediaInfoSection? _tagsSection, _fileSection, _factsSection;
+    private Func<Control>? _buildFactsDrawer;
     private MediaSectionPreferences _sectionPreferences = new();
     private Action<MediaSectionPreferences>? _saveSections;
     private bool _sectionsObscured, _sectionRefreshQueued, _sectionTargetInvalidated, _expandFileSectionWhenReady;
@@ -49,9 +50,16 @@ internal sealed partial class ReaderMediaSidebar
 
     internal MediaInfoSection CreatePostSection() => new(MediaInfoSectionKind.Post, "media.sections.post");
 
-    private MediaInfoSections CreateStageSections(MediaInfoSection? post, bool fileOnly)
+    private MediaInfoSections CreateStageSections(MediaInfoSection? post, bool fileOnly, bool compactTabs)
     {
-        _fileSection = new(MediaInfoSectionKind.File, _tagDock is null ? "media.fact.file" : "media.sections.facts");
+        _fileSection = new(MediaInfoSectionKind.File, compactTabs || _tagDock == null ? "media.fact.file" : "media.sections.facts");
+        _factsSection = compactTabs ? new(MediaInfoSectionKind.Facts, "media.sections.facts") : null;
+        _buildFactsDrawer ??= () =>
+        {
+            FactsFlyout.Hide();
+            FactsFlyout.Body.Content = null;
+            return _info;
+        };
         _tagsSection = fileOnly ? null : new(MediaInfoSectionKind.Tags, "media.sections.tags");
         _tagSectionAction = null;
         if (_tagsSection != null && _sectionBar?.RateAndTag is { } tagButton)
@@ -63,8 +71,8 @@ internal sealed partial class ReaderMediaSidebar
             _tagSectionAction.IsVisible = false;
             _tagsSection.AttachHeaderAction(_tagSectionAction, fitBesideTitle: true);
         }
-        _sections = _tagsSection == null ? post == null ? new(_fileSection) : new(post, _fileSection)
-            : post == null ? new(_tagsSection, _fileSection) : new(_tagsSection, post, _fileSection);
+        _sections = new MediaInfoSections(compactTabs,
+            new[] { _tagsSection, post, _fileSection, _factsSection }.OfType<MediaInfoSection>().ToArray());
         foreach (MediaInfoSection section in _sections.Sections)
         {
             section.ExpandedChanged = expanded =>
@@ -107,12 +115,13 @@ internal sealed partial class ReaderMediaSidebar
     }
 
     internal MediaStageLayout PlaceStageSections(Control picture, MediaStageBar bar, MediaInfoSection? post = null,
-        bool horizontalInfo = false, bool fileOnly = false, bool allowAutomatic = true, bool deferHiddenChrome = false)
+        bool horizontalInfo = false, bool fileOnly = false, bool allowAutomatic = true, bool compactTabs = false,
+        bool deferHiddenChrome = false)
     {
         _horizontalStageInfo = horizontalInfo;
         _allowAutomaticSections = allowAutomatic;
         _sectionBar = bar;
-        var sections = CreateStageSections(post, fileOnly);
+        var sections = CreateStageSections(post, fileOnly, compactTabs);
         bar.AttachDetails(sections, ToggleInfoPanel, () => CanConfigureAutomaticSections);
         _sectionLayout = new MediaStageLayout(picture, bar, sections, horizontalInfo, deferHiddenChrome)
         {
@@ -129,7 +138,8 @@ internal sealed partial class ReaderMediaSidebar
             InfoVisibilityChanged?.Invoke();
         };
         _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
-        AttachSideTagDock(_sectionLayout);
+        if (compactTabs) UseCompactStageChrome(_sectionLayout, externalStage: ReferenceEquals(picture, this));
+        else AttachSideTagDock(_sectionLayout);
         AttachedToVisualTree += (_, _) => WatchSectionPrivacy();
         PropertyChanged += (_, e) => { if (e.Property == IsVisibleProperty) RefreshStageSections(); };
         EffectiveViewportChanged += (_, _) =>
@@ -168,7 +178,7 @@ internal sealed partial class ReaderMediaSidebar
     private void ApplySectionPreferences()
     {
         if (_sectionLayout != null) _sectionLayout.PictureWidth = _sectionPreferences.PictureWidth;
-        _sections?.Restore(_allowAutomaticSections ? _sectionPreferences.ShowsInfo(false) : _sectionPreferences.InfoVisible,
+        _sections?.Restore(_allowAutomaticSections || UsesCompactStage ? _sectionPreferences.ShowsInfo(false) : _sectionPreferences.InfoVisible,
             _sectionPreferences.OpenSection, _sectionPreferences.HorizontalInfoHidden,
             automatic: _allowAutomaticSections && _sectionPreferences.UsesAutomaticSections);
         _sections?.RestoreOverrides(_sectionPreferences.SectionOverrides, _sectionPreferences.OpenSectionOverrides);
@@ -177,9 +187,10 @@ internal sealed partial class ReaderMediaSidebar
 
     private bool _horizontalStageInfo;
     internal bool HorizontalInfoAvailable => _sectionLayout?.HorizontalInfoAvailable == true;
-    internal bool CanConfigureAutomaticSections => _allowAutomaticSections && !_isBottomDock;
+    internal bool CanConfigureAutomaticSections => _allowAutomaticSections && !_isBottomDock && !UseCompactStageOverlay;
     internal bool AutomaticSections => _sections?.SideAutomatic ?? _sectionPreferences.UsesAutomaticSections;
     internal bool UsingAutomaticSections => !_isBottomDock && _sections?.UsingAutomatic == true;
+    internal bool IsMediaControlsOverlay => UseCompactStageOverlay;
     internal void SetAutomaticSections(bool enabled)
     {
         ResetSideTagDockChoice();
@@ -201,7 +212,7 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void ToggleInfoPanel()
     {
-        if (_sections == null || _isBottomDock && _horizontalStageInfo) ToggleDetails();
+        if (_sections == null || _isBottomDock && _horizontalStageInfo && !UsesCompactStage) ToggleDetails();
         else
         {
             if (_tagDock != null && _sections.SideInfoVisible && _tagDock.Expanded) CloseSideTagDock(remember: false);
@@ -212,7 +223,8 @@ internal sealed partial class ReaderMediaSidebar
 
     private bool TryToggleSideFileSection(bool wasShown)
     {
-        if (_sections == null || _fileSection == null || _isBottomDock) return false;
+        if (_sections == null || _fileSection == null || _isBottomDock && !UsesCompactStage) return false;
+        RevealBars();
         FactsFlyout.Hide();
         if (!IsEffectivelyVisible) return true;
         if (!wasShown)
@@ -392,6 +404,7 @@ internal sealed partial class ReaderMediaSidebar
             duration = TimeSpan.FromMilliseconds(cached.DurationMs);
         var facts = (Dimensions: CurrentDimensions, Bytes: _savedBytes, Duration: duration, SourceBytes: _sourceBytes,
             File: _fileName, Path: _stageFactsPath, Captured: _stageFactsCaptured);
+        _factsSection?.Present(_buildFactsDrawer!, autoReady: false);
         if (_sectionFacts != facts)
         {
             _sectionFacts = facts;
@@ -411,7 +424,7 @@ internal sealed partial class ReaderMediaSidebar
         if (_expandFileSectionWhenReady)
         {
             _expandFileSectionWhenReady = false;
-            if (!_isBottomDock && _fileSection is { HasContent: true } && !IsStageSectionProtected)
+            if ((!_isBottomDock || UsesCompactStage) && _fileSection is { HasContent: true } && !IsStageSectionProtected)
             {
                 if (!_sections.SideInfoVisible) _sections.ToggleInfo();
                 if (!_fileSection.Expanded) _fileSection.Header.IsChecked = true;

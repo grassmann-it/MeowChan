@@ -309,6 +309,8 @@ internal sealed class MediaStageLayout : Panel
         _horizontalInfo = horizontalInfo;
         _deferHiddenChrome = deferHiddenChrome;
         _grip.IsVisible = false;
+        if (sections?.CompactTabs != true)
+            _overlayBackground[!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0");
         Children.Add(picture);
         AttachChrome(_overlayBackground);
         AttachChrome(bar);
@@ -318,6 +320,16 @@ internal sealed class MediaStageLayout : Panel
             if (deferHiddenChrome) sections.IsVisible = false;
             AttachChrome(sections);
             sections.PresentationChanged += ReplanSideGeometry;
+            if (sections.CompactTabs)
+            {
+                _bar.CompactDock = true;
+                _bar.Height = _bar.BandHeight;
+                _overlayBackground.Opacity = 1;
+                _overlayBackground.Classes.Add("dock-controls-fade");
+                _bar.Classes.Add("dock-controls-fade");
+                sections.Classes.Add("dock-controls-fade");
+                _overlayBackground.Classes.Add("dock-controls-scrim");
+            }
             sections.PointerEntered += (_, _) => UpdateOverlay();
             sections.PointerExited += (_, _) => UpdateOverlay();
             foreach (MediaInfoSection section in sections.Sections)
@@ -381,11 +393,36 @@ internal sealed class MediaStageLayout : Panel
     internal MediaInfoSections Sections => _sections!;
     private readonly Border _overlayBackground = new()
     {
-        Opacity = 0.8, IsHitTestVisible = false, IsVisible = false,
-        [!Border.BackgroundProperty] = new DynamicResourceExtension("Workspace.Elevation.E0")
+        Opacity = 0.8, IsHitTestVisible = false, IsVisible = false
     };
     private bool _overlay, _obscured = true, _protected, _loading;
     internal bool IsOverlay => _overlay;
+    internal bool IsCompactDock => _sections?.CompactTabs == true;
+    internal bool HoldsCompactControls => _bar.IsKeyboardFocusWithin || _bar.IsPointerOver
+        || _sections is { IsVisible: true } sections
+            && (sections.HasOpenDrawer || sections.IsKeyboardFocusWithin || sections.IsPointerOver);
+    private double _compactDrawerHeight;
+    private double _compactTabsHeight;
+
+    internal void ConfigureCompactOverlay(bool overlay)
+    {
+        if (!IsCompactDock || _overlay == overlay) return;
+        _overlay = overlay;
+        _bar.Classes.Set("stage-overlay", overlay);
+        _bar.Classes.Set("dock-controls-overlay", overlay);
+        _sections!.SetCompactOverlay(overlay);
+        _overlayBackground.IsVisible = overlay;
+        ReplanSideGeometry();
+    }
+
+    internal void ShowCompactControls(bool shown, bool hitTest)
+    {
+        if (!IsCompactDock) return;
+        _bar.Opacity = _sections!.Opacity = shown ? 1 : 0;
+        _overlayBackground.Opacity = shown ? 1 : 0;
+        _bar.IsHitTestVisible = _sections.IsHitTestVisible = hitTest;
+    }
+
     internal bool SideOnlySections { get; init; }
     internal bool HorizontalInfoAvailable { get; private set; }
     internal bool InfoChecked => _sections != null && (_horizontalInfo && Horizontal
@@ -445,6 +482,7 @@ internal sealed class MediaStageLayout : Panel
 
     internal void UpdateOverlay()
     {
+        if (IsCompactDock) return;
         // Opacity preserves the tab sequence even when the pointer leaves the dock.
         bool visible = !_overlay || !Obscured && (IsPointerOver && _sections?.IsPointerOver != true
             || _bar.IsKeyboardFocusWithin || _bar.TagEditorOpen);
@@ -462,7 +500,7 @@ internal sealed class MediaStageLayout : Panel
         {
             if (_horizontal == value) return;
             _horizontal = value;
-            _sections?.UseHorizontalPreference(value && _horizontalInfo);
+            _sections?.UseHorizontalPreference(!IsCompactDock && value && _horizontalInfo);
             InvalidateMeasure();
         }
     }
@@ -543,6 +581,7 @@ internal sealed class MediaStageLayout : Panel
     {
         Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 0,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
+        if (IsCompactDock) return MeasureCompactDock(size);
         var retained = _heldVerticalBounds ?? (_mediaGeometrySettled && !Obscured && !Protected ? _verticalBounds : null);
         if (retained is { } held && !Horizontal && _verticalSize == size)
         {
@@ -617,8 +656,55 @@ internal sealed class MediaStageLayout : Panel
         return size;
     }
 
+    private Size MeasureCompactDock(Size size)
+    {
+        MediaInfoSections sections = _sections!;
+        sections.IsVisible = _bar.IsVisible && sections.InfoVisible && !Obscured && !Protected;
+        HorizontalInfoAvailable = Horizontal && sections.IsVisible;
+        SyncSectionsSlotMode();
+        _compactTabsHeight = sections.IsVisible ? sections.TabStripHeight : 0;
+        _compactDrawerHeight = 0;
+        if (sections.IsVisible && !Loading)
+        {
+            double free = Math.Max(0, size.Height - _bar.BandHeight - _compactTabsHeight);
+            double minimum = ReadMinimumStage?.Invoke() ?? MediaTagDockPreferences.MinimumStageDefault;
+            double budget = _overlay ? Math.Min(free, Math.Floor(size.Height * 0.45)) : Math.Max(0, free - minimum);
+            double automatic = 0;
+            if (!_overlay && PictureAspect?.Invoke() is double aspect && aspect >= 1)
+                automatic = Math.Min(budget, Math.Max(0, free - Math.Ceiling(size.Width / aspect)));
+            _compactDrawerHeight = sections.MeasureDrawer(size.Width, budget, automatic);
+        }
+        var bounds = CompactBounds(size);
+        _picture.Measure(bounds.Picture.Size);
+        _overlayBackground.Measure(bounds.Footer.Size);
+        _bar.Measure(bounds.Bar.Size);
+        sections.Measure(bounds.Sections.Size);
+        return size;
+    }
+
+    private (Rect Picture, Rect Bar, Rect Sections, Rect Footer) CompactBounds(Size size)
+    {
+        double band = _bar.IsVisible ? Math.Min(size.Height, _bar.BandHeight) : 0;
+        double footerTop = Math.Max(0, size.Height - band - _compactTabsHeight);
+        double sectionsTop = Math.Max(0, footerTop - _compactDrawerHeight);
+        double barTop = size.Height - band;
+        return (new Rect(0, 0, size.Width, _overlay ? size.Height : sectionsTop),
+            new Rect(0, barTop, size.Width, band),
+            new Rect(0, sectionsTop, size.Width, barTop - sectionsTop),
+            new Rect(0, footerTop, size.Width, size.Height - footerTop));
+    }
+
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (IsCompactDock)
+        {
+            var compact = CompactBounds(finalSize);
+            _picture.Arrange(compact.Picture);
+            _overlayBackground.Arrange(compact.Footer);
+            _bar.Arrange(compact.Bar);
+            _sections!.Arrange(compact.Sections);
+            return finalSize;
+        }
         if (_verticalBounds is { } tagBounds)
         {
             _picture.Arrange(tagBounds.Picture);

@@ -631,7 +631,7 @@ internal sealed partial class ReaderMediaSidebar : Border
                 _factPlayer.ViewSurfaceChanged -= RefreshVideoSize;
                 _factPlayer.DurationChanged -= RefreshVideoDuration;
                 _factPlayer = null;
-                if (OperatingSystem.IsWindows()) ConfigureInfo(_infoPreferences);
+                if (OperatingSystem.IsWindows()) { PositionBars(); RevealBars(); }
             }
             if (change.NewItems?.OfType<GalleryVideoPlayer>().FirstOrDefault() is { } player)
             {
@@ -639,7 +639,7 @@ internal sealed partial class ReaderMediaSidebar : Border
                 _videoFactRevision = _mediumRevision;
                 player.ViewSurfaceChanged += RefreshVideoSize;
                 player.DurationChanged += RefreshVideoDuration;
-                if (OperatingSystem.IsWindows()) ConfigureInfo(_infoPreferences);
+                if (OperatingSystem.IsWindows()) { PositionBars(); RevealBars(); }
             }
             RefreshStageSections();
         };

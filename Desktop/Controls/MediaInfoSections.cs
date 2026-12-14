@@ -14,7 +14,7 @@ using MeowChan.Desktop.Localization;
 
 namespace MeowChan.Desktop.Controls;
 
-public enum MediaInfoSectionKind { None, Tags, Post, File }
+public enum MediaInfoSectionKind { None, Tags, Post, File, Facts }
 
 internal sealed class MediaInfoSection : StackPanel
 {
@@ -92,10 +92,85 @@ internal sealed class MediaInfoSection : StackPanel
     internal Action<bool>? ExpandedChanged { get; set; }
     internal event Action? BodyChanged;
     internal Action<double>? AutomaticRoomChanged { get; set; }
-    private Control? _headerRow;
+    private Control? _headerRow, _headerAction;
+    private Grid? _drawerContent;
+    private Rect _tabBounds;
+    private bool _compactTab;
+
+    internal void UseCompactTab()
+    {
+        _compactTab = true;
+        Header.Classes.Add("media-section-tab");
+        Header.Height = Header.MinHeight = DockStageMetrics.TabHeight;
+        Header.CornerRadius = default;
+        Header.Padding = new Thickness(WorkspaceMetrics.Space8, 0);
+        _headerText.TextTrimming = TextTrimming.CharacterEllipsis;
+        if (_headerRow is Panel row && _headerAction is { } action)
+        {
+            row.Children.Clear();
+            Children.Remove(row);
+            Children.Insert(0, Header);
+            _headerRow = null;
+            _drawerContent = new Grid
+            {
+                ColumnDefinitions = new("*,Auto"),
+                ColumnSpacing = WorkspaceMetrics.Space8,
+                Children = { action }
+            };
+            Grid.SetColumn(action, 1);
+            action.VerticalAlignment = VerticalAlignment.Top;
+            if (_content != null)
+            {
+                _body.Child = null;
+                _drawerContent.Children.Insert(0, _content);
+            }
+            _body.Child = _drawerContent;
+        }
+        _body.Padding = new Thickness(WorkspaceMetrics.Space12, WorkspaceMetrics.Space8);
+        UseBodyViewport(true);
+        ScrollViewer.SetIsScrollChainingEnabled(_bodyViewport, false);
+        Localize();
+    }
+
+    internal void SetTabOverlay(bool overlay) =>
+        _headerText[!TextBlock.ForegroundProperty] = new DynamicResourceExtension(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.Muted");
+
+    internal double MeasureTab(double width)
+    {
+        Header.Measure(new Size(width, DockStageMetrics.TabHeight));
+        return Header.DesiredSize.Width;
+    }
+
+    internal void ArrangeTab(Rect bounds, Size size)
+    {
+        if (_tabBounds != bounds)
+        {
+            _tabBounds = bounds;
+            InvalidateArrange();
+        }
+        Arrange(new Rect(size));
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!_compactTab) return base.MeasureOverride(availableSize);
+        double height = Math.Max(0, availableSize.Height - DockStageMetrics.TabHeight);
+        _bodyViewport.Measure(new Size(availableSize.Width, height));
+        return availableSize;
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (!_compactTab) return base.ArrangeOverride(finalSize);
+        Header.Arrange(_tabBounds);
+        _bodyViewport.Arrange(new Rect(0, 0, finalSize.Width, Math.Max(0, finalSize.Height - DockStageMetrics.TabHeight)));
+        return finalSize;
+    }
+
     internal void AttachHeaderAction(Control action, bool fitBesideTitle = false)
     {
-        if (_headerRow != null) return;
+        if (_headerAction != null) return;
+        _headerAction = action;
         _headerRow = new Grid { ColumnDefinitions = fitBesideTitle ? new("Auto,*") : new("*,Auto"), Children = { action } };
         Grid.SetColumn(action, 1);
         Children.Remove(Header);
@@ -145,8 +220,9 @@ internal sealed class MediaInfoSection : StackPanel
         EnsureBody();
         double inner = Math.Max(0, width - _body.Padding.Left - _body.Padding.Right);
         if (_content is MediaFactGrid facts) facts.PrepareSectionMeasure(inner);
-        _content!.Measure(new Size(inner, double.PositiveInfinity));
-        return Math.Ceiling(_content.DesiredSize.Height + _body.Padding.Top + _body.Padding.Bottom);
+        Control content = (Control?)_drawerContent ?? _content!;
+        content.Measure(new Size(inner, double.PositiveInfinity));
+        return Math.Ceiling(content.DesiredSize.Height + _body.Padding.Top + _body.Padding.Bottom);
     }
 
     internal void UseBodyViewport(bool value)
@@ -237,7 +313,7 @@ internal sealed class MediaInfoSection : StackPanel
             return;
         }
         string title = Title;
-        string name = _suffix is { Length: > 0 } ? title + " · " + _suffix : title;
+        string name = _suffix is { Length: > 0 } && (!_compactTab || Kind == MediaInfoSectionKind.Tags) ? title + " · " + _suffix : title;
         PresentHeader(name);
     }
 
@@ -271,12 +347,14 @@ internal sealed class MediaInfoSection : StackPanel
     {
         if (_content != null) return;
         _content = _build!();
-        _body.Child = _content;
+        if (_drawerContent == null) _body.Child = _content;
+        else _drawerContent.Children.Insert(0, _content);
     }
 
     private void ReleaseBody()
     {
-        _body.Child = null;
+        if (_drawerContent == null) _body.Child = null;
+        else if (_content != null) _drawerContent.Children.Remove(_content);
         (_content as IDisposable)?.Dispose();
         _content = null;
         _body.IsVisible = _bodyViewport.IsVisible = false;
@@ -285,8 +363,8 @@ internal sealed class MediaInfoSection : StackPanel
 
 internal sealed class MediaInfoSections : Panel
 {
-    private readonly StackPanel[] _stacks;
-    private readonly ScrollViewer[] _columns;
+    private readonly StackPanel[] _stacks = [];
+    private readonly ScrollViewer[] _columns = [];
     private readonly MediaInfoSection[] _sections;
     private int _columnCount;
     private bool _horizontal, _bottomAligned;
@@ -296,11 +374,33 @@ internal sealed class MediaInfoSections : Panel
     private int _overriddenBodies, _forcedOpenBodies;
     private bool _automatic, _protected, _loading;
 
-    internal MediaInfoSections(params MediaInfoSection[] sections)
+    private bool _compactOverlay;
+    private readonly Border? _tabSurface, _drawerSurface;
+    private double[] _tabWidths = [];
+    private TextBlock? _tabSummary;
+    internal bool CompactTabs { get; }
+    internal bool HasOpenDrawer => CompactTabs && IsVisible && _sections.Any(section => section.IsVisible && section.Expanded);
+    internal double TabStripHeight => _sections.Any(section => section.IsVisible) || _tabSummary?.IsVisible == true ? DockStageMetrics.TabHeight : 0;
+
+    internal MediaInfoSections(params MediaInfoSection[] sections) : this(false, sections) { }
+
+    internal MediaInfoSections(bool compactTabs, params MediaInfoSection[] sections)
     {
         _sections = sections;
+        CompactTabs = compactTabs;
+        if (compactTabs)
+        {
+            _tabWidths = new double[sections.Length];
+            ClipToBounds = true;
+            _tabSurface = new Border { Classes = { "media-section-tabs-surface" } };
+            _drawerSurface = new Border { Classes = { "media-section-drawer-surface" } };
+            Children.AddRange([_drawerSurface, _tabSurface]);
+            foreach (MediaInfoSection section in sections) section.UseCompactTab();
+            Children.AddRange(sections);
+        }
         foreach (var section in sections)
             section.BodyChanged += InvalidateMeasure;
+        if (compactTabs) return;
         _stacks = Enumerable.Range(0, Math.Max(1, sections.Length)).Select(_ => new StackPanel()).ToArray();
         _columns = _stacks.Select(stack => new ScrollViewer
         {
@@ -322,7 +422,7 @@ internal sealed class MediaInfoSections : Panel
     internal bool HorizontalInfoHidden { get; private set; }
     internal MediaInfoSectionKind OpenSection { get; private set; }
     internal bool SideAutomatic => _automatic;
-    internal bool UsingAutomatic => !_useHorizontalPreference && !Horizontal && _automatic && SideInfoVisible;
+    internal bool UsingAutomatic => !_useHorizontalPreference && !Horizontal && _automatic && SideInfoVisible && !_compactOverlay;
     internal Action? PreferencesChanged { get; set; }
     internal event Action? PresentationChanged;
 
@@ -354,8 +454,52 @@ internal sealed class MediaInfoSections : Panel
         PreferencesChanged?.Invoke();
     }
 
+    internal void SetCompactOverlay(bool overlay)
+    {
+        if (_compactOverlay == overlay) return;
+        _compactOverlay = overlay;
+        Classes.Set("dock-controls-overlay", overlay);
+        foreach (MediaInfoSection section in _sections) section.SetTabOverlay(overlay);
+        PresentSections();
+    }
+
+    internal void SetTabSummary(TextBlock? summary)
+    {
+        if (ReferenceEquals(_tabSummary, summary)) return;
+        if (_tabSummary != null) Children.Remove(_tabSummary);
+        _tabSummary = summary;
+        if (summary != null) Children.Add(summary);
+        InvalidateMeasure();
+    }
+
+    internal bool CloseDrawer()
+    {
+        if (!HasOpenDrawer || _sections.FirstOrDefault(section => section.IsVisible && section.Expanded) is not { } open)
+            return false;
+        Select(open, false);
+        return true;
+    }
+
     internal void Select(MediaInfoSection section, bool expanded)
     {
+        if (CompactTabs)
+        {
+            if (expanded && (!section.HasContent || _protected || _loading))
+            {
+                section.Restore(false);
+                return;
+            }
+            if (_automatic)
+            {
+                _overriddenBodies |= SectionBit(section);
+                _forcedOpenBodies = expanded ? SectionBit(section) : 0;
+            }
+            SideInfoVisible = true;
+            OpenSection = expanded ? section.Kind : MediaInfoSectionKind.None;
+            PresentSections();
+            PreferencesChanged?.Invoke();
+            return;
+        }
         if (Horizontal || _useHorizontalPreference) return;
         if (UsingAutomatic)
         {
@@ -428,11 +572,41 @@ internal sealed class MediaInfoSections : Panel
         foreach (var section in _sections)
         {
             section.SetFixedHeading(Horizontal);
-            if (UsingAutomatic) continue;
+            if (UsingAutomatic && !CompactTabs) continue;
             section.SetAutomaticBody(false);
             section.Restore(InfoVisible && (Horizontal || !_useHorizontalPreference && OpenSection == section.Kind));
         }
+        InvalidateMeasure();
         PresentationChanged?.Invoke();
+    }
+
+    internal double MeasureDrawer(double width, double bodyBudget, double autoBudget)
+    {
+        if (!InfoVisible || _protected || _loading) return 0;
+        var open = _sections.FirstOrDefault(section => section.Kind == OpenSection && section.HasContent);
+        if (open == null && UsingAutomatic && autoBudget > 0)
+        {
+            open = _sections.FirstOrDefault(section => section.HasContent && IsForcedOpen(section));
+            if (open == null && _overriddenBodies == 0)
+            {
+                foreach (MediaInfoSection section in _sections)
+                {
+                    section.AutomaticRoomChanged?.Invoke(autoBudget);
+                    if (!section.CanMeasureAutomatically || section.MeasureBody(width) > autoBudget) continue;
+                    open = section;
+                    break;
+                }
+            }
+        }
+        foreach (MediaInfoSection section in _sections)
+        {
+            section.SetAutomaticBody(UsingAutomatic && section.CanMeasureAutomatically);
+            section.Restore(section == open);
+        }
+        if (open == null) return 0;
+        double height = Math.Min(bodyBudget, open.MeasureBody(width));
+        open.LimitBody(height);
+        return height;
     }
 
     internal IReadOnlyList<MediaInfoSection> Sections => _sections;
@@ -602,6 +776,22 @@ internal sealed class MediaInfoSections : Panel
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (CompactTabs)
+        {
+            double tabRowWidth = availableSize.Width;
+            double remaining = tabRowWidth;
+            for (int i = 0; i < _sections.Length; i++)
+            {
+                MediaInfoSection section = _sections[i];
+                _tabWidths[i] = section.IsVisible ? section.MeasureTab(tabRowWidth) : 0;
+                remaining -= _tabWidths[i];
+                section.Measure(availableSize);
+            }
+            _tabSummary?.Measure(new Size(Math.Max(0, remaining), DockStageMetrics.TabHeight));
+            _tabSurface!.Measure(new Size(tabRowWidth, DockStageMetrics.TabHeight));
+            _drawerSurface!.Measure(availableSize);
+            return availableSize;
+        }
         if (_bottomAligned)
         {
             double sideHeight = _collapsedGap;
@@ -638,6 +828,25 @@ internal sealed class MediaInfoSections : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (CompactTabs)
+        {
+            double tabHeight = Math.Min(finalSize.Height, TabStripHeight);
+            double drawerHeight = finalSize.Height - tabHeight;
+            double totalWidth = _tabWidths.Sum();
+            double tabScale = totalWidth > finalSize.Width ? finalSize.Width / totalWidth : 1;
+            double x = 0;
+            _drawerSurface!.Arrange(new Rect(0, 0, finalSize.Width, drawerHeight));
+            _tabSurface!.Arrange(new Rect(0, drawerHeight, finalSize.Width, tabHeight));
+            for (int i = 0; i < _sections.Length; i++)
+            {
+                if (!_sections[i].IsVisible) continue;
+                double length = _tabWidths[i] * tabScale;
+                _sections[i].ArrangeTab(new Rect(x, drawerHeight, length, tabHeight), finalSize);
+                x += length;
+            }
+            _tabSummary?.Arrange(new Rect(x, drawerHeight, Math.Max(0, finalSize.Width - x), tabHeight));
+            return finalSize;
+        }
         if (_bottomAligned)
         {
             double y = 0;

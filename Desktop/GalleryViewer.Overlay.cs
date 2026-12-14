@@ -31,16 +31,18 @@ internal readonly record struct GalleryOverlayActivity(bool Overlay, bool AutoHi
 
     /// <summary>Whether the overlay controls may hide after <paramref name="idle"/> without activity; they wait the
     /// "Hide controls after" setting (<see cref="Config.ControlsIdleHideMs"/>, clamped to its range).</summary>
-    internal bool CanHide(TimeSpan idle, int hideAfterMs = Config.ControlsIdleHideMsDefault) => Overlay && AutoHide && !Held
+    internal bool CanHide(TimeSpan idle, int hideAfterMs = Config.ControlsIdleHideMsDefault,
+        int minimumHideMs = Config.ControlsIdleHideMsMinimum) => Overlay && AutoHide && !Held
         // Notice is retained as a source-compatible observation, never an interaction hold.
-        && idle >= TimeSpan.FromMilliseconds(Math.Clamp(hideAfterMs, Config.ControlsIdleHideMsMinimum, Config.ControlsIdleHideMsMaximum));
+        && idle >= TimeSpan.FromMilliseconds(Math.Clamp(hideAfterMs, minimumHideMs, Config.ControlsIdleHideMsMaximum));
 
-    internal bool CanHideAfterHold(long now, int hideAfterMs, ref long lastActivity, ref bool wasHeld)
+    internal bool CanHideAfterHold(long now, int hideAfterMs, ref long lastActivity, ref bool wasHeld,
+        int minimumHideMs = Config.ControlsIdleHideMsMinimum)
     {
         // The first idle observation starts a full delay, even when a menu or focus held the footer for minutes.
         if (Held || wasHeld) lastActivity = now;
         wasHeld = Held;
-        return CanHide(Stopwatch.GetElapsedTime(lastActivity, now), hideAfterMs);
+        return CanHide(Stopwatch.GetElapsedTime(lastActivity, now), hideAfterMs, minimumHideMs);
     }
 }
 

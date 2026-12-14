@@ -258,7 +258,7 @@ public sealed partial class MediaPage
     internal void TogglePanelPost()
     {
         if (_postDock is not { } dock || !CanTogglePanelPost) return;
-        if (_panel?.IsBottomDock == true)
+        if (_panel is { IsBottomDock: true, UsesCompactStage: false })
         {
             TopLevel.GetTopLevel(_panel)?.UpdateLayout();
             if (!_panel.HorizontalInfoAvailable) return;

@@ -115,8 +115,10 @@ public sealed class MediaTagDockTests
         Assert.Equal(40, config.TagDock.ReplyLimit);
     }
 
-    [Fact]
-    public void SteppingFromLandscapeToPortraitWhilePreviousPictureIsStaleKeepsSideTagDockInlineAcrossTwoCycles() =>
+    [Theory]
+    [InlineData(320)]
+    [InlineData(500)]
+    public void SteppingFromLandscapeToPortraitKeepsTheTagEditorInTheDrawer(int width) =>
         ReaderMediaSidebarLayoutTests.OnDispatcher(() =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -131,11 +133,11 @@ public sealed class MediaTagDockTests
             MediaInfoSection postSection = sidebar.CreatePostSection();
             MediaStageBar bar = new("PortraitTransitionBar");
             Border picture = new();
-            MediaStageLayout stage = sidebar.PlaceStageSections(picture, bar, postSection, horizontalInfo: true);
+            MediaStageLayout stage = sidebar.PlaceStageSections(picture, bar, postSection, compactTabs: true);
             Grid root = new() { Children = { sidebar, stage } };
             sidebar.Width = 1;
             sidebar.Height = 1;
-            Window window = new() { Width = 445, Height = 952, Content = root };
+            Window window = new() { Width = width, Height = 952, Content = root };
             using RenderTargetBitmap landscape = new(new PixelSize(1134, 776));
             using RenderTargetBitmap portrait = new(new PixelSize(776, 1134));
             string currentKey = "landscape";
@@ -177,8 +179,8 @@ public sealed class MediaTagDockTests
                 sidebar.ShowPicture(landscape, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "landscape", landscape.PixelSize);
                 ContextGestures.Settle(window);
 
-                MediaTagDock dock = Assert.Single(stage.GetVisualDescendants().OfType<MediaTagDock>());
-                Assert.True(dock.IsVisible);
+                MediaInfoSection tags = Assert.Single(stage.Sections.Sections, section => section.Kind == MediaInfoSectionKind.Tags);
+                Assert.True(tags.Header.IsEffectivelyVisible);
 
                 // 2. Step to portrait Buffalo (776×1134): metadata/SetBottomTagTarget arrives BEFORE portrait bitmap replaces stale landscape!
                 currentKey = "portrait";
@@ -192,34 +194,27 @@ public sealed class MediaTagDockTests
                 sidebar.ShowPicture(portrait, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "portrait", portrait.PixelSize);
                 ContextGestures.Settle(window);
 
-                // Keep Post and Facts open while toggling the bottom Tag-Dock button twice.
-                postSection.Header.IsChecked = true;
-                stage.Sections.Sections[^1].Header.IsChecked = true;
-                if (dock.Expanded)
-                {
-                    ContextGestures.Click(dock.Header);
-                    ContextGestures.Settle(window);
-                }
-                Assert.False(dock.Expanded);
-                Assert.False(dock.Header.IsChecked == true);
-                double closedPictureHeight = picture.Bounds.Height;
+                stage.Sections.Select(postSection, true);
+                Assert.Same(postSection, Assert.Single(stage.Sections.Sections, section => section.Expanded));
+                Rect portraitBounds = picture.Bounds;
+                Rect tabBounds = tags.Header.Bounds;
 
                 for (int cycle = 0; cycle < 2; cycle++)
                 {
-                    ContextGestures.Click(dock.Header);
+                    _ = sidebar.EditTagsFromShortcutAsync();
+                    BooruComponentDispatcher.WaitUntil(() =>
+                        tags.GetVisualDescendants().OfType<QuickTagSurface>().Any(editor => editor.IsEffectivelyVisible),
+                        "the inline tag editor in the Tags drawer");
                     ContextGestures.Settle(window);
                     Assert.Equal(0, fallbackPopups);
-                    Assert.True(dock.Expanded);
-                    Assert.True(dock.Header.IsChecked == true);
-                    Assert.True(picture.Bounds.Height < closedPictureHeight);
-                    Assert.True(picture.Bounds.Height >= MediaTagDockPreferences.MinimumStageDefault);
+                    Assert.Same(tags, Assert.Single(stage.Sections.Sections, section => section.Expanded));
+                    Assert.Equal(portraitBounds, picture.Bounds);
+                    Assert.Equal(tabBounds.X, tags.Header.Bounds.X);
 
-                    ContextGestures.Click(dock.Header);
+                    Assert.True(stage.Sections.CloseDrawer());
                     ContextGestures.Settle(window);
-                    Assert.Equal(0, fallbackPopups);
-                    Assert.False(dock.Expanded);
-                    Assert.False(dock.Header.IsChecked == true);
-                    Assert.Equal(closedPictureHeight, picture.Bounds.Height, 1);
+                    Assert.False(tags.Expanded);
+                    Assert.Equal(portraitBounds, picture.Bounds);
                 }
             }
             finally { window.Close(); }

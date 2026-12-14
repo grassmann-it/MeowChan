@@ -28,6 +28,12 @@ internal sealed class PanelCloseButton : Button
 
     internal PanelCloseButton(string name) : this() => Name = name;
 
+    internal void SetOverlayInk(bool overlay)
+    {
+        if (Content is Path icon)
+            icon[!Shape.StrokeProperty] = new DynamicResourceExtension(overlay ? "Workspace.OnMediaOverlayScrim" : "Workspace.Muted");
+    }
+
     internal void LocalizeWithEscape(string label) => Localize(label,
         label + " · " + new ShortcutGesture("Escape", []).Display(EffectiveShortcutBindings.CurrentPlatform));
 

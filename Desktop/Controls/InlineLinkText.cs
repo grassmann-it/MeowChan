@@ -161,14 +161,15 @@ internal sealed class InlineLinkRow : Grid
         Present(null, null);
     }
 
-    internal void Present(InlineLinkTarget? first, InlineLinkTarget? second, string? secondText = null, InlineLinkTarget? prefix = null)
+    internal void Present(InlineLinkTarget? first, InlineLinkTarget? second, string? secondText = null, InlineLinkTarget? prefix = null,
+        string? prefixText = null)
     {
-        _prefix.Present(prefix);
+        _prefix.Present(prefix, prefixText);
         _first.Present(first);
         _second.Present(second, secondText);
         _first.IsVisible = first != null;
         _second.IsVisible = !string.IsNullOrEmpty(_second.Text);
-        _prefix.IsVisible = prefix != null;
+        _prefix.IsVisible = !string.IsNullOrEmpty(_prefix.Text);
         _prefixSeparator.IsVisible = _prefix.IsVisible && (_first.IsVisible || _second.IsVisible);
         _separator.IsVisible = _first.IsVisible && _second.IsVisible;
         IsVisible = _prefix.IsVisible || _first.IsVisible || _second.IsVisible;

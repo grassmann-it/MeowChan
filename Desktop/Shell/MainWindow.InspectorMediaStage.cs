@@ -36,6 +36,7 @@ public partial class MainWindow
     private (int Index, int Count)? _lastInspectorMediaPosition;
     private ScrollViewer? _inspectorStagePost;
     private Grid? _inspectorStageSurface;
+    private MediaInfoSection? _inspectorStageDrawerPost;
     private bool _inspectorStageFactsExpanded = true;
     private bool _inspectorStageInfoHidden, _inspectorStageInfoFits;
     private GalleryEntry? _inspectorStagePostEntry;
@@ -380,6 +381,8 @@ public partial class MainWindow
         AutomationProperties.SetHelpText(view, Texts.T("detail.stageKeys"));
         view.PictureActivated += (_, _) => OpenInspectorStageGallery(view);
         view.GalleryRequested += (_, _) => OpenInspectorStageGallery(view);
+        view.CloseKey = "detail.stageClose";
+        view.Close.Click += (_, _) => CloseInspectorMediaStage();
         view.Frame.SizeChanged += (_, _) => QueueInspectorStageUpdate();
         view.Open.IsVisible = false;
         view.LocalPictureExposureChanged = () =>
@@ -422,12 +425,15 @@ public partial class MainWindow
         _inspectorStageFavorite = favorite;
         _inspectorStageGallery = gallery;
         _inspectorStageMore = more;
+        _inspectorStageDrawerPost = view.CreatePostSection();
+        MediaStageLayout media = view.PlaceStageSections(view, navigation, _inspectorStageDrawerPost,
+            allowAutomatic: false, compactTabs: true, deferHiddenChrome: true);
+        ConfigureInspectorSections(view, posts: false);
         var content = _inspectorStageSurface = new Grid
         {
-            ColumnDefinitions = new("*,0"), RowDefinitions = new("*,40"),
-            Children = { view, navigation }
+            ColumnDefinitions = new("*,0"),
+            Children = { media }
         };
-        Grid.SetRow(navigation, 1);
         content.SizeChanged += (_, _) => UpdateInspectorStagePost();
         navigation.BindPositionJump(content, number => StepInspectorStage(number - 1 - InspectorMediaGrid.PreviewIndex),
             source => !FromPost(source));
@@ -482,7 +488,6 @@ public partial class MainWindow
         };
         information.Bind(IsVisibleProperty, post.GetObservable(IsVisibleProperty));
         Grid.SetColumn(information, 1);
-        Grid.SetRowSpan(information, 2);
         stage.Children.Add(information);
         return post;
     }
@@ -529,7 +534,8 @@ public partial class MainWindow
             string dimensions = entry.Attachment is { Width: int width, Height: int height } && width > 0 && height > 0
                 ? MediaFactGrid.FormatDimensions(width, height) : string.Empty;
             string? postNumber = entry.Post == null ? null : Texts.T("reader.postNumber", entry.Post.PostId);
-            view.Describe(postNumber ?? string.Empty, InspectorSplitFileName(entry), dimensions, canOpen: true, mediumKey: key);
+            view.Describe(postNumber ?? string.Empty, InspectorSplitFileName(entry), dimensions, canOpen: true, mediumKey: key,
+                savedBytes: entry.Asset.Length);
             view.DescribeMediaHeader(postNumber);
             view.SetImageVerification(entry.Kind == SavedMediaKind.Image ? null : true, entry);
             bool playable = entry is { Kind: SavedMediaKind.Video, Asset.PreviewOnly: false };
@@ -555,6 +561,7 @@ public partial class MainWindow
                 ? () => InspectorStageIsCurrent(entry) ? ExternalLauncher.OpenAsync(uri.AbsoluteUri) : Task.CompletedTask
                 : null), entry.Post?.PostId);
             view.SetBottomVideoEntry(key, entry);
+            PresentInspectorSections(view, _inspectorStageDrawerPost, entry, () => InspectorStageIsCurrent(entry));
             UpdateInspectorStagePost();
             PresentInspectorStageBar();
             PlayInspectorStageVideo();
@@ -570,12 +577,12 @@ public partial class MainWindow
         double? aspect = InspectorPostMediaLayout.Aspect(entry?.Attachment?.Width, entry?.Attachment?.Height)
             ?? InspectorPostMediaLayout.Aspect(view?.Load.ShownSource?.Width, view?.Load.ShownSource?.Height);
         double pictureWidth = aspect is > 0
-            ? Math.Max(440, Math.Ceiling(aspect.Value * Math.Max(0, stage.Bounds.Height - MediaStageBar.Height40)))
+            ? Math.Max(440, Math.Ceiling(aspect.Value * Math.Max(0, stage.Bounds.Height - DockStageMetrics.CompactFooterHeight)))
             : stage.Bounds.Width;
         double room = stage.Bounds.Width - pictureWidth;
         _inspectorStageInfoFits = _inspectorStageBeside && InspectorMediaGrid.Bounds.Width >= 336
             && entry != null && CanPresentInspectorStage(entry)
-            && view is { IsLocalPictureExposed: true, IsShowingStalePicture: false }
+            && view is { IsLocalPictureExposed: true, IsShowingStalePicture: false, IsMediaControlsOverlay: false }
             && room >= _config.InspectorMediaInfoWidth + DetailsDockRules.Grip;
         bool shows = _inspectorStageInfoFits && !_inspectorStageInfoHidden;
         double infoWidth = shows ? _config.InspectorMediaInfoWidth : 0;

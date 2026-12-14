@@ -37,6 +37,8 @@ public partial class MainWindow
     {
         PresentInspectorStageBar();
         UpdateInspectorStagePost(refresh: true);
+        if (InspectorMediaStage is { } stage && _inspectorStagedEntry is { } staged && InspectorStageIsCurrent(staged))
+            PresentInspectorTags(stage, staged, () => InspectorStageIsCurrent(staged));
         RefreshInspectorSplitRateAndTag();
         if (InspectorSplitCurrent is { } post && InspectorSplitIsCurrent(post))
             PresentInspectorTags(InspectorSplitMedia, post, () => InspectorSplitIsCurrent(post));

@@ -318,7 +318,7 @@ public sealed class DockStageMetricsTests
         });
 
     [Fact]
-    public void RealMediaArchiveReaderAndDownloadsHostsKeepStableHorizontalBounds() =>
+    public void RealMediaArchiveReaderAndDownloadsDocksKeepTheFullStageAcrossPaging() =>
         BooruComponentDispatcher.Run(async () =>
         {
             Texts.Initialize();
@@ -410,12 +410,12 @@ public sealed class DockStageMetricsTests
                     MediaStageLayout stage = Assert.IsType<MediaStageLayout>(postDock.Child);
                     MediaStageBar bar = postDock.StageBar;
                     Assert.True(stage.Horizontal);
-                    Assert.True(stage.Sections.Horizontal);
-                    Assert.Equal(winW == 960, stage.IsOverlay);
+                    Assert.True(stage.IsOverlay);
+                    Assert.False(stage.Sections.Horizontal);
+                    Assert.Equal(new Rect(stage.Bounds.Size), BoundsIn(panel.Card, stage));
 
                     Rect barBefore = BoundsIn(bar, stage);
                     Rect sectionsBefore = BoundsIn(stage.Sections, stage);
-                    Rect[] columnsBefore = VisibleColumnBounds(stage.Sections);
                     Rect cardBefore = BoundsIn(panel.Card, stage);
                     Button activeNav = bar.Next.IsEnabled ? bar.Next : bar.Previous;
                     bool activeStaysEnabled = ReferenceEquals(activeNav, bar.Next)
@@ -444,8 +444,7 @@ public sealed class DockStageMetricsTests
                         Assert.True(bar.IsEnabled);
                         Assert.Same(expectedNav, mediaWindow.FocusManager?.GetFocusedElement());
                         Assert.Equal(barBefore, BoundsIn(bar, stage));
-                        Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
-                        Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
+                        Assert.All(stage.Sections.Sections, section => Assert.False(section.HasContent));
                         Assert.Equal(cardBefore, BoundsIn(panel.Card, stage));
                     }
                     finally
@@ -458,7 +457,6 @@ public sealed class DockStageMetricsTests
                     ContextGestures.Settle(mediaWindow);
                     Assert.Equal(barBefore, BoundsIn(bar, stage));
                     Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
-                    Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
                     Assert.Equal(cardBefore, BoundsIn(panel.Card, stage));
 
                     // Portrait -> Landscape: holds Portrait aspect during loading.
@@ -476,7 +474,7 @@ public sealed class DockStageMetricsTests
                         ContextGestures.Settle(mediaWindow);
                         Assert.Equal(cardBefore, BoundsIn(panel.Card, stage));
                         Assert.Equal(barBefore, BoundsIn(bar, stage));
-                        Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
+                        Assert.All(stage.Sections.Sections, section => Assert.False(section.HasContent));
                     }
                     finally
                     {
@@ -489,7 +487,6 @@ public sealed class DockStageMetricsTests
                     Assert.Equal(cardBefore, BoundsIn(panel.Card, stage));
                     Assert.Equal(barBefore, BoundsIn(bar, stage));
                     Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
-                    Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
                 }
 
                 // MediaPage Preview privacy at 1380x860 bottom dock.
@@ -504,8 +501,8 @@ public sealed class DockStageMetricsTests
                 mediaPrivacy.Apply(new Config { LocalMediaPreviewPrivacyEnabled = true, LocalMediaPreviewPrivacyMedia = true });
                 ContextGestures.Settle(mediaWindow);
                 Assert.True(mediaStage.Protected);
-                Assert.True(mediaStage.Sections.IsVisible);
-                Assert.Equal(3, VisibleColumnBounds(mediaStage.Sections).Length);
+                Assert.False(mediaStage.Sections.IsVisible);
+                Assert.Equal(new Rect(mediaStage.Bounds.Size), BoundsIn(mediaPanel.Card, mediaStage));
                 Assert.All(mediaStage.Sections.Sections, section =>
                 {
                     Assert.Null(section.Header.Content);
@@ -574,13 +571,14 @@ public sealed class DockStageMetricsTests
                         sidebar.ShowPicture(archiveP1, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "r-p1", archiveP1.PixelSize);
                         ContextGestures.Settle(readerWindow);
                         Assert.True(stage.Horizontal);
-                        Assert.True(stage.Sections.Horizontal);
+                        Assert.True(stage.IsOverlay);
+                        Assert.False(stage.Sections.Horizontal);
+                        Rect cardBefore = BoundsIn(sidebar.Card, stage);
+                        Assert.Equal(new Rect(stage.Bounds.Size), cardBefore);
 
                         Rect barBefore = BoundsIn(bar, stage);
-                        Rect sectionsBefore = BoundsIn(stage.Sections, stage);
-                        Rect[] columnsBefore = VisibleColumnBounds(stage.Sections);
-
-                        // Loading next portrait keeps exact bar & section column bounds.
+                        Rect tabsBefore = BoundsIn(stage.Sections, stage);
+                        // Loading the next portrait keeps the picture and action band in place.
                         sidebar.Describe("No. 982", "portrait-2.png", string.Empty, true, mediumKey: "r-p2");
                         sidebar.SetImageVerification(null);
                         sidebar.ShowLoading(ReaderMediaLoadingLook.DimPrevious, "Loading…");
@@ -588,8 +586,7 @@ public sealed class DockStageMetricsTests
                         Assert.False(stage.Obscured);
                         Assert.True(bar.IsEnabled);
                         Assert.Equal(barBefore, BoundsIn(bar, stage));
-                        Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
-                        Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
+                        Assert.All(stage.Sections.Sections, section => Assert.False(section.HasContent));
 
                         sidebar.SetImageVerification(true);
                         sidebar.SetTags(["beta"], null);
@@ -597,22 +594,24 @@ public sealed class DockStageMetricsTests
                         sidebar.ShowPicture(archiveP2, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "r-p2", archiveP2.PixelSize);
                         ContextGestures.Settle(readerWindow);
                         Assert.Equal(barBefore, BoundsIn(bar, stage));
-                        Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
-                        Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
+                        Assert.Equal(cardBefore, BoundsIn(sidebar.Card, stage));
+                        Assert.Equal(tabsBefore, BoundsIn(stage.Sections, stage));
 
-                        // Loading and publishing landscape both keep the existing column.
+                        // Loading and publishing landscape both keep the same stage and action band.
                         sidebar.Describe("No. 983", "landscape-3.png", string.Empty, true, mediumKey: "r-l3");
                         sidebar.SetImageVerification(null);
                         sidebar.ShowLoading(ReaderMediaLoadingLook.DimPrevious, "Loading…");
                         ContextGestures.Settle(readerWindow);
                         Assert.Equal(barBefore, BoundsIn(bar, stage));
-                        Assert.Equal(sectionsBefore, BoundsIn(stage.Sections, stage));
-                        Assert.Equal(columnsBefore, VisibleColumnBounds(stage.Sections));
+                        Assert.All(stage.Sections.Sections, section => Assert.False(section.HasContent));
 
                         sidebar.SetImageVerification(true);
                         sidebar.ShowPicture(archiveL3, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "r-l3", archiveL3.PixelSize);
                         ContextGestures.Settle(readerWindow);
                         Assert.True(stage.HorizontalInfoAvailable);
+                        Assert.Equal(barBefore, BoundsIn(bar, stage));
+                        Assert.Equal(cardBefore, BoundsIn(sidebar.Card, stage));
+                        Assert.Equal(tabsBefore, BoundsIn(stage.Sections, stage));
                     }
                 }
                 finally
@@ -653,18 +652,20 @@ public sealed class DockStageMetricsTests
                 .Single(i => Assert.IsType<GalleryEntry>(inspectorGrid.Items[i]).Asset.OriginalFileName == "c-landscape-3.png");
             inspectorGrid.SelectAndReveal(dlIdxP1);
             await BooruTestSupport.WaitAsync(() => mainWindow.InspectorMediaStage is { IsEffectivelyVisible: true, CanExposeStageSections: true }
-                && inspectorStageHost.Children.OfType<MediaStageLayout>().Any(), "Downloads media stage ready");
+                && inspectorStageHost.GetVisualDescendants().OfType<MediaStageLayout>().Any(), "Downloads media stage ready");
             downloadsFixture.Layout();
 
             ReaderMediaSidebar inspectorStage = Assert.IsType<ReaderMediaSidebar>(mainWindow.InspectorMediaStage);
-            MediaStageLayout downloadsLayout = Assert.Single(inspectorStageHost.Children.OfType<MediaStageLayout>());
+            MediaStageLayout downloadsLayout = Assert.Single(inspectorStageHost.GetVisualDescendants().OfType<MediaStageLayout>());
             MediaStageBar downloadsBar = Assert.Single(downloadsLayout.Children.OfType<MediaStageBar>());
             Assert.True(downloadsLayout.Horizontal);
-            Assert.True(downloadsLayout.Sections.Horizontal);
+            Assert.True(downloadsLayout.IsOverlay);
+            Assert.False(downloadsLayout.Sections.Horizontal);
+            Rect dlCardBefore = BoundsIn(inspectorStage.Card, downloadsLayout);
+            Assert.Equal(new Rect(downloadsLayout.Bounds.Size), dlCardBefore);
 
             Rect dlBarBefore = BoundsIn(downloadsBar, downloadsLayout);
             Rect dlSectionsBefore = BoundsIn(downloadsLayout.Sections, downloadsLayout);
-            Rect[] dlColumnsBefore = VisibleColumnBounds(downloadsLayout.Sections);
 
             // Simulate the exact RefreshInspectorStagedEntry loading sequence (ShowPlaceholder -> Describe -> SetImageVerification(null)).
             inspectorStage.ShowPlaceholder("Loading…");
@@ -674,17 +675,16 @@ public sealed class DockStageMetricsTests
             Assert.False(downloadsLayout.Obscured);
             Assert.True(downloadsBar.IsEnabled);
             Assert.Equal(dlBarBefore, BoundsIn(downloadsBar, downloadsLayout));
-            Assert.Equal(dlSectionsBefore, BoundsIn(downloadsLayout.Sections, downloadsLayout));
-            Assert.Equal(dlColumnsBefore, VisibleColumnBounds(downloadsLayout.Sections));
+            Assert.Equal(dlCardBefore, BoundsIn(inspectorStage.Card, downloadsLayout));
 
             inspectorGrid.SelectAndReveal(dlIdxP2);
             await BooruTestSupport.WaitAsync(() => inspectorStage.CanExposeStageSections
                 && ReferenceEquals(inspectorGrid.PreviewSelection, inspectorGrid.Items[dlIdxP2]),
                 "Downloads portrait-2 loaded");
             downloadsFixture.Layout();
-            Assert.Equal(dlBarBefore, BoundsIn(downloadsBar, downloadsLayout));
             Assert.Equal(dlSectionsBefore, BoundsIn(downloadsLayout.Sections, downloadsLayout));
-            Assert.Equal(dlColumnsBefore, VisibleColumnBounds(downloadsLayout.Sections));
+            Assert.Equal(dlBarBefore, BoundsIn(downloadsBar, downloadsLayout));
+            Assert.Equal(dlCardBefore, BoundsIn(inspectorStage.Card, downloadsLayout));
 
             // Portrait -> Landscape in Downloads · Media keeps the same bounds throughout.
             inspectorStage.ShowPlaceholder("Loading…");
@@ -692,18 +692,17 @@ public sealed class DockStageMetricsTests
             inspectorStage.SetImageVerification(null);
             downloadsFixture.Layout();
             Assert.Equal(dlBarBefore, BoundsIn(downloadsBar, downloadsLayout));
-            Assert.Equal(dlSectionsBefore, BoundsIn(downloadsLayout.Sections, downloadsLayout));
-            Assert.Equal(dlColumnsBefore, VisibleColumnBounds(downloadsLayout.Sections));
+            Assert.Equal(dlCardBefore, BoundsIn(inspectorStage.Card, downloadsLayout));
 
             inspectorGrid.SelectAndReveal(dlIdxL3);
             await BooruTestSupport.WaitAsync(() => inspectorStage.CanExposeStageSections
                 && ReferenceEquals(inspectorGrid.PreviewSelection, inspectorGrid.Items[dlIdxL3]),
                 "Downloads landscape-3 loaded");
             downloadsFixture.Layout();
+            Assert.Equal(dlSectionsBefore, BoundsIn(downloadsLayout.Sections, downloadsLayout));
             Assert.True(downloadsLayout.HorizontalInfoAvailable);
             Assert.Equal(dlBarBefore, BoundsIn(downloadsBar, downloadsLayout));
-            Assert.Equal(dlSectionsBefore, BoundsIn(downloadsLayout.Sections, downloadsLayout));
-            Assert.Equal(dlColumnsBefore, VisibleColumnBounds(downloadsLayout.Sections));
+            Assert.Equal(dlCardBefore, BoundsIn(inspectorStage.Card, downloadsLayout));
 
             var handle = downloadsFixture.Find<PanelResizeGrip>("InspectorMediaStageGrip");
             Assert.True(handle.Focus(NavigationMethod.Tab));
@@ -723,7 +722,7 @@ public sealed class DockStageMetricsTests
         });
 
     [Fact]
-    public void SmallHorizontalDockInfoTogglePreservesPreferenceAndCheckmarks() =>
+    public void BottomDockFactsAndTabsKeepIndependentStateAtNarrowAndWideWidths() =>
         BooruComponentDispatcher.Run(async () =>
         {
             Texts.Initialize();
@@ -752,78 +751,48 @@ public sealed class DockStageMetricsTests
                 sidebar.ShowPicture(picture, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "small", picture.PixelSize);
                 ContextGestures.Settle(window);
 
-                foreach (var (w, h) in new[] { (607, 280), (900, 130) }) // 130 total -> 82 (< 96) stage body below 48 header
+                foreach (var (w, h) in new[] { (607, 280), (900, 130), (1380, 320) })
                 {
                     BooruReviewTestPlatform.Resize(window, w);
                     sidebar.Height = h;
                     sidebar.SetDockPlacement(atBottom: true, width: w);
                     ContextGestures.Settle(window);
-                    Assert.False(stage.HorizontalInfoAvailable);
-                    Assert.False(sidebar.InfoVisible);
+                    Assert.True(stage.HorizontalInfoAvailable);
+                    Assert.True(sidebar.InfoVisible);
+                    Rect frame = BoundsIn(sidebar.Frame, sidebar);
                     MenuItem infoMenu = Assert.Single(bar.OverflowItems(() => true).OfType<MenuItem>(), item => Equals(item.Tag, MediaInfoSections.InfoKey));
-                    Assert.False(infoMenu.IsChecked);
+                    Assert.True(infoMenu.IsChecked);
+                    int previousSaves = saves;
 
-                    // Clicking ⓘ opens ONLY FactsFlyout without silently flipping HorizontalInfoHidden.
                     ContextGestures.Click(sidebar.InfoToggle);
-                    ContextGestures.Settle(window);
-                    Assert.False(saved.HorizontalInfoHidden);
-                    Assert.Equal(0, saves);
                     Assert.True(sidebar.FactsFlyout.IsOpen);
                     Assert.True(sidebar.InfoToggle.IsChecked);
-
-                    // Second click closes FactsFlyout, still without touching saved preferences.
+                    Assert.Equal(previousSaves, saves);
                     ContextGestures.Click(sidebar.InfoToggle);
-                    ContextGestures.Settle(window);
                     Assert.False(sidebar.FactsFlyout.IsOpen);
                     Assert.False(sidebar.InfoToggle.IsChecked);
-                    Assert.False(saved.HorizontalInfoHidden);
-                    Assert.Equal(0, saves);
+                    Assert.Equal(previousSaves, saves);
 
-                    // View -> Info / Overflow Info (ToggleInfoPanel) also keeps HorizontalInfoHidden intact.
                     sidebar.ToggleInfoPanel();
                     ContextGestures.Settle(window);
+                    Assert.False(saved.InfoVisible);
                     Assert.False(saved.HorizontalInfoHidden);
-                    Assert.Equal(0, saves);
-                    Assert.True(sidebar.FactsFlyout.IsOpen);
+                    Assert.Equal(previousSaves + 1, saves);
+                    Assert.False(stage.Sections.IsVisible);
+                    Assert.Equal(frame, BoundsIn(sidebar.Frame, sidebar));
+
                     sidebar.ToggleInfoPanel();
                     ContextGestures.Settle(window);
+                    Assert.True(saved.InfoVisible);
+                    Assert.False(saved.HorizontalInfoHidden);
+                    Assert.Equal(previousSaves + 2, saves);
+                    Assert.True(stage.Sections.IsVisible);
                     Assert.False(sidebar.FactsFlyout.IsOpen);
                 }
-
-                // Enlarging above thresholds restores horizontal sections automatically because preference stayed intact.
-                BooruReviewTestPlatform.Resize(window, 1380);
-                sidebar.Height = 320;
-                sidebar.SetDockPlacement(atBottom: true, width: 1380);
-                ContextGestures.Settle(window);
-                Assert.True(stage.HorizontalInfoAvailable);
-                Assert.True(stage.Sections.IsVisible);
-                Assert.True(sidebar.InfoVisible);
-                MenuItem wideInfoMenu = Assert.Single(bar.OverflowItems(() => true).OfType<MenuItem>(), item => Equals(item.Tag, MediaInfoSections.InfoKey));
-                Assert.True(wideInfoMenu.IsChecked);
-
-                // Above thresholds, clicking ⓘ toggles HorizontalInfoHidden even while transiently loading and never opens FactsFlyout.
-                sidebar.Describe("No. 8", "next.png", string.Empty, true, mediumKey: "next");
-                sidebar.ShowLoading(ReaderMediaLoadingLook.DimPrevious, "Loading…");
-                ContextGestures.Settle(window);
-                Assert.True(stage.HorizontalInfoAvailable);
-                ContextGestures.Click(sidebar.InfoToggle);
-                ContextGestures.Settle(window);
-                Assert.True(saved.HorizontalInfoHidden);
-                Assert.Equal(1, saves);
-                Assert.False(sidebar.FactsFlyout.IsOpen);
-                Assert.False(sidebar.InfoToggle.IsChecked);
-                Assert.False(sidebar.InfoVisible);
-
-                ContextGestures.Click(sidebar.InfoToggle);
-                ContextGestures.Settle(window);
-                Assert.False(saved.HorizontalInfoHidden);
-                Assert.Equal(2, saves);
-                Assert.False(sidebar.FactsFlyout.IsOpen);
-                Assert.True(sidebar.InfoToggle.IsChecked);
             }
             finally { window.Close(); }
 
-            // Part 2: MediaPage ReadMediaView checkmark & TogglePanelPost in too-small bottom dock, plus ArchivePage ReadReaderView.
+            // The page commands use the same tabs in bottom docks on both sides of the old split threshold.
             ResourceId threadId = new("4chan", "g", "982");
             using TempDirectory profile = new();
             string directory = ArchiveCleanupFixtures.DirectoryFor(Path.Combine(profile.Path, "downloads"), threadId);
@@ -849,12 +818,12 @@ public sealed class DockStageMetricsTests
                 ReadUserData = () => new MediaLibraryUserData(tags, [], []),
                 OpenGallery = (_, _) => Task.CompletedTask
             };
-            bool horizontalHiddenSaved = false;
+            MediaSectionPreferences? savedMedia = null;
             page.SavePanelSetting = apply =>
             {
                 Config probe = new();
                 apply(probe);
-                horizontalHiddenSaved = probe.MediaSections.HorizontalInfoHidden;
+                savedMedia = probe.MediaSections;
             };
             page.ConfigurePanel(ReaderInlineVideoOptions.Default with { SidebarAutoplay = false }, new());
             page.ApplyLayout(page.PageLayout with { Panel = true, TagList = false }, save: false);
@@ -872,33 +841,27 @@ public sealed class DockStageMetricsTests
                 MediaStagePostSection dock = Assert.IsType<MediaStagePostSection>(page.PostDock);
 
                 Assert.True(panel.IsBottomDock);
-                Assert.False(panel.HorizontalInfoAvailable);
-                Assert.False(page.ReadMediaView().Find(MediaInfoSections.InfoKey)!.Checked);
-                Assert.False(page.CanTogglePanelPost);
-
-                page.TogglePanelPost();
-                ContextGestures.Settle(pageWindow);
-                Assert.False(horizontalHiddenSaved);
-                Assert.False(panel.FactsFlyout.IsOpen);
-                Assert.NotSame(dock.Disclosure, pageWindow.FocusManager?.GetFocusedElement());
-
-                BooruReviewTestPlatform.Resize(pageWindow, 1380);
-                ContextGestures.Settle(pageWindow);
                 Assert.True(panel.HorizontalInfoAvailable);
                 Assert.True(page.ReadMediaView().Find(MediaInfoSections.InfoKey)!.Checked);
                 Assert.True(page.CanTogglePanelPost);
 
                 page.TogglePanelPost();
                 ContextGestures.Settle(pageWindow);
-                Assert.True(horizontalHiddenSaved);
-                Assert.False(panel.FactsFlyout.IsOpen);
-                Assert.False(page.ReadMediaView().Find(MediaInfoSections.InfoKey)!.Checked);
+                Assert.Equal(MediaInfoSectionKind.Post, savedMedia?.OpenSection);
+                Assert.True(dock.IsExpanded);
+                Assert.Same(dock.Disclosure, pageWindow.FocusManager?.GetFocusedElement());
+
+                BooruReviewTestPlatform.Resize(pageWindow, 1380);
+                ContextGestures.Settle(pageWindow);
+                Assert.True(dock.IsExpanded);
+                Assert.True(page.CanTogglePanelPost);
+                Assert.True(page.ReadMediaView().Find(MediaInfoSections.InfoKey)!.Checked);
 
                 page.TogglePanelPost();
                 ContextGestures.Settle(pageWindow);
-                Assert.False(horizontalHiddenSaved);
+                Assert.Equal(MediaInfoSectionKind.None, savedMedia?.OpenSection);
+                Assert.False(dock.IsExpanded);
                 Assert.False(panel.FactsFlyout.IsOpen);
-                Assert.NotSame(dock.Disclosure, pageWindow.FocusManager?.GetFocusedElement());
                 Assert.True(page.ReadMediaView().Find(MediaInfoSections.InfoKey)!.Checked);
             }
             finally
@@ -934,8 +897,8 @@ public sealed class DockStageMetricsTests
                 sidebarInArchive.ShowPicture(picture, _ => { }, false, double.PositiveInfinity, double.PositiveInfinity, "arch-m1", picture.PixelSize);
                 ContextGestures.Settle(archiveWindow);
 
-                Assert.False(sidebarInArchive.HorizontalInfoAvailable);
-                Assert.False(archivePage.ReadReaderView(new Config()).Find(MediaInfoSections.InfoKey)!.Checked);
+                Assert.True(sidebarInArchive.HorizontalInfoAvailable);
+                Assert.True(archivePage.ReadReaderView(new Config()).Find(MediaInfoSections.InfoKey)!.Checked);
 
                 BooruReviewTestPlatform.Resize(archiveWindow, 1380);
                 ContextGestures.Settle(archiveWindow);
@@ -1209,7 +1172,7 @@ public sealed class DockStageMetricsTests
 
                 MediaStageLayout stage = Assert.Single(sidebar.GetVisualDescendants().OfType<MediaStageLayout>());
                 MediaInfoSection fileSection = Assert.Single(stage.Sections.Sections, section => section.Kind == MediaInfoSectionKind.File);
-                Assert.True(fileSection.Expanded);
+                Assert.Equal(fileOnly, fileSection.Expanded);
                 Assert.False(sidebar.FactsFlyout.IsOpen);
 
                 Assert.True(sidebar.Frame.Focus(NavigationMethod.Tab));
@@ -1218,12 +1181,12 @@ public sealed class DockStageMetricsTests
                     Key = Key.I, KeyModifiers = KeyModifiers.Shift, Source = sidebar.Frame
                 }));
                 ContextGestures.Settle(window);
-                Assert.False(fileSection.Expanded);
+                Assert.Equal(!fileOnly, fileSection.Expanded);
                 Assert.False(sidebar.FactsFlyout.IsOpen);
 
                 sidebar.ToggleFactsFromShortcut(wasShown: true);
                 ContextGestures.Settle(window);
-                Assert.True(fileSection.Expanded);
+                Assert.Equal(fileOnly, fileSection.Expanded);
                 Assert.False(sidebar.FactsFlyout.IsOpen);
             }
             finally { window.Close(); }

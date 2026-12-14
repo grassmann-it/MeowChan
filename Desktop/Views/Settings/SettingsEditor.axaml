@@ -1503,6 +1503,26 @@
                                 </ComboBox>
                                 </Grid>
                             </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <TextBlock x:Name="MediaControlsFieldLabel" Text="{Binding MediaControlsLabel}" Classes="workspace-field-label" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    <ComboBox x:Name="MediaControlsInput" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" ItemsSource="{Binding MediaControlsChoices}" SelectedItem="{Binding SelectedMediaControls, Mode=TwoWay}" AutomationProperties.LabeledBy="{Binding ElementName=MediaControlsFieldLabel}" AutomationProperties.Name="{Binding MediaControlsLabel}">
+                                        <ComboBox.ItemTemplate><DataTemplate x:DataType="local:SettingsChoice"><TextBlock Text="{Binding Label}" TextWrapping="Wrap" /></DataTemplate></ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </Grid>
+                            </Border>
+                            <Border Classes="settings-divider">
+                                <Grid Classes="settings-row" ColumnDefinitions="*,280" ColumnSpacing="{StaticResource Workspace.Space.24}">
+                                    <StackPanel Classes="settings-label" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <TextBlock x:Name="MediaControlsHideMsFieldLabel" Text="{Binding MediaControlsHideMsLabel}" Classes="workspace-field-label" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding MediaControlsHideMsHint}" Classes="workspace-help" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="{StaticResource Workspace.Space.4}" VerticalAlignment="Center">
+                                        <desktop:SettingsNumberInput x:Name="MediaControlsHideMsInput" IsEnabled="{Binding MediaControlsDelayEnabled}" Value="{Binding MediaControlsHideMs, Mode=TwoWay}" Minimum="{Binding MediaControlsHideMsMinimum}" Maximum="{Binding MediaControlsHideMsMaximum}" Increment="100" AutomationProperties.LabeledBy="{Binding ElementName=MediaControlsHideMsFieldLabel}" AutomationProperties.Name="{Binding MediaControlsHideMsLabel}" AutomationProperties.HelpText="{Binding MediaControlsHideMsHelp}" />
+                                        <TextBlock x:Name="MediaControlsHideMsInputError" Classes="workspace-error" TextWrapping="Wrap" IsVisible="False" AutomationProperties.LiveSetting="Assertive" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                             <StackPanel x:Name="MediaDockLimitRows" />
                             <Border Classes="settings-divider">
                                 <Grid Classes="settings-row" ColumnDefinitions="*,280" RowDefinitions="Auto,Auto" ColumnSpacing="{StaticResource Workspace.Space.24}">

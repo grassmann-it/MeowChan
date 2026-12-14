@@ -667,13 +667,12 @@ public sealed class ReaderMediaSidebarLayoutTests
                     Assert.True(host.Bounds.Height > 0);
                     Assert.Equal(host.Bounds.Height, sidebar.Bounds.Height);
                     Assert.Equal(0, sidebar.TranslatePoint(default, host)!.Value.Y);
-                    // r93: the reader's sidebar is the shared dock stage: no inset, the 48 DIP stage header, then the stage and its 40 DIP bar.
                     Assert.Equal(default, sidebar.Padding);
-                    Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);
+                    Assert.Equal(sidebar.HeaderRow.Bounds.Width >= 504 ? 40 : 48, sidebar.HeaderRow.Bounds.Height);
                     Assert.Equal(0, sidebar.HeaderRow.TranslatePoint(default, sidebar)!.Value.Y);
                     MediaStageBar bar = Assert.Single(sidebar.GetVisualDescendants().OfType<MediaStageBar>());
                     Assert.False(bar.IsVisible); // The shared bar appears with a selected medium.
-                    Assert.Equal(sidebar.Bounds.Height - DockStageMetrics.HeaderHeight, sidebar.Card.Bounds.Height, 0);
+                    Assert.Equal(sidebar.Bounds.Height, sidebar.Card.Bounds.Height, 0);
                     Assert.Equal(sidebar.Bounds.Height, sidebar.Card.TranslatePoint(default, sidebar)!.Value.Y + sidebar.Card.Bounds.Height);
                     double chrome = sidebar.Bounds.Height - sidebar.Frame.Bounds.Height;
                     chromeHeight ??= chrome;
@@ -698,7 +697,7 @@ public sealed class ReaderMediaSidebarLayoutTests
             Assert.True(page.IsMediaSidebarShown);
             Assert.True(page.IsMediaSidebarAtBottom);
             Assert.Equal(Texts.T("reader.sidebar.title"), sidebar.Title.Text);
-            Assert.Equal(DockStageMetrics.HeaderHeight, sidebar.HeaderRow.Bounds.Height);
+            Assert.Equal(sidebar.HeaderRow.Bounds.Width >= 504 ? 40 : 48, sidebar.HeaderRow.Bounds.Height);
             Assert.True(sidebar.Title.IsEffectivelyVisible);
             Assert.True(sidebar.Title.Bounds.Width > 0);
             Assert.Equal(Texts.T("reader.sidebar.title"), ToolTip.GetTip(sidebar.Title));

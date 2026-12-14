@@ -1088,6 +1088,21 @@ namespace MeowChan
         };
         private string _mediaSidebarInfo = "Auto";
         public bool MediaSidebarAutoHide { get; set; }
+        internal const string MediaControlsOverlay = "Overlay", MediaControlsFixed = "Fixed";
+        private string _mediaControls = MediaControlsOverlay;
+        public string MediaControls
+        {
+            get => _mediaControls;
+            set => _mediaControls = string.Equals(value?.Trim(), MediaControlsFixed, StringComparison.OrdinalIgnoreCase)
+                ? MediaControlsFixed : MediaControlsOverlay;
+        }
+        internal const int MediaControlsHideMsDefault = 1500, MediaControlsHideMsMinimum = 0, MediaControlsHideMsMaximum = 10_000;
+        private int _mediaControlsHideMs = MediaControlsHideMsDefault;
+        public int MediaControlsHideMs
+        {
+            get => _mediaControlsHideMs;
+            set => _mediaControlsHideMs = Math.Clamp(value, MediaControlsHideMsMinimum, MediaControlsHideMsMaximum);
+        }
         // Null follows the dock placement. A saved true or false keeps the user's disclosure choice.
         public bool? MediaSidebarPostExpanded { get; set; }
         public bool MediaSidebarFacts { get; set; } = true;
@@ -3560,6 +3575,8 @@ namespace MeowChan
                 ReaderMediaSidebarSide = ReaderMediaSidebarSide,
                 ReaderMediaSidebarScope = ReaderMediaSidebarScope,
                 MediaSidebarAutoHide = MediaSidebarAutoHide,
+                MediaControls = MediaControls,
+                MediaControlsHideMs = MediaControlsHideMs,
                 MediaSidebarPostExpanded = MediaSidebarPostExpanded,
                 TagDock = TagDock,
                 MediaSections = MediaSections,
@@ -4149,6 +4166,8 @@ namespace MeowChan
             ReaderMediaSidebarSide = source.ReaderMediaSidebarSide;
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope;
             MediaSidebarAutoHide = source.MediaSidebarAutoHide;
+            MediaControls = source.MediaControls;
+            MediaControlsHideMs = source.MediaControlsHideMs;
             MediaSidebarPostExpanded = source.MediaSidebarPostExpanded;
             TagDock = source.TagDock;
             MediaSections = source.MediaSections;
@@ -4701,6 +4720,8 @@ namespace MeowChan
             ReaderMediaSidebarSide = source.ReaderMediaSidebarSide;
             ReaderMediaSidebarScope = source.ReaderMediaSidebarScope;
             MediaSidebarAutoHide = source.MediaSidebarAutoHide;
+            MediaControls = source.MediaControls;
+            MediaControlsHideMs = source.MediaControlsHideMs;
             MediaSidebarFacts = source.MediaSidebarFacts;
             MediaSidebarPinned = source.MediaSidebarPinned;
             MediaSidebarInfo = source.MediaSidebarInfo;

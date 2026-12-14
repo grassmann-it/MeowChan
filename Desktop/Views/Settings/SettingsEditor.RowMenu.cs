@@ -424,6 +424,9 @@ public partial class SettingsEditor
         yield return Number(ReaderHoverVideoIntervalInput, () => ReaderHoverVideoInterval,
             value => ReaderHoverVideoInterval = value, config => config.ReaderHoverVideoInterval);
         yield return Flag(ReaderMediaSidebarInput, () => ReaderMediaSidebar, value => ReaderMediaSidebar = value, config => config.ReaderMediaSidebar);
+        yield return Choice(MediaControlsInput, () => SelectedMediaControls?.Value,
+            value => SelectedMediaControls = Choice(MediaControlsChoices, value) ?? SelectedMediaControls, config => config.MediaControls);
+        yield return Number(MediaControlsHideMsInput, () => MediaControlsHideMs, value => MediaControlsHideMs = value, config => config.MediaControlsHideMs);
         yield return Choice(ReaderMediaSidebarScopeInput, () => SelectedReaderMediaSidebarScope?.Value,
             value => SelectedReaderMediaSidebarScope = Choice(ReaderMediaSidebarScopeChoices, value) ?? SelectedReaderMediaSidebarScope, config => config.ReaderMediaSidebarScope);
         yield return Choice(ReaderMediaSidebarSideInput, () => SelectedReaderMediaSidebarSide?.Value,

@@ -29,7 +29,7 @@ namespace MeowChan;
 
 // The media panel of the Media page: the selected medium large beside or below the grid, the reader's media sidebar (ReaderMediaSidebar) in the Media page.
 // The view is the reader's own passive control (header row with the post number, "n / N" position via MediaPositionPill/MediaCompactHeader, name and size,
-// the star, info toggle, "open in gallery", settings and the cross; the minimal video control below a video; no step arrows); this file is the page's half
+// the star, info toggle, "open in gallery", settings and the cross; the minimal video control below a video); this file is the page's half
 // of what ArchivePage does for it. The panel follows the grid's selection (the first change after a quiet moment at once, a held arrow key at most every
 // 120 ms), decodes only the shown medium through the gallery's decode API and cache (GalleryImageCache: no second decoder, no memory outside its budget;
 // a video's poster through the thumbnail cache) and preloads nothing. A single click or an arrow key in the grid only selects; in the panel a single click
@@ -1116,7 +1116,8 @@ public sealed partial class MediaPage
             panel.DescribeMediaHeader(title);
             return;
         }
-        panel.DescribeMediaHeader(null, PanelBoardLink(entry.Thread, Current), PanelThreadLink(entry, title, Current, read, filter), title);
+        panel.DescribeMediaHeader(null, PanelBoardLink(entry.Thread, Current), PanelThreadLink(entry, title, Current, read, filter), title,
+            postLabel: entry.PostId is { } postId ? "#" + postId : null);
     }
 
     private sealed record PanelMetadata(MediaLibraryEntryState? State);
@@ -1532,6 +1533,15 @@ public sealed partial class MediaPage
         return true;
     }
 
+    internal bool TryDismissPanelOverlay(KeyEventArgs e)
+    {
+        if (TryDismissPanelTagEditor(e)) return true;
+        if (!_panelShown || _panel is not { UsesCompactStage: true } panel
+            || e.Source is not Visual source || !panel.IsVisualAncestorOf(source) && !ReferenceEquals(panel, source)
+            || MediaStageBar.IsPositionEditor(source)) return false;
+        return panel.TryDismissFlyout();
+    }
+
     private void OnPanelKeyDown(object? sender, KeyEventArgs e)
     {
         if (InlineLinkText.Owns(e.Source) && (e.Key == Key.Enter || ContextClick.IsKey(e))) return;
@@ -1549,7 +1559,19 @@ public sealed partial class MediaPage
             return;
         }
         if (!e.Handled && _panel?.StageBar?.RouteRatingKey(e) == true) { e.Handled = true; return; }
-        if (!TryRoutePanelKey(e, fromPanel: true)) TryRoutePanelPageKey(e); // the page's own keys (R, T, Q, I, Ctrl+E ...): MediaPage.PanelKeys.cs
+        if (!TryRoutePanelKey(e, fromPanel: true) && !TryStepPanelStage(e)) TryRoutePanelPageKey(e);
+    }
+
+    private bool TryStepPanelStage(KeyEventArgs e)
+    {
+        if (e.Handled || ShortcutService.IsCapturing || !_panelShown || _panel is not { } panel
+            || e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right)) return false;
+        if (!ReferenceEquals(e.Source, panel) && !ReferenceEquals(e.Source, panel.Frame)
+            && !(panel.StageBar is { } bar && (ReferenceEquals(e.Source, bar.Position)
+                || e.Source is Button button && ReferenceEquals(button.Parent, bar)))) return false;
+        e.Handled = true;
+        StepMediaStage(e.Key == Key.Right ? 1 : -1);
+        return true;
     }
 
     private bool OwnsPanelMenu(object? source, ReaderMediaSidebar panel) =>

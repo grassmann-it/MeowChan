@@ -237,6 +237,39 @@ public partial class SettingsEditor
     public bool ReaderMediaSidebar { get => _readerMediaSidebar; set => SetField(ref _readerMediaSidebar, value, nameof(ReaderMediaSidebar)); }
     public string ReaderMediaSidebarLabel => Texts.T("settings.reader.mediaSidebar");
     public string ReaderMediaSidebarHint => Texts.T("settings.reader.mediaSidebar.hint");
+    private SettingsChoice? _selectedMediaControls;
+    private decimal? _mediaControlsHideMs;
+    public SettingsChoice? SelectedMediaControls
+    {
+        get => _selectedMediaControls;
+        set
+        {
+            SetField(ref _selectedMediaControls, value, nameof(SelectedMediaControls));
+            Raise([nameof(MediaControlsDelayEnabled)]);
+        }
+    }
+    public IReadOnlyList<SettingsChoice> MediaControlsChoices { get; private set; } = [];
+    public string MediaControlsLabel => Texts.T("settings.mediaControls");
+    public bool MediaControlsDelayEnabled => SelectedMediaControls?.Value == Config.MediaControlsOverlay;
+    public decimal? MediaControlsHideMs { get => _mediaControlsHideMs; set => SetField(ref _mediaControlsHideMs, value, nameof(MediaControlsHideMs)); }
+    public int MediaControlsHideMsMinimum => Config.MediaControlsHideMsMinimum;
+    public int MediaControlsHideMsMaximum => Config.MediaControlsHideMsMaximum;
+    public string MediaControlsHideMsLabel => Texts.T("settings.mediaControls.delay");
+    public string MediaControlsHideMsHint => Texts.T("settings.mediaControls.delay.hint") + " "
+        + DefaultAndRange(Config.MediaControlsHideMsDefault, MediaControlsHideMsMinimum, MediaControlsHideMsMaximum);
+    public string MediaControlsHideMsHelp => FieldHelp(nameof(MediaControlsHideMsInput), MediaControlsHideMsHint);
+
+    private void RefreshMediaControlsChoices(string mode)
+    {
+        MediaControlsChoices =
+        [
+            new(Config.MediaControlsOverlay, Texts.T("settings.mediaControls.overlay")),
+            new(Config.MediaControlsFixed, Texts.T("settings.mediaControls.fixed"))
+        ];
+        Raise([nameof(MediaControlsChoices)]);
+        SelectedMediaControls = MediaControlsChoices.FirstOrDefault(item => item.Value == mode) ?? MediaControlsChoices[0];
+    }
+
     private SettingsChoice? _selectedReaderMediaSidebarScope;
     public SettingsChoice? SelectedReaderMediaSidebarScope
     {
@@ -499,6 +532,7 @@ public partial class SettingsEditor
         RefreshMediaSidebarSideChoices(SelectedReaderMediaSidebarSide?.Value ?? _config.ReaderMediaSidebarSide);
         RefreshReaderHoverVideoMode(SelectedReaderHoverVideoIntervalMode?.Value ?? _config.ReaderHoverVideoIntervalMode);
         RefreshMediaSidebarScopeChoices(SelectedReaderMediaSidebarScope?.Value ?? _config.ReaderMediaSidebarScope);
+        RefreshMediaControlsChoices(SelectedMediaControls?.Value ?? _config.MediaControls);
         RefreshMediaSidebarInfoChoices(SelectedMediaSidebarInfo?.Value ?? (_config.SidebarFactsVisible ? "Always" : "Off"));
         RefreshMediaClickChoices(SelectedReaderMediaClick?.Value ?? ReaderMediaClickRules.ToKey(_config.EffectiveReaderMediaClick));
     }
@@ -561,6 +595,9 @@ public partial class SettingsEditor
         ReaderHoverVideoInterval = config.ReaderHoverVideoInterval;
         ResetNumber(ReaderHoverVideoIntervalInput, config.ReaderHoverVideoInterval);
         ReaderMediaSidebar = config.ReaderMediaSidebar;
+        RefreshMediaControlsChoices(config.MediaControls);
+        MediaControlsHideMs = config.MediaControlsHideMs;
+        ResetNumber(MediaControlsHideMsInput, config.MediaControlsHideMs);
         MediaSidebarInfoMaximumShare = config.MediaSidebarInfoMaximumShare;
         ResetNumber(MediaSidebarInfoMaximumShareInput, config.MediaSidebarInfoMaximumShare);
         ReaderMediaSidebarWidth = config.ReaderMediaSidebarWidth;
@@ -639,6 +676,8 @@ public partial class SettingsEditor
         candidate.ReaderHoverVideoInterval = GetInteger(ReaderHoverVideoInterval, ReaderHoverVideoIntervalLabel,
             ReaderHoverVideoIntervalMinimum, ReaderHoverVideoIntervalMaximum);
         candidate.ReaderMediaSidebar = ReaderMediaSidebar;
+        candidate.MediaControls = SelectedMediaControls?.Value ?? _config.MediaControls;
+        candidate.MediaControlsHideMs = GetInteger(MediaControlsHideMs, MediaControlsHideMsLabel, MediaControlsHideMsMinimum, MediaControlsHideMsMaximum);
         candidate.ReaderMediaSidebarScope = SelectedReaderMediaSidebarScope?.Value ?? _config.ReaderMediaSidebarScope;
         if (SelectedMediaSidebarInfo is { } facts)
         {
@@ -733,6 +772,8 @@ public partial class SettingsEditor
             ReaderHoverVideoIntervalMinimum, ReaderHoverVideoIntervalMaximum, true);
         yield return (MediaSidebarInfoMaximumShareInput, MediaSidebarInfoMaximumShare, MediaSidebarInfoMaximumShareLabel, "%",
             MediaSidebarInfoMaximumShareMinimum, MediaSidebarInfoMaximumShareMaximum, true);
+        yield return (MediaControlsHideMsInput, MediaControlsHideMs, MediaControlsHideMsLabel, Texts.T("stats.settings.unitMs"),
+            MediaControlsHideMsMinimum, MediaControlsHideMsMaximum, true);
         yield return (ReaderMediaSidebarWidthInput, ReaderMediaSidebarWidth, ReaderMediaSidebarWidthLabel, string.Empty, Config.ReaderMediaSidebarWidthMinimum, Config.ReaderMediaSidebarWidthMaximum, true);
         yield return (ReaderMediaSidebarMinimumWidthInput, ReaderMediaSidebarMinimumWidth, ReaderMediaSidebarMinimumWidthLabel, string.Empty, Config.ReaderMediaSidebarMinimumWidthMinimum, Config.ReaderMediaSidebarMinimumWidthMaximum, true);
         yield return (ReaderContentMinimumWidthInput, ReaderContentMinimumWidth, ReaderContentMinimumWidthLabel, string.Empty, ReaderContentMinimumWidthMinimum, ReaderContentMinimumWidthMaximum, true);
@@ -845,6 +886,9 @@ public partial class SettingsEditor
                     break;
                 case SettingsFieldId.ReaderMediaSidebarScope:
                     RefreshMediaSidebarScopeChoices(_config.ReaderMediaSidebarScope);
+                    break;
+                case SettingsFieldId.MediaControls:
+                    RefreshMediaControlsChoices(_config.MediaControls);
                     break;
                 case SettingsFieldId.MediaSidebarInfo:
                     RefreshMediaSidebarInfoChoices(_config.SidebarFactsVisible ? "Always" : "Off");
@@ -977,6 +1021,7 @@ public partial class SettingsEditor
         nameof(ReaderMediaSidebarLabel), nameof(ReaderMediaSidebarHint),
         nameof(ReaderMediaSidebarScopeLabel), nameof(ReaderMediaSidebarScopeHint),
         nameof(MediaSidebarInfoLabel), nameof(MediaSidebarInfoHint),
+        nameof(MediaControlsLabel), nameof(MediaControlsHideMsLabel), nameof(MediaControlsHideMsHint),
         nameof(ReaderMediaSidebarSideLabel), nameof(ReaderMediaSidebarSideHint),
         nameof(MediaSidebarInfoMaximumShareLabel), nameof(MediaSidebarInfoMaximumShareHint), nameof(MediaSidebarInfoMaximumShareHelp),
         nameof(ReaderMediaSidebarWidthLabel), nameof(ReaderMediaSidebarWidthHint), nameof(ReaderMediaSidebarWidthHelp),
@@ -1029,6 +1074,7 @@ public partial class SettingsEditor
         nameof(ReaderHoverVideoMaxMegapixelsHelp),
         nameof(ReaderHoverVideoIntervalHelp),
         nameof(MediaSidebarInfoMaximumShareHelp),
+        nameof(MediaControlsHideMsHelp),
         nameof(ReaderMediaSidebarWidthHelp),
         nameof(ReaderMediaSidebarMinimumWidthHelp),
         nameof(ReaderContentMinimumWidthHelp),
