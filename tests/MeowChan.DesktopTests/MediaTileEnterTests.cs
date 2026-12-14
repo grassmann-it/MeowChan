@@ -202,13 +202,16 @@ public sealed class MediaTileEnterTests
             WorkspaceEmptyState empty = Assert.Single(panel.GetVisualDescendants().OfType<WorkspaceEmptyState>());
             Assert.True(empty.IsEffectivelyVisible);
             Border icon = Assert.Single(empty.Children.OfType<Border>(), element => element.Classes.Contains("workspace-empty-icon"));
-            Assert.True(icon.IsEffectivelyVisible);
-            Assert.Equal(new Size(40, 40), icon.Bounds.Size);
+            Assert.True(icon.IsEffectivelyVisible || empty.Mascot is { IsEffectivelyVisible: true, Source: not null });
+            if (icon.IsEffectivelyVisible) Assert.Equal(new Size(40, 40), icon.Bounds.Size);
             Assert.Equal(Texts.T("emptyState.media.noPicture"), empty.Title);
             Assert.Equal(Texts.T("emptyState.media.description"), empty.Sentence!.Text);
-            Assert.Null(empty.Action);
-            page.Grid.SelectedIndex = 0;
+            Button first = Assert.IsType<Button>(empty.Action);
+            Assert.True(first.IsEffectivelyVisible && first.IsEffectivelyEnabled);
+            Assert.Equal(Texts.T("emptyState.media.selectFirst"), first.Content);
+            ContextGestures.Click(first);
             ContextGestures.Settle(window);
+            Assert.Equal(0, page.Grid.SelectedIndex);
             Assert.False(empty.IsEffectivelyVisible);
         }
         finally { page.EndLifetime(); window.Close(); }

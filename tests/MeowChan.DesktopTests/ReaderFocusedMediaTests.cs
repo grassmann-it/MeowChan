@@ -272,8 +272,8 @@ public sealed class ReaderFocusedMediaTests(ITestOutputHelper output)
     [Theory]
     [InlineData(960, 540, false, 620)]
     [InlineData(540, 960, true, 620)]
-    [InlineData(540, 960, true, 480)]
-    [InlineData(540, 960, true, 500)]
+    [InlineData(540, 960, true, 440)]
+    [InlineData(540, 960, true, 460)]
     public async Task ClickingAPictureInThePostFillsItsColumnWithinTheViewportAndCollapsesAgain(
         int width, int height, bool viewportLimited, int windowHeight)
     {

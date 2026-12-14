@@ -368,9 +368,19 @@ public sealed class DownloadsWatcherPolishTests
         double AssertStatus()
         {
             Assert.True(button.Bounds.Height >= 28);
-            Assert.True(button.Bounds.Width > label.TextLayout.Width);
-            Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
-            Rect source = BoundsIn(fixture.Find<TextBlock>("InspectorSource"), fixture.Window);
+            if (label.IsEffectivelyVisible)
+            {
+                Assert.True(button.Bounds.Width > label.TextLayout.Width);
+                Assert.False(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
+            }
+            else
+            {
+                Assert.Equal(ThreadStatusKind.Watching, status.Presentation?.Kind);
+                Assert.StartsWith(label.Text!, Assert.IsType<string>(ToolTip.GetTip(button)));
+            }
+            Control origin = fixture.Find<InlineLinkRow>("InspectorOriginLinks");
+            if (!origin.IsEffectivelyVisible) origin = fixture.Find<TextBlock>("InspectorSource");
+            Rect source = BoundsIn(origin, fixture.Window);
             Rect badge = BoundsIn(button, fixture.Window);
             Rect titleBounds = BoundsIn(title, fixture.Window);
             Assert.Equal(initialTitle.Position, titleBounds.Position);
@@ -379,7 +389,8 @@ public sealed class DownloadsWatcherPolishTests
             Assert.True(source.Left >= titleBounds.Right);
             Assert.InRange(Math.Abs(source.Center.Y - badge.Center.Y), 0, 1);
             Assert.InRange(badge.Left - source.Right, 0, 8);
-            Assert.InRange(Math.Abs(BoundsIn(label, fixture.Window).Center.Y - badge.Center.Y), 0, 1);
+            if (label.IsEffectivelyVisible)
+                Assert.InRange(Math.Abs(BoundsIn(label, fixture.Window).Center.Y - badge.Center.Y), 0, 1);
             return button.Bounds.Width;
         }
     });

@@ -120,7 +120,7 @@ public sealed class InspectorDockWidthTests
         {
             fixture.ShowThreads([DownloadWindowFixture.Thread(1)]);
             fixture.Select(1);
-            fixture.Window.PlatformImpl!.Resize(new Size(1380, 860), WindowResizeReason.User);
+            fixture.Window.PlatformImpl!.Resize(new Size(1560, 860), WindowResizeReason.User);
             fixture.CallWindow("OpenWorkspaceDetails");
             Grid work = fixture.Find<Grid>("WorkspaceContentGrid");
             Border inspector = fixture.Find<Border>("WorkspaceInspector");
@@ -144,6 +144,7 @@ public sealed class InspectorDockWidthTests
                 fixture.CallWindow("UpdateWorkspaceLayout");
                 fixture.Layout();
                 Assert.Equal(560, work.ColumnDefinitions[Grid.GetColumn(inspector)].ActualWidth, 0);
+                Assert.InRange(list.Bounds.Width, availableListWidth - 81, availableListWidth - 79);
                 Assert.True(titleWidth > title.ActualWidth);
             }
             return Task.CompletedTask;

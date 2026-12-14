@@ -160,14 +160,14 @@ public sealed class QuickTagFieldActionsTests : IDisposable
     public void AtRestOnlyTheFieldTheChipsAndTheHeadingRowShow(string host, double width) => Run(host, width, rig =>
     {
         QuickTagSurface surface = rig.Surface;
-        // "More…" is part of the heading row, beside the key legend and the help button; it is no box of its own under the chips.
+        // The More button belongs to the heading row beside the key legend and help.
         Grid heading = Assert.IsType<Grid>(surface.MoreButton.Parent);
         Assert.Same(heading, surface.SuggestionsHeading.Parent);
         Assert.Equal(2, Grid.GetColumn(surface.MoreButton));
         Assert.True(surface.MoreButton.IsEffectivelyVisible);
-        Assert.Equal("More…", Assert.IsType<TextBlock>(surface.MoreButton.Content).Text);
+        Assert.Equal(WorkspaceIcons.More, Assert.IsType<IconGlyph>(surface.MoreButton.Content).Role);
         Assert.Equal(default, surface.MoreButton.BorderThickness);
-        Assert.Equal(Texts.T("tags.quick.moreName"), AutomationProperties.GetName(surface.MoreButton));
+        Assert.Equal(Texts.T("tags.quick.moreActions"), AutomationProperties.GetName(surface.MoreButton));
         // Nothing to undo, an empty stamp: neither takes room, neither is a grey box.
         Assert.False(surface.UndoButton.IsVisible);
         Assert.False(surface.StampButton.IsVisible);

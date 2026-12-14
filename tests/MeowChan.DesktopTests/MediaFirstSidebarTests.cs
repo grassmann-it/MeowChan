@@ -38,7 +38,7 @@ public sealed class MediaFirstSidebarTests
     private static readonly string[] CompactFactKeys = ["media.fact.location", "media.fact.author", "media.fact.posted",
         "media.fact.file", "archive.size", "media.fact.dimensions"];
     private static readonly string[] ContrastBackdrops = ["#FFFFFF", "#000000"];
-    private static readonly string[] GearEntries = ["autoHide", "videoAutoplay", "videoLoop", "videoMuted"];
+    private static readonly string[] GearEntries = ["autoHide", "mediaControls", "videoAutoplay", "videoLoop", "videoMuted"];
 
     [Theory]
     [InlineData(SavedMediaKind.Image, "sample.jpg")]
@@ -725,7 +725,8 @@ public sealed class MediaFirstSidebarTests
             Assert.False(gear.IsChecked);
             var first = Open();
             Assert.False(first.Items[0].IsChecked);
-            ContextGestures.ClickMenuItem(first.Items[1], Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(first.Items[1])));
+            MenuItem autoplay = Assert.Single(first.Items, item => Equals(item.Tag, "videoAutoplay"));
+            ContextGestures.ClickMenuItem(autoplay, Assert.IsAssignableFrom<TopLevel>(TopLevel.GetTopLevel(autoplay)));
             first.Menu.Hide();
             Assert.NotEqual(new Config().ReaderSidebarVideoAutoplay, saved.ReaderSidebarVideoAutoplay);
             ContextGestures.Click(sidebar.InfoToggle);
@@ -746,7 +747,8 @@ public sealed class MediaFirstSidebarTests
             Settle(window);
             var second = Open();
             Assert.True(second.Items[0].IsChecked);
-            Assert.Equal(saved.ReaderSidebarVideoAutoplay, second.Items[1].IsChecked);
+            Assert.Equal(saved.ReaderSidebarVideoAutoplay,
+                Assert.Single(second.Items, item => Equals(item.Tag, "videoAutoplay")).IsChecked);
             second.Menu.Hide();
         }
         finally { window.Close(); }

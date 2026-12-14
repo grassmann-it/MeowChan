@@ -195,16 +195,20 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Assert.InRange(Math.Abs(cardBody.Right - button.Right), 0, 1);
         Assert.InRange(Math.Abs(button.Center.X - (mark.Left + label.Right) / 2), 0, 1);
 
-        // Without result tools, the search field expands all the way to the right-aligned trailing refresh action.
+        // The view options stay available while the result navigation is absent.
         Control toolbar = ByName<Control>(view, "BooruPageToolbar");
         Control searchRow = ByName<Control>(view, "BooruSearchToolbar");
         Control input = ById<Control>(view, BooruWorkbenchView.InputName);
         Control refresh = ByName<Control>(view, "BooruRefresh");
         Control resultSlots = ByName<Control>(view, "BooruResultSlots");
-        Assert.False(resultSlots.IsEffectivelyVisible);
+        Control navigation = ByName<Control>(view, "BooruResultNavigation");
+        Assert.False(navigation.IsEffectivelyVisible);
+        Assert.True(ByName<Control>(view, "BooruViewButton").IsEffectivelyVisible);
+        Assert.True(resultSlots.IsEffectivelyVisible);
         Assert.True(refresh.IsEffectivelyVisible);
-        Assert.InRange(Math.Abs(In(toolbar, view).Right - In(refresh, view).Right), 0, 1);
-        Assert.InRange(In(refresh, view).Left - In(searchRow, view).Right, 5, 7);
+        Assert.InRange(Math.Abs(In(toolbar, view).Right - In(resultSlots, view).Right), 0, 1);
+        Assert.InRange(In(refresh, view).Left - In(searchRow, view).Right, WorkspaceMetrics.Space4, WorkspaceMetrics.Space8);
+        Assert.True(In(refresh, view).Right < In(resultSlots, view).Left);
         double errorInputWidth = input.Bounds.Width;
 
         // Hard failures switch the card symbol to the error glyph.
@@ -220,6 +224,7 @@ public sealed class BooruNarrowStatesAndWatchersTests
         Settle(window);
         Assert.False(status.IsEffectivelyVisible);
         Assert.True(resultSlots.IsEffectivelyVisible);
+        Assert.True(navigation.IsEffectivelyVisible);
         Assert.InRange(Math.Abs(In(toolbar, view).Right - In(resultSlots, view).Right), 0, 1);
         Assert.True(errorInputWidth > input.Bounds.Width + 100,
             $"Expected wider search field without result tools: error={errorInputWidth}, results={input.Bounds.Width}");
@@ -265,8 +270,10 @@ public sealed class BooruNarrowStatesAndWatchersTests
             Assert.Equal(HorizontalAlignment.Center, search.HorizontalAlignment);
 
             Control toolbar = ByName<Control>(view, "BooruPageToolbar");
-            Control refresh = ByName<Control>(view, "BooruRefresh");
-            Assert.InRange(Math.Abs(In(toolbar, view).Right - In(refresh, view).Right), 0, 1);
+            Control resultSlots = ByName<Control>(view, "BooruResultSlots");
+            Assert.False(ByName<Control>(view, "BooruRefresh").IsEffectivelyVisible);
+            Assert.True(ByName<Control>(view, "BooruViewButton").IsEffectivelyVisible);
+            Assert.InRange(Math.Abs(In(toolbar, view).Right - In(resultSlots, view).Right), 0, 1);
 
             // Mascot follows the configured mascot setting.
             MascotStore.SetMode(Config.MascotModeHidden);

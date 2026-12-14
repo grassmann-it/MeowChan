@@ -310,9 +310,7 @@ public sealed class InteractionAuditTests
 
             fixture.Opened.Clear();
             MediaPanelClickTestSupport.DoubleClick(panel);
-            opened = Assert.Single(fixture.Opened);
-            Assert.Same(fixture.Entries[1], opened.Window[opened.Start]);
-            fixture.Opened.Clear();
+            Assert.Empty(fixture.Opened); // The dock already handles the click on pointer release.
             panel.Open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             opened = Assert.Single(fixture.Opened);
             Assert.Same(fixture.Entries[1], opened.Window[opened.Start]);

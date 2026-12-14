@@ -77,13 +77,14 @@ public sealed class ReaderSideStageTests
                             "the current picture and sections");
                         ContextGestures.Settle(window);
                         Assert.False(stage.Horizontal);
-                        double free = stage.Bounds.Height - DockStageMetrics.BandHeight;
-                        double headers = stage.Sections.Sections.Where(section => section.IsVisible)
-                            .Sum(section => section.Header.Bounds.Height);
-                        double expected = Math.Min(free - headers, Math.Ceiling(stage.Bounds.Width / (landscape ? 2 : 0.5)));
-                        Assert.Equal(expected, sidebar.StageBar!.Bounds.Top, 0);
+                        Assert.True(stage.IsOverlay);
+                        Assert.Same(picture, sidebar.Shown);
+                        Assert.Equal(new Rect(stage.Bounds.Size), stage.Children[0].Bounds);
+                        MediaStageBar bar = Assert.IsType<MediaStageBar>(sidebar.StageBar);
+                        Assert.Equal(stage.Bounds.Height, bar.Bounds.Bottom, 0);
+                        Assert.Equal(bar.Bounds.Top, stage.Sections.Bounds.Bottom, 0);
                         Assert.True(stage.Sections.IsVisible);
-                        Assert.True(stage.Sections.UsingAutomatic);
+                        Assert.False(stage.Sections.UsingAutomatic);
                         Assert.Equal(side == MediaSidebarPlacement.Right, sidebar.TranslatePoint(default, window)!.Value.X > width / 2);
                     }
                 }

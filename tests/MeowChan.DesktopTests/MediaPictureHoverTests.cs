@@ -175,6 +175,7 @@ public sealed class MediaPictureHoverTests
             window.Content = post;
             ContextGestures.Settle(window);
             post.Items = entries;
+            post.SetInViewport(true);
             post.SetDecodePaused(false);
             Image? inlinePicture = null;
             await BooruTestSupport.WaitAsync(() =>

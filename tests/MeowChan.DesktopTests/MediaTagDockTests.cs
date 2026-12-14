@@ -132,12 +132,8 @@ public sealed class MediaTagDockTests
             sidebar.EnableSideTagDock();
             MediaInfoSection postSection = sidebar.CreatePostSection();
             MediaStageBar bar = new("PortraitTransitionBar");
-            Border picture = new();
-            MediaStageLayout stage = sidebar.PlaceStageSections(picture, bar, postSection, compactTabs: true);
-            Grid root = new() { Children = { sidebar, stage } };
-            sidebar.Width = 1;
-            sidebar.Height = 1;
-            Window window = new() { Width = width, Height = 952, Content = root };
+            MediaStageLayout stage = sidebar.PlaceStageSections(sidebar, bar, postSection, compactTabs: true);
+            Window window = new() { Width = width, Height = 952, Content = stage };
             using RenderTargetBitmap landscape = new(new PixelSize(1134, 776));
             using RenderTargetBitmap portrait = new(new PixelSize(776, 1134));
             string currentKey = "landscape";
@@ -167,6 +163,7 @@ public sealed class MediaTagDockTests
             MediaTagSubject subjectB = SubjectFor("11", "Buffalo.jpg", 'b');
 
             window.Show();
+            window.PlatformImpl!.Activated?.Invoke();
             try
             {
                 // 1. Show landscape IMG_8232 first.
@@ -196,7 +193,7 @@ public sealed class MediaTagDockTests
 
                 stage.Sections.Select(postSection, true);
                 Assert.Same(postSection, Assert.Single(stage.Sections.Sections, section => section.Expanded));
-                Rect portraitBounds = picture.Bounds;
+                Rect portraitBounds = sidebar.Bounds;
                 Rect tabBounds = tags.Header.Bounds;
 
                 for (int cycle = 0; cycle < 2; cycle++)
@@ -208,13 +205,13 @@ public sealed class MediaTagDockTests
                     ContextGestures.Settle(window);
                     Assert.Equal(0, fallbackPopups);
                     Assert.Same(tags, Assert.Single(stage.Sections.Sections, section => section.Expanded));
-                    Assert.Equal(portraitBounds, picture.Bounds);
+                    Assert.Equal(portraitBounds, sidebar.Bounds);
                     Assert.Equal(tabBounds.X, tags.Header.Bounds.X);
 
                     Assert.True(stage.Sections.CloseDrawer());
                     ContextGestures.Settle(window);
                     Assert.False(tags.Expanded);
-                    Assert.Equal(portraitBounds, picture.Bounds);
+                    Assert.Equal(portraitBounds, sidebar.Bounds);
                 }
             }
             finally { window.Close(); }

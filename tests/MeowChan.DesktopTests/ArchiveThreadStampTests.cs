@@ -13,6 +13,7 @@ using MeowChan.Desktop;
 using MeowChan.Desktop.Commands;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Gallery;
 using MeowChan.Interfaces;
 using MeowChan.Persistence;
@@ -277,11 +278,8 @@ public sealed class ArchiveThreadStampTests
         return menu;
     }
 
-    private static MenuItem MenuItem(ContextMenu menu, string id)
-    {
-        MenuItem tags = Assert.Single(menu.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == "media.sections.tags");
-        return Assert.Single(tags.Items.OfType<MenuItem>(), item => AutomationProperties.GetAutomationId(item) == id);
-    }
+    private static MenuItem MenuItem(ContextMenu menu, string id) =>
+        Assert.Single(MediaMenuBuilder.MenuItems(menu), item => AutomationProperties.GetAutomationId(item) == id);
 
     private static void ExecuteAndClose(ContextMenu menu, string id)
     {

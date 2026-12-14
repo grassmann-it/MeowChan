@@ -221,7 +221,8 @@ public sealed class MediaTaggingLocalPreviewPrivacyTests
             await returned.Task.WaitAsync(BooruComponentDispatcher.Cancellation);
             ContextGestures.Settle(window);
             // The protected placeholder uses the centered compact bar without an info column.
-            Assert.Equal(new Rect((before.Width - 640) / 2, before.Y, 640, before.Height), bar.Bounds);
+            MediaStageLayout stage = Assert.IsType<MediaStageLayout>(bar.GetVisualParent());
+            Assert.Equal(new Rect((stage.Bounds.Width - 640) / 2, before.Y, 640, before.Height), bar.Bounds);
             Assert.Empty(sidebar.GetVisualDescendants().OfType<QuickTagSurface>());
             AssertNoPrivateTags();
 

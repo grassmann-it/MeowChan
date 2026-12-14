@@ -511,7 +511,8 @@ public sealed class InspectorVideoPosterTests(ITestOutputHelper output)
         });
         list.MediaOpenRequested += (_, _) => activations++;
         list.SetDecodePaused(false);
-        Window window = new() { Width = 390, Height = 425, Content = list };
+        // The narrow row uses the compact thumbnail; leave room for the expanded opening poster.
+        Window window = new() { Width = 600, Height = 425, Content = list };
         try
         {
             window.Show();

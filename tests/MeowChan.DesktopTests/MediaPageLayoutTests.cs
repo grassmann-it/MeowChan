@@ -817,7 +817,7 @@ public sealed class MediaPageLayoutTests : IDisposable
             page.SaveLayoutAsync = layout => { Task write = saveLayout(layout); writes.Add(write); return write; };
             page.SaveLayoutLockAsync = locked => { Task write = saveLock(locked); writes.Add(write); return write; };
 
-            MediaPageLayout custom = MediaPageLayout.Standard with { TagList = true, TagListWidth = 310 };
+            MediaPageLayout custom = MediaPageLayout.Standard with { TagList = true, TagListWidth = 260, Panel = false };
             page.ApplyLayout(custom);
             await Assert.Single(writes);
             writes.Clear();

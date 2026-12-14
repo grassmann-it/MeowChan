@@ -36,6 +36,7 @@ public sealed class MediaPageRoutedShortcutRegressionTests
         f.Grid.Selection.Select(2);
         Control open = f.ShowPanelOn(1, withPicture: true);
         BooruComponentDispatcher.Wait(f.PanelView!.MetadataTask, "the displayed panel revision");
+        Assert.True(f.PanelView.CanExposeStageSections);
         List<MediaLibraryEntry> opened = new();
         f.Page.TagPopoverAsync = (entry, _, _, isCurrent, _) =>
         {
@@ -49,7 +50,7 @@ public sealed class MediaPageRoutedShortcutRegressionTests
         Assert.True(f.LastHandled);
         Assert.Same(f.Entries[1], Assert.Single(opened));
         Assert.Equal(2, f.Grid.Selection.Count);
-    });
+    }, showWindow: true);
 
     [Fact]
     public void RatingFromVideoControlsUsesTheDisplayedMedium() => MediaTileEnterTests.Run(f =>
@@ -57,6 +58,7 @@ public sealed class MediaPageRoutedShortcutRegressionTests
         f.Grid.SelectedIndex = 0;
         f.ShowPanelOn(1, withPicture: true);
         BooruComponentDispatcher.Wait(f.PanelView!.MetadataTask, "the displayed panel revision");
+        Assert.True(f.PanelView.CanExposeStageSections);
         Button videoControl = new();
         f.PanelView!.VideoRow.Children.Add(videoControl);
         List<MediaLibraryEntry> opened = new();
@@ -65,7 +67,7 @@ public sealed class MediaPageRoutedShortcutRegressionTests
         Assert.True(f.LastHandled);
         Assert.Same(f.Entries[1], Assert.Single(opened));
         Assert.Equal(0, f.Grid.SelectedIndex);
-    });
+    }, showWindow: true);
 
     [Fact]
     public void SidebarSiblingCommandUsesTheSelection() => MediaTileEnterTests.Run(f =>

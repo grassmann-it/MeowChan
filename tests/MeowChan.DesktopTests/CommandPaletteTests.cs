@@ -129,8 +129,8 @@ public sealed class CommandPaletteTests : IDisposable
             window.PlatformImpl!.Deactivated?.Invoke();
             opened.PlatformImpl!.Activated?.Invoke();
             opened.Close();
-            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
-            window.PlatformImpl!.Activated?.Invoke();
+            await Dispatcher.UIThread.InvokeAsync(() => window.PlatformImpl!.Activated?.Invoke(),
+                DispatcherPriority.ApplicationIdle);
             await BooruTestSupport.WaitAsync(() => window.IsActive && window.CanExecuteShellPowerCommand(window, Key.None),
                 "the active shell to resume command routing after closing Trash");
         }

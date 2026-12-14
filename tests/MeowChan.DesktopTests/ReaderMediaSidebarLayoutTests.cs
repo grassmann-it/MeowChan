@@ -421,7 +421,6 @@ public sealed class ReaderMediaSidebarLayoutTests
             Control card = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarCard");
             Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
             Control video = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarVideoRow");
-            Control strip = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarStripRow");
             double Top(Control control) => control.TranslatePoint(default, card)!.Value.Y;
             double Bottom(Control control) => Top(control) + control.Bounds.Height;
 
@@ -432,6 +431,7 @@ public sealed class ReaderMediaSidebarLayoutTests
 
             sidebar.ShowStrip(3, 0, 3, index => "file" + index, samePost: false);
             window.UpdateLayout();
+            Control strip = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarStripRow");
             Assert.True(strip.IsEffectivelyVisible);
             Assert.Equal(8, Top(video) - Bottom(frame) - frame.Margin.Bottom);
             Assert.Equal(8, Top(strip) - Bottom(video));

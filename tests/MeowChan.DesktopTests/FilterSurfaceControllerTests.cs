@@ -179,6 +179,8 @@ public sealed class FilterSurfaceControllerTests
                 // Fix the available size so a change of window or pane size cannot trigger a new measure.
                 const double width = 800;
                 const double filterHeightWithGap = 200;
+                // This layout probe represents a result surface containing rows.
+                page.FindControl<WorkspaceEmptyState>("ArchiveEmptyState")!.IsVisible = false;
                 double largeRows = layout.ReserveResultsHeight(width);
                 page.ArchiveThreadPreviewSizePreference = Config.ArchiveThreadPreviewSizeMinimum;
                 double smallRows = layout.ReserveResultsHeight(width);

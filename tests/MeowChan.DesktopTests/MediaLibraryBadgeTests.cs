@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
@@ -280,7 +281,8 @@ public sealed class MediaLibraryBadgeTests : IDisposable
                 view.Appearance = MediaTileMetrics.For(size, MediaTileCaption.All);
                 window.UpdateLayout();
                 Assert.Same(rebound, view.DataContext);
-                Assert.Equal(view.Appearance.PreviewHeight, slot.Bounds.Height);
+                double pixel = 1 / LayoutHelper.GetLayoutScale(slot);
+                Assert.InRange(Math.Abs(view.Appearance.PreviewHeight - slot.Bounds.Height), 0, pixel / 2);
                 PlacedBadge flag = Assert.Single(badges.Plan.Badges, mark => mark.Badge.Id == MediaBadgeId.Missing);
                 Assert.Equal(6, check.Bounds.Top);
                 Assert.True(flag.Bounds.Left - check.Bounds.Right >= WorkspaceMetrics.Space4 - 0.5,

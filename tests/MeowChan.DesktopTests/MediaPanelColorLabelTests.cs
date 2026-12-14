@@ -70,7 +70,7 @@ public sealed class MediaPanelColorLabelTests
             await page.PresentTask;
 
             BooruReviewTestPlatform.Resize(window, 1440);
-            page.ApplyLayout(page.PageLayout with { Panel = true }, save: false);
+            page.ApplyLayout(page.PageLayout with { Panel = true, PanelWidth = 440, ManualPanelWidth = true }, save: false);
             await WaitForEditorAsync(first);
             MediaColorLabelEditor editor = Assert.IsType<MediaColorLabelEditor>(page.Panel?.StageBar?.DirectColorEditor);
             Assert.True(editor.Focus());

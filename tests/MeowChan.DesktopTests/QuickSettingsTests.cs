@@ -321,7 +321,7 @@ public sealed class QuickSettingsTests : IDisposable
         Assert.Contains("selector.OfType<NumericUpDown>().Template().OfType<ButtonSpinner>().Template().Is<Button>()", body);
         Assert.Contains("new Setter(HeightProperty, double.NaN)", body);
         Assert.Contains("new Setter(MinWidthProperty, 0d)", body);
-        Assert.Contains("_rows = new() { Spacing = 12, Margin = new Thickness(0, 0, 12, 0) };", surface);
+        Assert.Contains("_rows = new() { Spacing = 12, Margin = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0) };", surface);
     }
 
     // ---- languages ---------------------------------------------------------------------------------------------------

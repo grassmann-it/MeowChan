@@ -180,7 +180,8 @@ public sealed class PaletteContrastTests
         Assert.Equal("6,Auto,2,3", (string?)downloads.Parent!.Attribute("RowDefinitions"));
         Assert.Equal("{Binding CompletedMedia}", (string?)downloads.Attribute("Done"));
         Assert.Equal("{Binding SelectedMedia}", (string?)downloads.Attribute("Total"));
-        Assert.Equal("{DynamicResource Workspace.Accent}", (string?)downloads.Attribute("Accent"));
+        Assert.Equal("{DynamicResource Workspace.Progress}", (string?)downloads.Attribute("Accent"));
+        Assert.Equal("{DynamicResource Workspace.ProgressTrack}", (string?)downloads.Attribute("Track"));
         Assert.Equal("{DynamicResource Workspace.Muted}", (string?)downloads.Attribute("Muted"));
         Assert.Null(inspector.Attribute("Height"));
         Assert.Null(inspector.Attribute("MaxHeight"));

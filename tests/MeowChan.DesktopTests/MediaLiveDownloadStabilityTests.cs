@@ -201,7 +201,7 @@ public sealed class MediaLiveDownloadStabilityTests
         });
 
     [Fact]
-    public void SidebarAutomaticSectionsStayStableAcrossLiveThreadUpdatesAndReactOnlyToMediumChange() =>
+    public void SidebarDrawerStaysStableAcrossLiveThreadUpdatesAndReactsOnlyToMediumChange() =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -238,7 +238,7 @@ public sealed class MediaLiveDownloadStabilityTests
                 ReadPanelPost = (_, _) => { }
             };
             page.ApplyLayout(page.PageLayout with { Panel = true, PanelSide = MediaPanelSide.Right, PanelWidth = 420 }, save: false);
-            page.RestorePanelSections(new MediaSectionPreferences { InfoVisible = true, AutoExpand = true });
+            page.RestorePanelSections(new MediaSectionPreferences { InfoVisible = true, OpenSection = MediaInfoSectionKind.Post });
 
             Window window = new()
             {
@@ -263,7 +263,7 @@ public sealed class MediaLiveDownloadStabilityTests
                     return page.Panel is { CanExposeStageSections: true, IsReadingMetadata: false }
                         && page.PostDock is { HasPost: true, IsExpanded: true } dock
                         && dock.Read.IsEffectivelyVisible && dock.Read.IsEffectivelyEnabled;
-                }, "initial automatic sidebar sections and Read in thread button");
+                }, "initial post drawer and Read in thread button");
                 ContextGestures.Settle(window);
 
                 MediaStagePostSection postDock = Assert.IsType<MediaStagePostSection>(page.PostDock);
@@ -271,7 +271,7 @@ public sealed class MediaLiveDownloadStabilityTests
                 Dictionary<MediaInfoSectionKind, bool> initialStates = stage.Sections.Sections
                     .ToDictionary(section => section.Kind, section => section.Expanded);
                 Assert.True(initialStates[MediaInfoSectionKind.Post]);
-                Assert.True(initialStates[MediaInfoSectionKind.File]);
+                Assert.False(initialStates[MediaInfoSectionKind.File]);
 
                 Point readOriginBefore = postDock.Read.TranslatePoint(default, page)!.Value;
                 Dictionary<MediaInfoSectionKind, Rect> initialBounds = stage.Sections.Sections
@@ -351,7 +351,7 @@ public sealed class MediaLiveDownloadStabilityTests
         });
 
     [Fact]
-    public void MixedAspectNavigationCommitsOneSideDockLayoutPerMedium() =>
+    public void MixedAspectNavigationKeepsTheOverlayStageStableWhilePaging() =>
         BooruComponentDispatcher.Run(async () =>
         {
             using IDisposable platform = BooruReviewTestPlatform.Enter();
@@ -395,18 +395,17 @@ public sealed class MediaLiveDownloadStabilityTests
                 ReaderMediaSidebar sidebar = Assert.IsType<ReaderMediaSidebar>(page.Panel);
                 MediaStagePostSection dock = Assert.IsType<MediaStagePostSection>(page.PostDock);
                 MediaStageLayout stage = Assert.IsType<MediaStageLayout>(dock.Child);
-                (Rect Picture, Rect Bar, Rect Sections) Geometry() =>
-                    (stage.Children[0].Bounds, dock.StageBar.Bounds, stage.Sections.Bounds);
+                Assert.True(stage.IsOverlay);
+                (Rect Picture, Rect Bar) Geometry() => (stage.Children[0].Bounds, dock.StageBar.Bounds);
                 for (int step = 1; step <= 10; step++)
                 {
                     var before = Geometry();
-                    var changes = new List<(Rect Picture, Rect Bar, Rect Sections)>();
-                    var last = before;
+                    Rect tabsBefore = stage.Sections.Bounds;
+                    var changes = new List<(Rect Picture, Rect Bar)>();
                     void Observe(object? sender, EventArgs args)
                     {
                         var current = Geometry();
-                        if (current != last) changes.Add(current);
-                        last = current;
+                        if (current != before) changes.Add(current);
                     }
                     TaskCompletionSource decoderEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
                     TaskCompletionSource allowDecode = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -422,27 +421,18 @@ public sealed class MediaLiveDownloadStabilityTests
                         await decoderEntered.Task.WaitAsync(Deadline);
                         ContextGestures.Settle(window);
                         Assert.Equal(before, Geometry());
+                        Assert.All(stage.Sections.Sections, section => Assert.False(section.HasContent));
                         allowDecode.TrySetResult();
                         await WaitForPictureAsync(step);
-                        Assert.Single(changes);
-                        bool portrait = sidebar.Load.ShownSource is { Width: 1, Height: 2 };
-                        if (portrait)
-                        {
-                            Assert.All(stage.Sections.Sections, section => Assert.False(section.Expanded));
-                            double headers = stage.Sections.Sections.Where(section => section.IsVisible)
-                                .Sum(section => section.MeasureHeader(stage.Bounds.Width));
-                            MediaTagDock? tagDock = stage.Children.OfType<MediaTagDock>().SingleOrDefault(control => control.IsVisible);
-                            double available = stage.Bounds.Height - dock.StageBar.Bounds.Height - headers - (tagDock?.Bounds.Height ?? 0);
-                            Assert.InRange(Geometry().Picture.Height, available - 1, available + 1);
-                        }
-                        else
-                        {
-                            Assert.True(sidebar.Load.ShownSource is { Width: 2, Height: 1 });
-                            double pictureHeight = Math.Max(Math.Ceiling(stage.Bounds.Width / 2), MediaTagDockPreferences.MinimumStageDefault)
-                                + (stage.PictureChromeHeight?.Invoke() ?? 0);
-                            Assert.InRange(Geometry().Picture.Height, pictureHeight - 1, pictureHeight + 1);
-                            Assert.Contains(stage.Sections.Sections, section => section.Expanded);
-                        }
+                        Assert.Empty(changes);
+                        Assert.Equal(before, Geometry());
+                        Assert.Equal(tabsBefore, stage.Sections.Bounds);
+                        Assert.Equal(new Rect(stage.Bounds.Size), Geometry().Picture);
+                        string name = Assert.IsType<MediaLibraryTileRow>(page.PanelRow).Entry.Name!;
+                        int fileIndex = Array.FindIndex(files, file => file.Item1 == name);
+                        Assert.InRange(fileIndex, 0, files.Length - 1);
+                        Assert.Equal(fileIndex % 2 == 0 ? new PixelSize(2, 1) : new PixelSize(1, 2), sidebar.Load.ShownSource);
+                        Assert.All(stage.Sections.Sections, section => Assert.False(section.Expanded));
                     }
                     finally
                     {

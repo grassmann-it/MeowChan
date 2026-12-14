@@ -175,10 +175,12 @@ public sealed class DownloadsInspectorCopyTests
             ContextGestures.Settle(fixture.Window);
             Assert.False(menu.IsOpen);
 
+            fixture.Find<Expander>("InspectorInfoSourceFold").IsExpanded = true;
+            fixture.Layout();
             foreach (string buttonName in new[] { "InspectorCopyUrlButton", "InspectorCopyDirectoryButton" })
             {
                 var copy = fixture.Find<Button>(buttonName);
-                Assert.True(copy.IsEffectivelyVisible && copy.IsEnabled);
+                Assert.True(copy.IsAttachedToVisualTree() && copy.IsEffectivelyVisible && copy.IsEffectivelyEnabled);
                 Assert.True(copy.Focus());
                 Press(fixture.Window, Key.Space, PhysicalKey.Space);
                 await fixture.WindowField<Task>("_inspectorClipboardWrite");

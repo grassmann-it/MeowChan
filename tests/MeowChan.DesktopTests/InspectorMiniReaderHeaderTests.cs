@@ -232,7 +232,7 @@ public sealed class InspectorMiniReaderHeaderTests
 
         // The opening excerpt has its own action and accessible name.
         Button open = fixture.Find<Button>("InspectorInfoOpenPost");
-        Assert.False(open.IsEffectivelyVisible);
+        Assert.False(open.IsAttachedToVisualTree() && open.IsEffectivelyVisible);
         Assert.DoesNotContain("link", open.Classes);
         Assert.Contains("subtle", open.Classes);
         Assert.NotNull(open.ContentTemplate);
@@ -293,12 +293,14 @@ public sealed class InspectorMiniReaderHeaderTests
         {
             fixture.Select(withProblems ? 2 : 1);
             fixture.SelectInspectorTab("InspectorInfoTab");
+            ContextGestures.CommitRender(fixture.Window);
             Assert.Equal(withProblems, problems.IsEffectivelyVisible);
             Control[] controls = withProblems ? [info, problems, posts, media, settings] : [info, posts, media, settings];
             Rect[] initial = controls.Select(InDock).ToArray();
             foreach (string tab in new[] { "InspectorPostTab", "InspectorMediaTab", "InspectorInfoTab" })
             {
                 fixture.SelectInspectorTab(tab);
+                ContextGestures.CommitRender(fixture.Window);
                 for (int index = 0; index < controls.Length; index++)
                 {
                     Rect actual = InDock(controls[index]);
@@ -957,7 +959,8 @@ public sealed class InspectorMiniReaderHeaderTests
             Assert.Equal(fixture.Find<Control>("InspectorInfoPane").Bounds.Height >= 220, opening.IsExpanded);
             Assert.Equal(opening.IsExpanded, fixture.Find<Control>("InspectorInfoExcerptSection").IsEffectivelyVisible);
             Assert.Empty(fixture.Find<ScrollViewer>("InspectorInfoBody").GetLogicalDescendants().OfType<InspectorMediaGrid>());
-            fixture.Window.PlatformImpl!.Resize(new Size(800, 600), WindowResizeReason.User);
+            int narrow = fixture.Window.SessionHost.Config.DownloadsInfoLayout.TwoColumnsWidth - 32;
+            fixture.Window.PlatformImpl!.Resize(new Size(narrow, 600), WindowResizeReason.User);
             fixture.Layout();
             fixture.Layout();
             Border watchCard = fixture.Find<Border>("InspectorInfoWatchCard");

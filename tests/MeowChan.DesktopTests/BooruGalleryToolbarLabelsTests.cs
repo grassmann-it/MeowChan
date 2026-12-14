@@ -8,6 +8,7 @@ using MeowChan.Desktop.Booru;
 using MeowChan.PluginSdk;
 using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.MediaActions;
 using MeowChan.Tests.Shared;
 
 namespace MeowChan.DesktopTests;
@@ -87,7 +88,7 @@ public sealed class BooruGalleryToolbarLabelsTests
             ContextMenu panelPopup = Assert.IsType<ContextMenu>(panelMore.ContextMenu);
             MenuItem[] panelItems = panelPopup.Items.OfType<MenuItem>().ToArray();
             Assert.Equal(new[] { "gallery.open", "booru.menu.load", BooruWorkbenchView.MenuOpenPost, BooruWorkbenchView.MenuCopyLink,
-                "media.copy-booru-tags", "media.menu.reverseSearch", "BooruGalleryOpenWindow", "window.fullscreen" },
+                "media.copy-booru-tags", "media.menu.group.search", "BooruGalleryOpenWindow", "window.fullscreen" },
                 panelItems.Select(AutomationProperties.GetAutomationId));
 
             // A stale panel menu does nothing after the post changed or another tab is shown.
@@ -99,12 +100,13 @@ public sealed class BooruGalleryToolbarLabelsTests
             ContextGestures.Click(again);
             ContextMenu againPopup = Assert.IsType<ContextMenu>(again.ContextMenu);
             MenuItem[] againItems = againPopup.Items.OfType<MenuItem>().ToArray();
-            MenuItem reverseSearch = Assert.Single(againItems, item => AutomationProperties.GetAutomationId(item) == "media.menu.reverseSearch");
+            MenuItem reverseSearch = Assert.Single(MediaMenuBuilder.MenuItems(againPopup),
+                item => AutomationProperties.GetAutomationId(item) == "media.menu.reverseSearch");
             MenuItem[] searchServices = reverseSearch.Items.OfType<MenuItem>().ToArray();
             Assert.NotEmpty(searchServices);
             page.View.ShowWatchers();
             ContextGestures.Settle(host);
-            Assert.All(againItems.Where(item => item != reverseSearch).Concat(searchServices),
+            Assert.All(againItems.Where(item => item.Command != null).Concat(searchServices),
                 item => Assert.False(item.Command!.CanExecute(null)));
             Assert.Empty(harness.Links.Opened);
 

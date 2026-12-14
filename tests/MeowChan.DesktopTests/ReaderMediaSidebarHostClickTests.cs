@@ -249,7 +249,8 @@ public sealed class ReaderMediaSidebarHostClickTests
 
             var preview = page.FindControl<MiniReaderQuotePreview>("SidebarQuotePreview")!;
             var segment = Assert.Single(body.Document!.Segments, item => item.Quote?.Quote.Target?.PostId == "43");
-            window.UpdateLayout();
+            ContextGestures.Settle(window);
+            ContextGestures.CommitRender(window);
             Point link = body.TextLayout.HitTestTextRange(segment.Start, segment.Length).First(rect => rect.Width > 2).Center
                 + new Vector(body.Padding.Left, body.Padding.Top);
             window.MouseMove(body.TranslatePoint(link, window)!.Value);
@@ -257,6 +258,8 @@ public sealed class ReaderMediaSidebarHostClickTests
             Assert.Same(body, preview.PlacementTarget);
             Assert.False(page.IsQuotePreviewOpen);
 
+            preview.Hide();
+            ContextGestures.CommitRender(window);
             Point replyPoint = reply.TranslatePoint(new Rect(reply.Bounds.Size).Center, window)!.Value;
             window.MouseMove(replyPoint);
             await BooruTestSupport.WaitAsync(() => preview.IsOpen && ReferenceEquals(preview.PlacementTarget, reply), "the sidebar reply preview");

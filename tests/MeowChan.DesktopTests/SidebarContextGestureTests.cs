@@ -59,7 +59,8 @@ public sealed class SidebarContextGestureTests
         {
             window.UpdateLayout();
             return sidebar.HeaderLine.Contains("b.png", StringComparison.Ordinal)
-                && picture.IsEffectivelyVisible && picture.Source != null;
+                && picture.IsEffectivelyVisible && picture.Source != null
+                && sidebar.IsLocalPictureExposed && !sidebar.IsShowingStalePicture;
         }, "the Tagging sidebar image for b.png");
         Control frame = SidePanelDesignTests.ById<Control>(sidebar, "ReaderMediaSidebarFrame");
         var clipboard = Assert.IsAssignableFrom<IClipboard>(window.Clipboard);
@@ -67,6 +68,7 @@ public sealed class SidebarContextGestureTests
         ContextClick.MacOSForTests = mac;
         try
         {
+            ContextGestures.CommitRender(window);
             if (mac) ContextGestures.ControlClick(picture);
             else ContextGestures.RightClick(picture);
             ContextMenu menu = Assert.IsType<ContextMenu>(frame.ContextMenu);
@@ -160,9 +162,20 @@ public sealed class SidebarContextGestureTests
         Assert.Equal("panel-tag", Assert.Single(saved.TagsOf(Assert.IsAssignableFrom<MediaTagSubject>(MediaTagSubjects.Of(b.Entry)))).Name.Display);
         FavoriteAssetKey target = Assert.IsType<FavoriteAssetKey>(MediaLibraryFilterEngine.AssetKey(b.Entry));
         QuickTagPopover? popover = QuickTagPopover.Current;
-        GalleryDecisionRow rating = popover == null ? sidebar.DecisionRow : Assert.IsType<GalleryDecisionRow>(popover.DecisionRow);
-        Assert.True(rating.RequestRating(5));
-        if (popover != null) await popover.DecisionWrite.WaitAsync(BooruComponentDispatcher.Cancellation);
+        if (popover != null)
+        {
+            Assert.True(Assert.IsType<GalleryDecisionRow>(popover.DecisionRow).RequestRating(5));
+            await popover.DecisionWrite.WaitAsync(BooruComponentDispatcher.Cancellation);
+        }
+        else
+        {
+            MediaStageBar bar = Assert.IsType<MediaStageBar>(sidebar.StageBar);
+            var stars = Assert.IsAssignableFrom<Control>(bar[MediaStageSlot.Rating]);
+            ToggleButton fifth = stars.GetVisualDescendants().OfType<ToggleButton>().ElementAt(4);
+            Assert.True(fifth.IsEffectivelyVisible && fifth.IsEffectivelyEnabled);
+            ContextGestures.CommitRender(window);
+            ContextGestures.Click(fifth);
+        }
         await BooruTestSupport.WaitAsync(() => window.SessionHost.GetMediaRatings().Count != 0, "the requested rating to persist");
         MediaRatingEntry persisted = Assert.Single(window.SessionHost.GetMediaRatings());
         Assert.Equal(target, persisted.Key);
@@ -221,6 +234,8 @@ public sealed class SidebarContextGestureTests
         QuickTagSurface draft = await OpenEditorAsync();
         draft.Input.Text = "discarded-occurrence";
         if (draft.FindAncestorOfType<MediaTagDock>() is { } tagDock) ContextGestures.Click(tagDock.Header);
+        else if (draft.FindAncestorOfType<MediaInfoSection>() is { Kind: MediaInfoSectionKind.Tags } drawer)
+            ContextGestures.Click(drawer.Header);
         else ContextGestures.Click(draft.CloseButton);
         await BooruTestSupport.WaitAsync(() => !draft.IsEffectivelyVisible || !draft.IsAttachedToVisualTree(), "the draft to close");
         PrivateTagStoreSnapshot discarded = ReadSavedTags(window);
@@ -1164,7 +1179,7 @@ public sealed class SidebarContextGestureTests
     {
         var (sidebar, selectNext, menu) = await OpenPreviewAsync(window, reader: false);
         MediaPage page = Assert.IsType<MediaPage>(window.MediaPageForTests);
-        ReaderInlineVideoSlot slot = Assert.IsType<ReaderInlineVideoSlot>(page.PanelVideo);
+        ReaderInlineVideoSlot slot = page.EnsurePanelVideo(sidebar);
         TaskCompletionSource resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int starts = 0;
         int opens = 0;

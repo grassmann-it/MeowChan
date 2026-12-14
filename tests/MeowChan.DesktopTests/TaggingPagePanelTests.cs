@@ -672,8 +672,9 @@ public sealed class TaggingPagePanelTests
         await fixture.ShowsAsync(3);
         QuickTagSurface editor = await fixture.OpenInlineEditorAsync();
         const string tag = "available file tag";
-        fixture.Window.KeyTextInput(tag);
-        Assert.Equal(tag, editor.Input.DraftText);
+        string quoted = $"\"{tag}\"";
+        fixture.Window.KeyTextInput(quoted);
+        Assert.Equal(quoted, editor.Input.DraftText);
         Assert.True(await editor.CommitTypedAsync());
         await fixture.WaitAsync(() => fixture.StoredTags(3).Contains(tag), "the tag on the next available asset");
         for (int number = 1; number <= fixture.Items.Length; number++)

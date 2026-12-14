@@ -196,7 +196,8 @@ public sealed class GalleryMeasuredGeometryTests
     [Fact]
     public void AtVeryNarrowWidthsTheCounterEllipsizesAndRecoversWhenWidened() => WithSidePanel(108, panel =>
     {
-        panel.Position.Show(new(12345, 67890, true));
+        GalleryTagPanelPosition position = new(12345, 67890, true);
+        panel.Position.Show(position);
         panel.UpdateLayout();
 
         Assert.False(panel.Position.IsVisible);
@@ -209,7 +210,7 @@ public sealed class GalleryMeasuredGeometryTests
         panel.UpdateLayout();
         AssertHeaderRow(panel);
         TextBlock label = panel.Position.Label;
-        Assert.Equal("12345 / 67890+", label.Text);
+        Assert.Equal(MediaPositionText.Bare(position), label.Text);
         Assert.True(Assert.Single(label.TextLayout.TextLines).HasCollapsed);
 
         for (int width = firstVisibleWidth; width <= 480; width += 4)

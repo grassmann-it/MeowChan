@@ -356,7 +356,7 @@ public sealed class InspectorRecentPostPolishTests
         try
         {
             Publish(window, 100);
-            list.SetPosts([first, second]);
+            list.SetPosts([first, second], openingPostId: second.Id);
             list.SetThumbnails(entries);
             list.SetDecodePaused(false);
             window.Show();
@@ -416,7 +416,8 @@ public sealed class InspectorRecentPostPolishTests
 
             var earlier = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(0));
             Point earlierTop = earlier.TranslatePoint(default, list)!.Value;
-            list.SetPosts([first, second with { ExpandedText = string.Join('\n', Enumerable.Repeat("Longer reply", 12)) }]);
+            list.SetPosts([first, second with { ExpandedText = string.Join('\n', Enumerable.Repeat("Longer reply", 12)) }],
+                openingPostId: second.Id);
             Assert.True(RowHeight() > shortHeight);
             var currentEarlier = Assert.IsAssignableFrom<ListBoxItem>(list.ContainerFromIndex(0));
             Assert.Equal(first.Id, Assert.IsType<InspectorRecentPost>(currentEarlier.DataContext).Id);

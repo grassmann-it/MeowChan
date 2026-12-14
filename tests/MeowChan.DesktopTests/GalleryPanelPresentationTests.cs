@@ -142,7 +142,8 @@ public sealed class GalleryPanelPresentationTests
             double rowWidth = actions.Bounds.Width;
             var scroll = Assert.IsType<ScrollViewer>(viewer.SidePanel.PostContent);
             var sections = Assert.IsType<MediaPanelSections>(scroll.Content);
-            Assert.Equal(scroll.Viewport.Width - sections.Margin.Left - sections.Margin.Right, rowWidth, 0.5);
+            Assert.Equal(sections.Bounds.Width, rowWidth, 0.5);
+            Assert.InRange(scroll.Viewport.Width - rowWidth, 0, WorkspaceMetrics.PanelScrollGutter + 0.5);
             Assert.Equal(frame.BorderThickness.Left + frame.Padding.Left, actions.TranslatePoint(default, frame)!.Value.X, 0.5);
             AssertActionWidths(pair, rowWidth, expectedSideBySide);
         });

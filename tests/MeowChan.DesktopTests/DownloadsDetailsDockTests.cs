@@ -426,7 +426,11 @@ public sealed class DownloadsDetailsDockTests
             Assert.Equal(2, Grid.GetRow(dock));
             Assert.DoesNotContain(body.GetVisualDescendants(), child => child is BottomDockHost);
             Assert.Equal(DetailsDockRules.Grip, grip.Bounds.Height, 1);
-            Assert.InRange(dock.Bounds.Height + grip.Bounds.Height - content.Bounds.Height, 0, DetailsDockRules.Chrome + 4);
+            Control tabRow = fixture.Find<Control>("InspectorPreviewHeader");
+            double tabsBottom = tabRow.TranslatePoint(new Point(0, tabRow.Bounds.Height), dock)!.Value.Y;
+            double contentTop = content.TranslatePoint(default, dock)!.Value.Y;
+            Assert.InRange(contentTop - tabsBottom, 0, 1);
+            Assert.InRange(dock.Bounds.Height - (contentTop + content.Bounds.Height), 0, 1);
             Assert.True(content.Bounds.Height >= minContent, content.Bounds.ToString());
             Assert.True(fixture.Threads.Bounds.Height >= fixture.Threads.ColumnHeaderHeight + 4 * fixture.Threads.RowHeight - 1);
             Assert.False(fixture.Find<TextBlock>("InspectorHeading").IsHitTestVisible);
@@ -461,7 +465,7 @@ public sealed class DownloadsDetailsDockTests
             var status = fixture.Find<ThreadStatus>("InspectorThreadStatus");
             Assert.True(status.MenuButton.IsEffectivelyVisible && status.MenuButton.Bounds.Height >= 28);
             Assert.Equal(CenterY(fixture.Find<InlineLinkRow>("InspectorOriginLinks"), dock), CenterY(status.MenuButton, dock), 0);
-            Assert.True(CenterY(status.MenuButton, dock) > CenterY(title, dock));
+            Assert.InRange(Math.Abs(CenterY(status.MenuButton, dock) - CenterY(title, dock)), 0, 2);
             if (width == 800)
             {
                 MenuFlyout menu = fixture.OpenInspectorMenu();

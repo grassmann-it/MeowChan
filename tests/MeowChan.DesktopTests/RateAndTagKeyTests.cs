@@ -640,7 +640,7 @@ public sealed class RateAndTagMediaPageKeyTests
         panel.ConfigureInfo(ReaderMediaPreferences.Default with { MediaSidebarInfo = "Off" });
         List<Action<Config>> settingsWrites = [];
         panel.SaveSidebarSetting = settingsWrites.Add;
-        Assert.Equal(0, panel.Bounds.Height);
+        Assert.True(panel.Bounds.Height > 0 && panel.CanExposeStageSections);
         Assert.False(panel.Details.IsVisible);
         Assert.False(panel.InfoToggle.IsChecked);
         KeyGesture gesture = Assert.IsType<KeyGesture>(CommandBindings.Gesture(command));
@@ -649,7 +649,7 @@ public sealed class RateAndTagMediaPageKeyTests
         Assert.True(fixture.LastHandled);
         Opened open = Assert.Single(opened);
         Assert.Same(fixture.Entries[2], open.Entry);
-        Assert.Same(panel.Frame, open.Anchor);
+        Assert.Contains(panel, open.Anchor.GetVisualAncestors());
         Assert.True(open.Anchor.IsEffectivelyVisible);
         Assert.False(panel.Details.IsVisible);
         Assert.Equal(QuickTagInitialFocus.TagInput, open.Request.InitialFocus);
@@ -659,7 +659,7 @@ public sealed class RateAndTagMediaPageKeyTests
         Assert.False(panel.Details.IsVisible);
         Assert.False(panel.InfoToggle.IsChecked);
         Assert.Empty(settingsWrites);
-    });
+    }, showWindow: true);
 
     [Fact]
     public void ROnATileWhoseFileIsNotSavedSaysSo() => MediaTileEnterTests.Run(fixture =>
@@ -1004,7 +1004,7 @@ public sealed class RateAndTagSurfaceTests : IDisposable
             Assert.True(window.ShowTaggingPage());
             TaggingPage page = Assert.IsType<TaggingPage>(window.TaggingPage);
             await BooruTestSupport.WaitAsync(() => !page.IsBusy && page.Rows.Count == 2, "tagging queue visible");
-            if (page.IsPanelShown) page.TogglePanel();
+            page.RestorePanelEnabled(false);
             ContextGestures.Settle(window);
             Assert.False(page.IsPanelShown);
             page.ShownList.SelectedItem = page.Rows.Single(row => row.Key == other.Key);

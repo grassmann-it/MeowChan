@@ -76,7 +76,7 @@ public sealed class ReaderToolbarAppearanceTests
                     mediaTools.Any(action => AutomationProperties.GetAutomationId(action) == "ArchiveMediaColumnsButton"));
                 Assert.False(page.FindControl<Grid>("ArchiveMediaSelectionStrip")!.IsVisible);
 
-                Assert.Equal(view == WorkView.Barebones, find.Classes.Contains(ActionToolBarPanel.ReducedPseudoClass));
+                Assert.True(find.IsEffectivelyVisible && !ActionToolBar.IsOmitted(find));
                 Assert.True(tags.IsEffectivelyVisible && export.IsEffectivelyVisible);
                 if (view == WorkView.Barebones) continue;
                 AssertGap(ByAutomationId<Button>(page, "ArchiveOpenGallery"), find, ActionToolBarPanel.ItemGap);
@@ -133,9 +133,10 @@ public sealed class ReaderToolbarAppearanceTests
             var heart = Assert.IsType<Border>(favorite.Content);
             Assert.Equal(new Size(16, 16), heart.Bounds.Size);
             Assert.Equal(new Point(8, 8), heart.TranslatePoint(default, favorite));
-            var outline = Assert.IsType<Avalonia.Controls.Shapes.Path>(Assert.IsType<IconGlyph>(heart.Child).Child);
+            var glyph = Assert.IsType<IconGlyph>(heart.Child);
+            var outline = Assert.IsType<Avalonia.Controls.Shapes.Path>(glyph.Child);
             Assert.Null(outline.Fill);
-            Assert.Equal(ColorOf(favorite.Foreground), ColorOf(outline.Stroke));
+            Assert.Equal(ColorOf(glyph.Foreground), ColorOf(outline.Stroke));
             AssertChrome(Colors.Transparent, Colors.Transparent);
 
             Assert.True(favorite.Focus(NavigationMethod.Tab));

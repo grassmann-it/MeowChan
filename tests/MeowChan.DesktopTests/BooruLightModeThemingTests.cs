@@ -531,8 +531,9 @@ public sealed class BooruLightModeUiThemingTests
         Border cell = dock.GetVisualDescendants().OfType<Border>().First(b => b.Classes.Contains("booru-hit-cell"));
         Panel cellPanel = Assert.IsType<Panel>(cell.Child);
         Border picture = Assert.IsType<Border>(cellPanel.Children[0]);
-        Border current = Assert.IsType<Border>(cellPanel.Children[2]);
-        Border focus = Assert.IsType<Border>(cellPanel.Children[3]);
+        Assert.Equal(BooruGalleryDockView.Tiles, dock.View);
+        Border current = Assert.IsType<Border>(cellPanel.Children[^2]);
+        Border focus = Assert.IsType<Border>(cellPanel.Children[^1]);
 
         Assert.Equal(new Thickness(2), focus.BorderThickness);
         Assert.Equal(new Thickness(WorkspaceMetrics.Space2), focus.Margin);

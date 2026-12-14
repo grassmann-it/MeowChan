@@ -113,7 +113,7 @@ public sealed class GalleryTagSidebarHierarchyTests
                     Assert.True(input.Bottom <= In(surface.AssignedButtons[0].Chip, frame).Top);
                     Assert.True(In(surface.AssignedButtons[^1].Chip, frame).Bottom <= In(suggestionHelp, frame).Top);
                     Assert.Equal(input.Left, header.Left, 0.5);
-                    Assert.Equal(input.Right, scrollTrack.Left, 0.5);
+                    Assert.Equal(input.Right + WorkspaceMetrics.PanelScrollGutter, scrollTrack.Left, 0.5);
                     Assert.Equal(scrollTrack.Right, header.Right, 0.5);
                     Assert.Equal(32, header.Height, 0.5);
                     Assert.Equal(header.Right - 8, In(ByName<Control>(dock, "PART_Chevron"), frame).Right, 0.5);

@@ -36,8 +36,8 @@ public sealed class BooruViewFlyoutTests
             Assert.Equal(seam, fit.Bounds.Right - crop.Bounds.Left, precision: 3);
             Assert.Equal(new Config().BooruTileFit == "Crop", crop.IsChecked);
             ContextGestures.Click(fit);
-            Assert.True(fit.IsChecked);
-            Assert.False(crop.IsChecked);
+            Assert.True(Editor<ToggleButton>("booru.tiles.fit.letterbox").IsChecked);
+            Assert.False(Editor<ToggleButton>("booru.tiles.fit.crop").IsChecked);
             Assert.Equal(BooruTileFit.Letterbox, Assert.Single(savedFit));
             Assert.Equal("Hover", new Config().BooruTileInfo);
             Assert.True(Choice("hover").IsChecked);
