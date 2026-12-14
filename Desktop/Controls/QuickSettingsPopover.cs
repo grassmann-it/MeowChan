@@ -37,8 +37,9 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
 {
     /// <summary>The width of the popover in device-independent pixels.</summary>
     internal const double PreferredWidth = 360;
-    // Inner row width inside a card: 360 - 2*16 (surface padding) - 12 (scroll gutter) - 2*12 (card padding) - 2*1 (card border) = 290 dip.
-    internal const double CardRowWidth = PreferredWidth - 2 * WorkspaceMetrics.Space16 - WorkspaceMetrics.PanelScrollGutter - 2 * WorkspaceMetrics.Space12 - 2;
+    // The card inset sits inside the viewport, which reserves the vertical scroll track.
+    internal const double CardRowWidth = PreferredWidth - 2 * WorkspaceMetrics.Space16
+        - WorkspaceMetrics.VerticalScrollTrack - WorkspaceMetrics.PanelScrollGutter - 2 * WorkspaceMetrics.Space12 - 2;
     private const double ConditionalIndent = WorkspaceMetrics.Space24;
     private const double RowColumnSpacing = WorkspaceMetrics.Space8;
     private const double MinChoiceEditorWidth = 120;
@@ -70,7 +71,7 @@ internal sealed class QuickSettingsSurface : UserControl, IDisposable
     private string? _activeTab;
     private readonly TextBlock _status = new() { Classes = { "workspace-error" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     // The right margin keeps the editors clear of the vertical scroll bar (typography pass: no field ran under it any more).
-    private readonly StackPanel _rows = new() { Spacing = 12, Margin = new Thickness(0, 0, 12, 0) };
+    private readonly StackPanel _rows = new() { Spacing = 12, Margin = new Thickness(0, 0, WorkspaceMetrics.PanelScrollGutter, 0) };
     private readonly ScrollViewer _scroll;
     private readonly List<Row> _editors = new();
     // RL1: what the layout adds to the plain list of fields.
