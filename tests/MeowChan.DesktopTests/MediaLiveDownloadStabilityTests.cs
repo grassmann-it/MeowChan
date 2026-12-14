@@ -16,8 +16,10 @@ using MeowChan.Desktop.Controls;
 using MeowChan.Desktop.Localization;
 using MeowChan.Desktop.Motion;
 using MeowChan.Gallery;
+using MeowChan.Interfaces;
 using MeowChan.Persistence;
 using MeowChan.Tags;
+using ArchiveCatalog = MeowChan.Archive.ArchiveCatalog;
 
 namespace MeowChan.DesktopTests;
 
@@ -417,7 +419,11 @@ public sealed class MediaLiveDownloadStabilityTests
                         if (portrait)
                         {
                             Assert.All(stage.Sections.Sections, section => Assert.False(section.Expanded));
-                            Assert.True(Geometry().Picture.Height > 540);
+                            double headers = stage.Sections.Sections.Where(section => section.IsVisible)
+                                .Sum(section => section.MeasureHeader(stage.Bounds.Width));
+                            MediaTagDock? tagDock = stage.Children.OfType<MediaTagDock>().SingleOrDefault(control => control.IsVisible);
+                            double available = stage.Bounds.Height - dock.StageBar.Bounds.Height - headers - (tagDock?.Bounds.Height ?? 0);
+                            Assert.InRange(Geometry().Picture.Height, available - 1, available + 1);
                         }
                         else
                         {

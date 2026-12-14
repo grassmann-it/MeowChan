@@ -43,6 +43,7 @@ internal sealed class MediaStageLayout : Panel
     private (Rect Picture, Rect Bar, Rect Sections, Rect Dock)? _verticalBounds;
     private (Rect Picture, Rect Bar, Rect Sections, Rect Dock)? _heldVerticalBounds;
     private Size _verticalSize;
+    private bool _mediaGeometrySettled;
     private bool? _tagDockFit;
     internal bool CanOpenTagDock { get; private set; }
     internal double TagDockEditorRoom { get; private set; }
@@ -54,7 +55,21 @@ internal sealed class MediaStageLayout : Panel
 
     internal void ReleaseSideGeometry()
     {
+        if (!FitMediaSideStage) return;
         _heldVerticalBounds = null;
+        ReplanSideGeometry();
+    }
+
+    internal void ResumeSideGeometry()
+    {
+        if (_heldVerticalBounds == null) return;
+        _heldVerticalBounds = null;
+        InvalidateMeasure();
+    }
+
+    private void ReplanSideGeometry()
+    {
+        _mediaGeometrySettled = false;
         InvalidateMeasure();
     }
 
@@ -72,7 +87,7 @@ internal sealed class MediaStageLayout : Panel
     internal void ResetTagDockFit()
     {
         _tagDockFit = null;
-        InvalidateMeasure();
+        ReplanSideGeometry();
     }
 
     private void NotifyTagDockPlan(bool wasExpanded, bool expanded, double editorRoom)
@@ -218,7 +233,7 @@ internal sealed class MediaStageLayout : Panel
         if (sections != null)
         {
             Children.Add(sections);
-            sections.PresentationChanged += InvalidateMeasure;
+            sections.PresentationChanged += ReplanSideGeometry;
             sections.PointerEntered += (_, _) => UpdateOverlay();
             sections.PointerExited += (_, _) => UpdateOverlay();
             foreach (MediaInfoSection section in sections.Sections)
@@ -425,7 +440,8 @@ internal sealed class MediaStageLayout : Panel
     {
         Size size = new(double.IsFinite(availableSize.Width) ? availableSize.Width : 0,
             double.IsFinite(availableSize.Height) ? availableSize.Height : 0);
-        if (_heldVerticalBounds is { } held && !Horizontal && _verticalSize == size)
+        var retained = _heldVerticalBounds ?? (_mediaGeometrySettled && !Obscured && !Protected ? _verticalBounds : null);
+        if (retained is { } held && !Horizontal && _verticalSize == size)
         {
             _verticalBounds = held;
             _picture.Measure(held.Picture.Size);
@@ -435,6 +451,7 @@ internal sealed class MediaStageLayout : Panel
             return size;
         }
         _heldVerticalBounds = null;
+        _mediaGeometrySettled = false;
         _verticalSize = size;
         if (Obscured || Protected)
         {
@@ -472,6 +489,7 @@ internal sealed class MediaStageLayout : Panel
         }
         if (MeasureVerticalDetails(size) && _verticalBounds is { } tagBounds)
         {
+            _mediaGeometrySettled = FitMediaSideStage && !Horizontal && !Loading;
             _picture.Measure(tagBounds.Picture.Size);
             _bar.Measure(tagBounds.Bar.Size);
             return size;

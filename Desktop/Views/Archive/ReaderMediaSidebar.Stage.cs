@@ -21,6 +21,18 @@ internal sealed partial class ReaderMediaSidebar
 
     internal void HoldMediaSideGeometry() => _sectionLayout?.HoldSideGeometry();
     internal void ReleaseMediaSideGeometry() => _sectionLayout?.ReleaseSideGeometry();
+    internal void ResumeMediaSideGeometry() => _sectionLayout?.ResumeSideGeometry();
+    internal void CommitMediaSideGeometry()
+    {
+        if (_sectionLayout is not { FitMediaSideStage: true, Horizontal: false }) return;
+        if (CanExposeStageSections)
+        {
+            _sectionRefreshToken++;
+            _sectionRefreshQueued = false;
+            PublishStageSections(_mediumRevision);
+        }
+        ReleaseMediaSideGeometry();
+    }
     internal void PlanMediaSideAspect(string medium, double? aspect)
     {
         _plannedSideAspect = aspect is > 0 ? (medium, aspect.Value) : null;
@@ -53,7 +65,9 @@ internal sealed partial class ReaderMediaSidebar
             .Where(value => !string.IsNullOrWhiteSpace(value))) : string.Empty;
         _stageFactSummary.Text = text;
         ToolTip.SetTip(_stageFactSummary, text);
-        _stageFactSummary.IsVisible = text.Length > 0;
+        bool reserveLine = _sectionLayout is { FitMediaSideStage: true, Horizontal: false };
+        _stageFactSummary.MinHeight = reserveLine ? WorkspaceMetrics.Space16 : 0;
+        _stageFactSummary.IsVisible = reserveLine || text.Length > 0;
         FactsFlyout.Summary = exposed ? bytes : null;
     }
 

@@ -640,6 +640,8 @@ public sealed partial class MediaPage
         if (pick == null) return;
         // The layout can mount the panel and adopt this selection before the selection handler gets here.
         _pendingPanelSelection = ReferenceEquals(pick, _panelWanted) ? null : (pick, _panelWanted);
+        if (_pendingPanelSelection != null && !SamePanelMediumOccurrence(pick.Entry, _panelWanted?.Entry))
+            _panel?.HoldMediaSideGeometry();
         if (!ReferenceEquals(pick, _panelRow)) ClearPanelPostReads();
         if (_pendingPanelSelection == null) return;
         (_panelSelectionUpdate ??= new(ApplyPanelSelection)).Request();
@@ -709,7 +711,7 @@ public sealed partial class MediaPage
 
     private void RequestPanel(MediaLibraryTileRow? row)
     {
-        if (!ReferenceEquals(_panelWanted, row)) CancelPanelLoad();
+        if (!ReferenceEquals(_panelWanted, row)) CancelPanelLoad(keepGeometry: row != null);
         if (!SamePanelMediumOccurrence(_panelWanted?.Entry, row?.Entry))
         {
             if (row != null) _panel?.HoldMediaSideGeometry();
@@ -750,11 +752,11 @@ public sealed partial class MediaPage
         RequestPanel(_panelWanted ?? _panelRow); // a resize must not replace a pending selection with the old row
     }
 
-    private void CancelPanelLoad()
+    private void CancelPanelLoad(bool keepGeometry = false)
     {
         _panel?.Load.Cancel();
         _panel?.CancelMetadataLoad();
-        _panel?.ReleaseMediaSideGeometry();
+        if (!keepGeometry) _panel?.ReleaseMediaSideGeometry();
         CancellationTokenSource? loading = _panelLoading;
         _panelLoading = null;
         try { loading?.Cancel(); } catch (ObjectDisposedException) { }
@@ -771,7 +773,7 @@ public sealed partial class MediaPage
         // Nothing new is decoded offscreen; the panel catches up when it becomes visible.
         if (!CanRunPanel || _panelObscured) { _panelDirty = true; return; }
         _panelDirty = false;
-        CancelPanelLoad();
+        CancelPanelLoad(keepGeometry: true);
         MediaLibraryTileRow? row = _panelWanted;
         bool same = row != null && _panelRow != null && MediaLibraryTileKey.Of(row.Tile) == MediaLibraryTileKey.Of(_panelRow.Tile);
         SetPanelRow(row);
@@ -829,7 +831,7 @@ public sealed partial class MediaPage
                 _panelDimensions = MediaFactGrid.FormatDimensions(source.Width, source.Height);
                 panel.SetDetail(_panelDimensions);
             }
-            panel.ReleaseMediaSideGeometry();
+            panel.ResumeMediaSideGeometry();
             return;
         }
         CancellationTokenSource loading = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
@@ -844,7 +846,7 @@ public sealed partial class MediaPage
             }
             finally
             {
-                if (ReferenceEquals(_panelLoading, loading)) panel.ReleaseMediaSideGeometry();
+                if (ReferenceEquals(_panelLoading, loading) && !ticket.SameMedium) panel.CommitMediaSideGeometry();
             }
         }, "media.sidebar.load");
     }
