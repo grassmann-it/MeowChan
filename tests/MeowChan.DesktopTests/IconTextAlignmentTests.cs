@@ -230,7 +230,11 @@ public sealed class IconTextAlignmentTests
             Button advanced = wrapping.AdvancedButton;
             IconLabel content = Content(advanced);
             Assert.False(content.SlotThenCenter);
+            double width = advanced.Width;
+            advanced.Width = advanced.Bounds.Width + WorkspaceMetrics.Space24;
+            ContextGestures.Settle(window);
             AssertGroupCentered(advanced, content, content.Label, window);
+            advanced.Width = width;
 
             await wrapping.UndoAsync();
             ContextGestures.Settle(window);
@@ -452,8 +456,9 @@ public sealed class IconTextAlignmentTests
     [InlineData("Desktop/Commands/CommandBindings.cs", "internal static void ShowIconBeforeText", "internal static void EnsureIconBeforeText")]
     [InlineData("Desktop/Controls/PanelActionStack.cs", "internal static void Present", "protected override Size MeasureOverride")]
     [InlineData("Desktop/Controls/QuickTagSurface.cs", "private static void BuildFooterButton", "private static void SizeFooterButton")]
-    [InlineData("Desktop/GalleryViewer.LayoutMenu.cs", "_layoutButtonLabel = new GalleryToolbarActionContent", "_layoutPanel = new LayoutMenuPanel")]
-    [InlineData("Desktop/Views/Media/MediaPage.Layout.cs", "private void InitializeLayoutButton()", "_layoutPanel = new LayoutMenuPanel")]
+    [InlineData("Desktop/GalleryViewer.LayoutMenu.cs", "_layoutButtonLabel = new GalleryToolbarActionContent", "_galleryView = new")]
+    [InlineData("Desktop/Views/Media/MediaPage.Layout.cs", "private void InitializeLayoutButton()", "private void OnMediaViewKeyDown")]
+    [InlineData("Desktop/Controls/ViewFlyout.cs", "internal static void SetTrigger", "internal static void LocalizeTrigger")]
     public void MigratedIconAndLabelBuildersUseTheSharedSpacing(string path, string start, string end)
     {
         string source = File.ReadAllText(Root(path));
@@ -462,8 +467,11 @@ public sealed class IconTextAlignmentTests
         int last = source.IndexOf(end, first, StringComparison.Ordinal);
         Assert.True(last > first);
         string builder = source[first..last];
-        Assert.Contains("IconLabel", builder.Contains("GalleryToolbarActionContent", StringComparison.Ordinal)
-            ? File.ReadAllText(Root("Desktop/Controls/GalleryToolbarPanel.cs")) : builder);
+        string iconBuilder = builder.Contains("GalleryToolbarActionContent", StringComparison.Ordinal)
+            ? File.ReadAllText(Root("Desktop/Controls/GalleryToolbarPanel.cs"))
+            : builder.Contains("ViewFlyout.SetTrigger", StringComparison.Ordinal)
+                ? File.ReadAllText(Root("Desktop/Controls/ViewFlyout.cs")) : builder;
+        Assert.Contains("IconLabel", iconBuilder);
         Assert.False(Regex.IsMatch(builder, @"\b(?:ColumnSpacing|Spacing|LabelGap)\s*=\s*\d"), path);
     }
 
