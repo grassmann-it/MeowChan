@@ -11,6 +11,7 @@
   "booru.ui.tagCategory.General": {"text": "General", "reason": "Provider tag category kept in English across languages."},
   "booru.ui.tagCategory.Meta": {"text": "Meta", "reason": "Provider tag category kept in English across languages."},
   "view.caption.source": {"text": "Source", "reason": "French noun for the source."},
+  "detail.infoSourceStorage": {"text": "Source", "reason": "French noun for the origin of the stored file."},
   "view.size.medium": {"text": "M", "reason": "Initial of the localized medium size."},
   "view.size.normal": {"text": "N", "reason": "Initial of the localized normal size."},
   "toast.application": {"text": "Application", "reason": "Same-spelling French term for the application notification category."},
