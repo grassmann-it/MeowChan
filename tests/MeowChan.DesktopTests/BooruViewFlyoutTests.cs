@@ -1,11 +1,11 @@
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 using MeowChan.Desktop.Booru;
-using MeowChan.Desktop.Localization;
+using MeowChan.Desktop.Theming;
 
 namespace MeowChan.DesktopTests;
 
@@ -30,8 +30,10 @@ public sealed class BooruViewFlyoutTests
             var fit = Editor<ToggleButton>("booru.tiles.fit.letterbox");
             var crop = Editor<ToggleButton>("booru.tiles.fit.crop");
             Control surface = Assert.IsAssignableFrom<Control>(flyout.Content);
-            Assert.True(fit.TranslatePoint(new Point(fit.Bounds.Width, 0), surface)!.Value.X
-                <= crop.TranslatePoint(default, surface)!.Value.X);
+            Assert.Same(fit.GetVisualParent(), crop.GetVisualParent());
+            Assert.True(fit.Bounds.X < crop.Bounds.X);
+            double seam = DesignTokenContract.PhysicalHairlineDip(LayoutHelper.GetLayoutScale(surface));
+            Assert.Equal(seam, fit.Bounds.Right - crop.Bounds.Left, precision: 3);
             Assert.Equal(new Config().BooruTileFit == "Crop", crop.IsChecked);
             ContextGestures.Click(fit);
             Assert.True(fit.IsChecked);
@@ -64,12 +66,9 @@ public sealed class BooruViewFlyoutTests
 
             view.SetResultView(BooruResultView.List, save: false);
             Open();
-            foreach (string value in new[] { "always", "hover", "off" })
-            {
-                var choice = Choice(value);
-                Assert.False(choice.IsEnabled);
-                Assert.Equal(Texts.T("view.gridRequired"), ToolTip.GetTip(choice));
-            }
+            Assert.DoesNotContain(surface.GetVisualDescendants().OfType<Control>(), control =>
+                AutomationProperties.GetAutomationId(control)?.StartsWith("booru.tiles.", StringComparison.Ordinal) == true);
+            Assert.Equal(new[] { BooruTileInfo.Off, BooruTileInfo.Hover, BooruTileInfo.Off }, saved);
             flyout.Hide();
 
             void Open()

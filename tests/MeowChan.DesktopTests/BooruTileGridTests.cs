@@ -33,9 +33,9 @@ public sealed class BooruTileGridTests
     // ---- measures and columns -----------------------------------------------------------------------------------------
 
     [Theory]
-    [InlineData(0, 150)]
-    [InlineData(1, 190)]
-    [InlineData(2, 250)]
+    [InlineData(0, 168)]
+    [InlineData(1, 200)]
+    [InlineData(2, 256)]
     public void TheCellWidthsUseTheWorkspaceSizesAndOnlyTheBorderReducesThePicture(int index, double cell)
     {
         MediaTileSize size = (MediaTileSize)index;
@@ -597,7 +597,7 @@ public sealed class BooruTileGridTests
             && tilePanel.Children.OfType<Border>().Any(tile => tile.Name == "BooruResult:101" && Local(tile).IsVisible),
             "three result tiles and the local mark for post 101");
         BooruTilePanel panel = view.TilePanel!;
-        Assert.Equal(150, panel.MinimumColumnWidth);
+        Assert.Equal(168, panel.MinimumColumnWidth);
         Assert.Equal(AutomationControlType.List, AutomationProperties.GetControlTypeOverride(panel));
         List<Border> tiles = panel.Children.OfType<Border>().ToList();
         Assert.Equal(new[] { "BooruResult:101", "BooruResult:102", "BooruResult:103" }, tiles.Select(tile => tile.Name));
@@ -639,7 +639,7 @@ public sealed class BooruTileGridTests
         Assert.True(view.ChooseTileSize(MediaTileSize.Large));
         Assert.False(view.ChooseTileSize(MediaTileSize.Large));
         Assert.Equal(new[] { MediaTileSize.Large }, savedSizes);
-        Assert.Equal(250, view.TilePanel!.MinimumColumnWidth);
+        Assert.Equal(256, view.TilePanel!.MinimumColumnWidth);
         Assert.Equal(3, view.TilePanel.Children.Count);
 
         // Ctrl+Plus over the tiles steps the size (the media page's command, here in the booru context): Large is the end, Ctrl+0 is Medium.
