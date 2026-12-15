@@ -43,9 +43,9 @@
 
 | Platform | Download (1.2.0) |
 | --- | --- |
-| **Windows** | [x64 ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
-| **macOS** | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
-| **Linux** | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) · [All archives (tar.gz)](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) |
+| **Windows** | [x64 ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/01-MeowChan-1.2.0-win-x64.zip) |
+| **macOS** | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/02-MeowChan-1.2.0-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/03-MeowChan-1.2.0-osx-x64.dmg) |
+| **Linux** | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/04-MeowChan-1.2.0-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/05-MeowChan-1.2.0-linux-arm64.AppImage) · [All archives (tar.gz)](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) |
 
 <details>
 <summary>Platform requirements and upgrading from 1.1.x</summary>

@@ -46,11 +46,11 @@ supplied examples and how to add a trusted source file.
 
 | Platform · Plattform | Download 1.2.0 |
 | --- | --- |
-| Windows x64 | [MeowChan-1.2.0-win-x64.zip](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
-| macOS — Apple Silicon | [MeowChan-1.2.0-osx-arm64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) |
-| macOS — Intel | [MeowChan-1.2.0-osx-x64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
-| Linux x64 | [MeowChan-1.2.0-linux-x64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) |
-| Linux ARM64 | [MeowChan-1.2.0-linux-arm64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) |
+| Windows x64 | [01-MeowChan-1.2.0-win-x64.zip](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/01-MeowChan-1.2.0-win-x64.zip) |
+| macOS — Apple Silicon | [02-MeowChan-1.2.0-osx-arm64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/02-MeowChan-1.2.0-osx-arm64.dmg) |
+| macOS — Intel | [03-MeowChan-1.2.0-osx-x64.dmg](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/03-MeowChan-1.2.0-osx-x64.dmg) |
+| Linux x64 | [04-MeowChan-1.2.0-linux-x64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/04-MeowChan-1.2.0-linux-x64.AppImage) |
+| Linux ARM64 | [05-MeowChan-1.2.0-linux-arm64.AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/05-MeowChan-1.2.0-linux-arm64.AppImage) |
 
 [All 1.2.0 packages & Linux tarballs](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) · [SHA256SUMS](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/SHA256SUMS) · [1.2.0 release notes (EN/DE)](releases/v1.2.0.md)
 
@@ -3876,7 +3876,7 @@ The archive suffixes below apply to either CPU.
 
 - `MeowChan-1.2.0-<RID>-bundled-vlc.tar.gz` suffix: VLC and .NET included; extract everything and run `./MeowChan`.
 - `MeowChan-1.2.0-<RID>-system-vlc.tar.gz` suffix: .NET included; install **LibVLC 3, at least 3.0.20**, with Matroska/WebM, VP8/VP9, Vorbis/Opus and audio/video output plugins through your distribution first.
-- `.AppImage`: VLC and .NET included. On x64, run `chmod +x MeowChan-1.2.0-linux-x64.AppImage`, then `./MeowChan-1.2.0-linux-x64.AppImage`. If FUSE is unavailable, use `./MeowChan-1.2.0-linux-x64.AppImage --appimage-extract-and-run`. On ARM64, use `MeowChan-1.2.0-linux-arm64.AppImage` instead.
+- `.AppImage`: VLC and .NET included. On x64, run `chmod +x 04-MeowChan-1.2.0-linux-x64.AppImage`, then `./04-MeowChan-1.2.0-linux-x64.AppImage`. If FUSE is unavailable, use `./04-MeowChan-1.2.0-linux-x64.AppImage --appimage-extract-and-run`. On ARM64, use `05-MeowChan-1.2.0-linux-arm64.AppImage` instead.
 
 Bundled archives and AppImages avoid a separate VLC installation. Linux still needs a compatible glibc desktop with X11/XWayland and native graphics/font dependencies. Before any session starts, the application checks the selected VLC backend. Missing, unsupported or unusable system VLC opens a dismissible installation hint; closing it exits with code **2**. Install a supported VLC 3 runtime and plugins, then start again. On Debian-derived distributions, relevant package families include `libvlc5`, `libvlccore9`, `vlc-plugin-base` and `vlc-plugin-video-output`; distribution versions must meet the minimum. Development-package symlinks are not required.
 
