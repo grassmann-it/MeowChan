@@ -101,6 +101,8 @@ internal static class CommandPaletteDialog
             {
                 item[!Layoutable.HeightProperty] = viewport[!ResultsViewport.RowHeightProperty];
                 AutomationProperties.SetName(item, AccessibleName(entry));
+                if (e.Index == results.SelectedIndex)
+                    KeyboardNavigation.SetTabOnceActiveElement(results, item);
             }
         };
         WorkspaceEmptyState empty = WorkspaceEmptyState.Create("CommandPaletteEmpty", Texts.T("command.palette.empty"));
@@ -126,7 +128,10 @@ internal static class CommandPaletteDialog
         {
             Entry[] matches = Filter(entries, search.Text, Texts.Culture.CompareInfo);
             results.ItemsSource = matches;
+            KeyboardNavigation.SetTabOnceActiveElement(results, null);
             results.SelectedIndex = matches.Length > 0 ? 0 : -1;
+            if (results.SelectedIndex >= 0 && results.ContainerFromIndex(results.SelectedIndex) is Control selected)
+                KeyboardNavigation.SetTabOnceActiveElement(results, selected);
             viewport.IsVisible = matches.Length > 0;
             empty.IsVisible = matches.Length == 0;
             run.IsEnabled = results.SelectedItem != null;
@@ -140,7 +145,12 @@ internal static class CommandPaletteDialog
         }
 
         search.TextChanged += (_, _) => Refresh();
-        results.SelectionChanged += (_, _) => run.IsEnabled = results.SelectedItem != null;
+        results.SelectionChanged += (_, _) =>
+        {
+            run.IsEnabled = results.SelectedItem != null;
+            if (results.SelectedIndex >= 0 && results.ContainerFromIndex(results.SelectedIndex) is Control selected)
+                KeyboardNavigation.SetTabOnceActiveElement(results, selected);
+        };
         results.DoubleTapped += (_, e) =>
         {
             if (e.Source is Visual visual && visual.FindAncestorOfType<ListBoxItem>(includeSelf: true) is { Content: Entry entry })
