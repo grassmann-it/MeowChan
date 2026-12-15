@@ -19,8 +19,8 @@ Veröffentlichungsfehler vor dem Taggen und Hochladen ab.
 
 | Prüfung (`--check`) | Quelle / Regel | Geprüfte Artefakte |
 | --- | --- | --- |
-| `asset-names` | `scripts/assemble-video-sources.py::public_names(version)` + `SHA256SUMS` (11 Assets, keine numerischen `01-`..`09-`-Präfixe) | `docs/releases/v1.2.0.md`, `README.md`, `docs/releases/release-runbook-1.2.0.md`, `.github/workflows/upload-verified-release.yml`, optional `--staged-dir` und `--candidate-dir` |
-| `readme-badges` | 5 Plattform-Download-Badges für die 5 Primärpakete (inkl. Plattform-/Architekturabgleich), Projekt-Badges auf `grassmann-it/MeowChan`, Versionskopf, Tag-Link `v1.2.0`, Link `docs/releases/v1.2.0.md` sowie lokale Links und Markdown-Anker | `README.md` und verlinkte lokale Zieldateien |
+| `asset-names` | `scripts/assemble-video-sources.py::public_names(version)` + `SHA256SUMS` (11 Assets, keine numerischen `01-`..`09-`-Präfixe) sowie die erlaubten zusätzlichen Release-Medien-Assets (`meowchan-1.2.0-walkthrough.mp4`, `meowchan-1.2.0-teaser.mp4`, nicht in `SHA256SUMS`-Pflicht) | `docs/releases/v1.2.0.md`, `README.md`, `docs/releases/release-runbook-1.2.0.md`, `.github/workflows/upload-verified-release.yml`, optional `--staged-dir` und `--candidate-dir` |
+| `readme-badges` | Abschnitt `## Downloads` mit Tabelle (Windows/macOS/Linux) und allen 5 Primärpaketen als `v1.2.0`-Download-Links (inkl. Plattform-/Architekturabgleich), `## Downloads` vor dem Video-Abschnitt, im Repository vorhandenes Video-Poster (relativer Pfad ohne HTTPS-Pflicht), Projekt-Badges auf `grassmann-it/MeowChan`, Tag-Link `v1.2.0`, Link `docs/releases/v1.2.0.md` sowie lokale Links und Markdown-Anker | `README.md` und verlinkte lokale Zieldateien |
 | `release-notes` | Titel `# MeowChan 1.2.0`, `## Downloads` als erster H2-Abschnitt („Downloads zuerst“), `## English` und `## Deutsch` nicht leer, keine offenen Platzhalter/HTML-Kommentare/Alpha-Vorabhinweise, gültige `blob/v1.2.0/…`-Ziele | `docs/releases/v1.2.0.md` (oder `--release-notes DATEI`) |
 | `binary-units` | Größen- und Ratenangaben ausschließlich in binären IEC-Einheiten (`KiB`, `MiB`, `GiB`, `TiB`); keine dezimalen Byte-Einheiten (`KB`/`kB`/`MB`/`GB`/`TB` oder ausgeschriebene Varianten) | `README.md`, Release-Notes, Runbook, Abschnitt `## 1.2.0` in `CHANGELOG.md`, `docs/Help.md`, `docs/Downloader.md`, `docs/marketplace/README.md`, `docs/user-guide/*.md`, `docs/help/*.md`, Sprachpakete in `Desktop/Localization/Packs/*.json` und Anzeige-Literale in `Desktop/Localization/*.cs` |
 | `versions` | Zentrales `<Version>1.2.0</Version>` in `Directory.Build.props`, keine abweichenden Überschreibungen in ausgelieferten `.csproj`- oder verschachtelten `Directory.Build.props`-Dateien, NuGet-`<PackageId>`s, `SdkContract.cs`, `PublicAPI.Shipped.txt`, `ProfileManifest.cs`, `ProfileUpgrade.cs`, `docs/marketplace/index.json`, `docs/releases/public-plugin-inventory.md`, optional `.nupkg`/`.nuspec` | Projekt-, Vertrags- und Metadatendateien sowie optional `--packages-dir` / `--candidate-dir` |
@@ -28,6 +28,14 @@ Veröffentlichungsfehler vor dem Taggen und Hochladen ab.
 
 ### Bewusste Abgrenzungen und Ausnahmen
 
+- **Zusätzliche Release-Medien-Assets und lokales Video-Poster:** Die
+  Video-Assets `meowchan-1.2.0-walkthrough.mp4` und `meowchan-1.2.0-teaser.mp4`
+  werden beim Release zusätzlich zu den 10 Paketen und `SHA256SUMS` hochgeladen
+  und sind als eigene Medien-Asset-Liste in Download-Links erlaubt, ohne in die
+  `SHA256SUMS`- oder `--staged-dir`-Pflicht aufgenommen zu werden. Das
+  Video-Poster (`Assets/screenshots/1.2.0/video-poster.png`) wird bewusst über
+  einen relativen Repository-Pfad eingebunden und auf Existenz im Repository
+  geprüft (ohne HTTPS-Zwang).
 - **Dynamische Projekt-Badges im README:** Badges wie `releases/latest` oder
   `github/v/release/grassmann-it/MeowChan` bleiben absichtlich dynamisch und
   werden erst nach Veröffentlichung auf 1.2.0 umgestellt; sie lösen keinen Fehler
