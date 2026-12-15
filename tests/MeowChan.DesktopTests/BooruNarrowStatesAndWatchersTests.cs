@@ -271,7 +271,15 @@ public sealed class BooruNarrowStatesAndWatchersTests
 
             Control toolbar = ByName<Control>(view, "BooruPageToolbar");
             Control resultSlots = ByName<Control>(view, "BooruResultSlots");
-            Assert.True(ByName<Control>(view, "BooruRefresh").IsEffectivelyVisible);
+            Button refresh = ByName<Button>(view, "BooruRefresh");
+            Assert.True(model.Search.View.NeedsLoad);
+            Assert.False(refresh.IsEffectivelyVisible);
+            Assert.False(refresh.IsEnabled);
+            TextBox input = ById<TextBox>(view, BooruWorkbenchView.InputName);
+            Assert.True(input.Focus());
+            var f5 = new KeyEventArgs { Key = Key.F5, RoutedEvent = InputElement.KeyDownEvent };
+            input.RaiseEvent(f5);
+            Assert.False(f5.Handled);
             Assert.True(ByName<Control>(view, "BooruViewButton").IsEffectivelyVisible);
             Assert.InRange(Math.Abs(In(toolbar, view).Right - In(resultSlots, view).Right), 0, 1);
 
@@ -299,6 +307,8 @@ public sealed class BooruNarrowStatesAndWatchersTests
             Settle(window);
             Assert.Equal([("cat blue_eyes", 1)], harness.Search.Searches);
             Assert.False(restored.IsEffectivelyVisible);
+            Assert.False(model.Search.View.NeedsLoad);
+            Assert.True(refresh.IsEffectivelyVisible && refresh.IsEnabled);
             Assert.True(Hit(view, "101").IsEffectivelyVisible);
         }
         finally

@@ -324,7 +324,7 @@ internal sealed partial class BooruWorkbenchView
     }
 
     private bool CanRefreshSearch(BooruSearchView view) =>
-        _model.Search.CanRefresh(view) && !BooruText.SearchShowsRepair(view, _repair);
+        !view.NeedsLoad && _model.Search.CanRefresh(view) && !BooruText.SearchShowsRepair(view, _repair);
 
     private string RefreshSearchUnavailableReason(BooruSearchView view, string? pause) =>
         BooruText.SearchShowsRepair(view, _repair) ? BooruText.RepairStatus(_repair, view.ProviderName)
@@ -493,7 +493,7 @@ internal sealed partial class BooruWorkbenchView
             _previousPageMenu?.Close();
         }
         _pageStepper.IsVisible = _canPage;
-        _refresh.IsVisible = view.ExecutedQuery is not null || view.ExecutedPostId is not null;
+        _refresh.IsVisible = !view.NeedsLoad && (view.ExecutedQuery is not null || view.ExecutedPostId is not null);
         _refresh.IsEnabled = CanRefreshSearch(view);
         string? pause = _model.Search.PauseEnd(view) is not null ? BooruText.SearchStatus(view, paused: true) : null;
         string refresh = CommandCatalog.Label(RefreshSearchCommand);
