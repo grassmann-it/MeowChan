@@ -324,7 +324,7 @@ internal sealed class WorkspaceEmptyState : StackPanel
             {
                 if (_titleText == null)
                 {
-                    _titleText = new TextBlock { Name = TitleName, Classes = { TitleClass } };
+                    _titleText = new TextBlock { Name = TitleName, Classes = { TitleClass }, IsHitTestVisible = false };
                     ContentOwner.Children.Insert(CopyStart, _titleText);
                 }
                 _titleText.Text = normalized;

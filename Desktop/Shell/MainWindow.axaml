@@ -696,24 +696,30 @@
                                      AutomationProperties.AutomationId="DownloadsWatcherList"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
                         </Grid>
-                        <!-- Centre across the whole column, on the same line as the details pane. -->
-                        <Panel x:Name="DownloadsThreadsEmptyLayer" Grid.RowSpan="3" ClipToBounds="True" IsVisible="{Binding #ThreadsResultPanel.IsVisible}">
-                            <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel" Classes="workspace-empty-icon-state" IconRole="eye" DeferMascot="True">
-                                <TextBlock x:Name="ThreadsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
-                                <Button x:Name="ThreadsEmptyStatusButton" Classes="primary stretch-action" IsVisible="False" Click="OnDownloadsEmptyStatusClick" />
-                                <Button x:Name="ThreadsEmptyImportButton" Classes="stretch-action" HorizontalAlignment="Stretch" Click="OnEmptyStateImportClick" />
-                                <Button x:Name="ThreadsEmptySearchButton" Classes="stretch-action" HorizontalAlignment="Stretch" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
-                            </controls:WorkspaceEmptyState>
-                        </Panel>
-                        <Panel x:Name="DownloadsBoardsEmptyLayer" Grid.RowSpan="3" ClipToBounds="True" IsVisible="{Binding #BoardsResultPanel.IsVisible}">
-                            <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel" Classes="workspace-empty-icon-state" IconRole="archive" DeferMascot="True">
-                                <TextBlock x:Name="BoardsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
-                                <Button x:Name="BoardsEmptyStatusButton" Classes="primary stretch-action" IsVisible="False" Click="OnDownloadsEmptyStatusClick" />
-                                <Button x:Name="BoardsEmptyImportButton" Classes="stretch-action" HorizontalAlignment="Stretch" Click="OnEmptyStateImportClick" />
-                                <Button x:Name="BoardsEmptySearchButton" Classes="stretch-action" HorizontalAlignment="Stretch" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
-                            </controls:WorkspaceEmptyState>
-                        </Panel>
-                        <Panel x:Name="DownloadsWatchersEmptyLayer" Grid.RowSpan="3" ClipToBounds="True" IsVisible="{Binding #DownloadsWatcherPanel.IsVisible}">
+                        <!-- Keep the DataGrid header band pass-through while centring the empty state over the data area. -->
+                        <Grid Grid.Row="2" RowDefinitions="Auto,*" IsVisible="{Binding #ThreadsResultPanel.IsVisible}">
+                            <Border Height="{DynamicResource Workspace.Size.TableHeader}" IsHitTestVisible="False" />
+                            <Panel x:Name="DownloadsThreadsEmptyLayer" Grid.Row="1" ClipToBounds="True">
+                                <controls:WorkspaceEmptyState x:Name="ThreadsEmptyPanel" Classes="workspace-empty-icon-state" IconRole="eye" DeferMascot="True">
+                                    <TextBlock x:Name="ThreadsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
+                                    <Button x:Name="ThreadsEmptyStatusButton" Classes="primary stretch-action" IsVisible="False" Click="OnDownloadsEmptyStatusClick" />
+                                    <Button x:Name="ThreadsEmptyImportButton" Classes="stretch-action" HorizontalAlignment="Stretch" Click="OnEmptyStateImportClick" />
+                                    <Button x:Name="ThreadsEmptySearchButton" Classes="stretch-action" HorizontalAlignment="Stretch" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
+                                </controls:WorkspaceEmptyState>
+                            </Panel>
+                        </Grid>
+                        <Grid Grid.Row="2" RowDefinitions="Auto,*" IsVisible="{Binding #BoardsResultPanel.IsVisible}">
+                            <Border Height="{DynamicResource Workspace.Size.TableHeader}" IsHitTestVisible="False" />
+                            <Panel x:Name="DownloadsBoardsEmptyLayer" Grid.Row="1" ClipToBounds="True">
+                                <controls:WorkspaceEmptyState x:Name="BoardsEmptyPanel" Classes="workspace-empty-icon-state" IconRole="archive" DeferMascot="True">
+                                    <TextBlock x:Name="BoardsEmptyState" Classes="workspace-empty-text" IsHitTestVisible="False" />
+                                    <Button x:Name="BoardsEmptyStatusButton" Classes="primary stretch-action" IsVisible="False" Click="OnDownloadsEmptyStatusClick" />
+                                    <Button x:Name="BoardsEmptyImportButton" Classes="stretch-action" HorizontalAlignment="Stretch" Click="OnEmptyStateImportClick" />
+                                    <Button x:Name="BoardsEmptySearchButton" Classes="stretch-action" HorizontalAlignment="Stretch" IsVisible="False" Click="OnDownloadSearchEmptyAction" />
+                                </controls:WorkspaceEmptyState>
+                            </Panel>
+                        </Grid>
+                        <Panel x:Name="DownloadsWatchersEmptyLayer" Grid.Row="2" ClipToBounds="True" IsHitTestVisible="False" IsVisible="{Binding #DownloadsWatcherPanel.IsVisible}">
                             <controls:WorkspaceEmptyState x:Name="DownloadsWatchersEmptyState" Classes="workspace-empty-icon-state" IconRole="eye" IsVisible="False" IsHitTestVisible="False">
                                 <TextBlock x:Name="DownloadsWatchersEmptyText" Classes="workspace-empty-text" AutomationProperties.LiveSetting="Polite" />
                             </controls:WorkspaceEmptyState>

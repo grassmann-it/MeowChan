@@ -373,6 +373,10 @@ public partial class MainWindow
         }
         UpdateDownloadSearchEmptyAction(ThreadsEmptySearchButton, boards ? null : actionLabel);
         UpdateDownloadSearchEmptyAction(BoardsEmptySearchButton, boards ? actionLabel : null);
+        DownloadsThreadsEmptyLayer.IsHitTestVisible = threadsEmpty
+            && (ThreadsEmptyStatusButton.IsVisible || ThreadsEmptyImportButton.IsVisible || ThreadsEmptySearchButton.IsVisible);
+        DownloadsBoardsEmptyLayer.IsHitTestVisible = boardsEmpty
+            && (BoardsEmptyStatusButton.IsVisible || BoardsEmptyImportButton.IsVisible || BoardsEmptySearchButton.IsVisible);
         RefreshDownloadsToolbarEmptiness(active);
         RefreshCopyListUrlsButton();
         TextBox input = DownloadSearchInput;
