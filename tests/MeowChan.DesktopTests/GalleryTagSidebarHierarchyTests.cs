@@ -155,6 +155,17 @@ public sealed class GalleryTagSidebarHierarchyTests
                 frame.Width = 280;
                 frame.Height = 210;
                 Settle(window);
+                // A short gallery keeps its configured minimum in the scroll flow, without growing the panel.
+                surface.Suggestions = new DelegateQuickTagSuggestions(request => Enumerable.Range(1, request.Limit).Select(index =>
+                {
+                    Assert.True(PrivateTagName.TryCreate($"suggestion-{index}", out PrivateTagName? name, out _));
+                    return new QuickTagSuggestion(name!, null, 100 - index, QuickTagReason.Frequent, 1);
+                }).ToArray());
+                Settle(window);
+                surface.RefitStrip();
+                Settle(window);
+                Assert.Equal(surface.StripMinimum, surface.Shown.Count);
+                Assert.Equal(210, frame.Bounds.Height);
                 Rect pinned = In(footer, frame);
                 Assert.True(flow.Extent.Height > flow.Viewport.Height);
                 Assert.True(In(flow, frame).Bottom <= pinned.Top + 0.5);
@@ -168,6 +179,16 @@ public sealed class GalleryTagSidebarHierarchyTests
                 flow.Offset = new Vector(0, 100);
                 Settle(window);
                 Assert.Equal(pinned, In(footer, frame));
+                flow.ScrollToEnd();
+                Settle(window);
+                Assert.Equal(pinned, In(footer, frame));
+                Button lastSuggestion = surface.SuggestionButtons[^1];
+                lastSuggestion.BringIntoView();
+                Settle(window);
+                Rect chip = In(lastSuggestion, frame);
+                Assert.True(chip.Height > 0 && chip.Top >= In(flow, frame).Top - 0.5 && chip.Bottom <= pinned.Top + 0.5,
+                    $"Last suggestion {chip} must fit inside {In(flow, frame)} above the footer {pinned}.");
+                Capture(frame, $"suggestions-{locale}-{(dark ? "dark" : "light")}-210.png");
                 frame.Height = 410;
                 Settle(window);
 

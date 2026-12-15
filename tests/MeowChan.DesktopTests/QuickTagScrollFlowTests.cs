@@ -133,7 +133,9 @@ public sealed class QuickTagScrollFlowTests
                 else
                 {
                     Assert.All(surface.SuggestionButtons, chip => Assert.Equal(52, chip.Bounds.Width));
-                    Assert.Equal(width == 280 ? 16 : 18, surface.Shown.Count);
+                    Assert.Equal(18, surface.Shown.Count);
+                    if (width == 280)
+                        Assert.Equal(5, surface.SuggestionButtons.Select(button => button.TranslatePoint(default, surface)!.Value.Y).Distinct().Count());
                 }
                 Assert.True(scroll.Extent.Height > scroll.Viewport.Height * 2, $"extent={scroll.Extent}; viewport={scroll.Viewport}; scroll={scroll.Bounds}; presenter={presenter.Bounds}; presenterExtent={presenter.Extent}; presenterViewport={presenter.Viewport}; content={contentSize(scroll)}");
                 // Ignore the input's closed autocomplete template; neither tag block has an inner viewport.

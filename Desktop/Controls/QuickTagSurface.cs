@@ -1399,7 +1399,7 @@ internal sealed class QuickTagSurface : UserControl, IDisposable
 
     /// <summary>The most rows of suggestion chips: two in the tag field and the flyout, no cap in the gallery panel (0).</summary>
     internal int MaximumSuggestionRows => InlineSuggestionRows
-        ?? (_stageEditor ? 4 : _actionsInFlow && !_fillSuggestions ? FlowSuggestionRows : 4);
+        ?? (_stageEditor ? 4 : _actionsInFlow && !_fillSuggestions ? FlowSuggestionRows : 0);
 
     private int? _inlineSuggestionRows;
 
