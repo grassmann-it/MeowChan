@@ -1,19 +1,30 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="Assets/meowchan-dark.png">
-    <img src="Assets/meowchan.png" alt="MeowChan cat logo" width="160">
-  </picture>
-</p>
-
-<h1 align="center">MeowChan</h1>
-
-<p align="center">Desktop app for watching imageboard threads, boards, and Booru searches—read saved threads, browse photos, and play videos offline.</p>
-
-<p align="center">
-  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat-square&label=release&color=0a7bbb"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=flat-square&label=downloads&color=238636"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/grassmann-it/MeowChan?style=flat-square&logo=github&color=f5c518"></a>
-</p>
+<table>
+  <tr>
+    <td width="44%" valign="middle">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="Assets/meowchan-dark.png">
+        <img src="Assets/meowchan.png" alt="MeowChan cat logo" width="88">
+      </picture>
+      <h1>MeowChan</h1>
+      <p>Desktop app for watching imageboard threads, boards, and Booru searches—read saved threads, browse photos, and play videos offline.</p>
+      <p><strong>1.2.0</strong> · Windows · macOS · Linux</p>
+      <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest release →</strong></a></p>
+      <p>
+        <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat&amp;label=release&amp;color=0a7bbb" height="18"></a>
+        <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=flat&amp;label=downloads&amp;color=238636" height="18"></a>
+      </p>
+    </td>
+    <td width="56%" align="center" valign="middle">
+      <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">
+        <img src="Assets/screenshots/1.2.0/video-poster.png" alt="Watch the MeowChan 1.2.0 walkthrough video (1:49 MP4)" width="460">
+      </a>
+      <br>
+      <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4"><strong>▶ Walkthrough (1:49)</strong></a>
+      ·
+      <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-teaser.mp4">Teaser (1:15)</a>
+    </td>
+  </tr>
+</table>
 
 ## Downloads
 
@@ -34,61 +45,49 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 </details>
 
-## Video walkthrough
-
-<p align="center">
-  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">
-    <img src="Assets/screenshots/1.2.0/video-poster.png" alt="Watch the MeowChan 1.2.0 walkthrough video (1:49 MP4)" width="760">
-  </a>
-  <br>
-  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4"><strong>▶ Watch the 1.2.0 walkthrough (MP4, 1:49)</strong></a>
-  ·
-  <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-teaser.mp4">Watch the short teaser (MP4, 1:15)</a>
-</p>
-
 ## Features at a glance
 
 <table>
   <tr>
     <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif" alt="Animated: Downloads details panel docked below the list, expanded to full height, and docked back on the right." width="280"></a><br>
-      <sub><strong>Downloads &amp; details</strong><br>Watch threads and dock the media stage anywhere</sub>
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif" alt="Animated: Media sidebar overlay with controls fading out when idle to leave the full photo." width="280"></a><br>
+      <sub><strong>Auto-hide media stage</strong><br>Translucent controls fade out when idle to leave the full photo</sub>
     </td>
     <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif" alt="Animated: Media sidebar overlay with controls fading out when idle to leave the full photo." width="280"></a><br>
-      <sub><strong>Auto-hide overlay</strong><br>Translucent sidebar controls fade out when idle</sub>
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif" alt="Animated: Downloads details panel docked below the list, expanded to full height, and docked back on the right." width="280"></a><br>
+      <sub><strong>Dockable details</strong><br>Dock the mini reader and media stage right, left, top, or bottom</sub>
     </td>
     <td align="center" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-reader-thread.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-reader-thread.gif" alt="Animated: Opening a saved photo's post details and jumping directly into its thread in the Reader." width="280"></a><br>
-      <sub><strong>Reader</strong><br>Jump from any saved photo straight into its thread</sub>
+      <sub><strong>Offline thread Reader</strong><br>Open a saved photo’s post and jump straight into its thread</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/gifs/meowchan-archive-calendar.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-archive-calendar.gif" alt="Animated: Archive view using the Jump to day calendar to move through saved posts." width="280"></a><br>
-      <sub><strong>Archive</strong><br>Search saved threads and jump to any posting day</sub>
-    </td>
     <td align="center" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-media-gallery.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-media-gallery.gif" alt="Animated: Gallery stepping through saved cat photos with the arrow keys above the filmstrip." width="280"></a><br>
-      <sub><strong>Media &amp; Gallery</strong><br>Browse photos and clips above the filmstrip</sub>
+      <sub><strong>Gallery &amp; filmstrip</strong><br>Browse saved photos and clips full-screen above the filmstrip</sub>
     </td>
     <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/promo-S17-similar.png"><img src="Assets/screenshots/1.2.0/promo-S17-similar.png" alt="Find similar dialog matching a smaller copy of a saved photo at 97% similarity with Compare and Open in gallery." width="280"></a><br>
-      <sub><strong>Find similar</strong><br>Spot duplicate or resized local photos and compare</sub>
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-archive-calendar.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-archive-calendar.gif" alt="Animated: Archive view using the Jump to day calendar to move through saved posts." width="280"></a><br>
+      <sub><strong>Archive &amp; Jump to day</strong><br>Search saved threads offline and jump to any posting day</sub>
+    </td>
+    <td align="center" width="33%">
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-booru-hover.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-booru-hover.gif" alt="Animated: Booru search grid enlarging tiles on hover beside source tags and post details." width="280"></a><br>
+      <sub><strong>Booru hover previews</strong><br>Search 9 Booru sources with instant hover zoom and source tags</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/gifs/meowchan-grid-size-fit.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-grid-size-fit.gif" alt="Animated: Booru search grid switching between S, M, and L tile sizes and Fit mode." width="280"></a><br>
-      <sub><strong>Booru</strong><br>Search 9 Booru sources with resizable tiles &amp; Fit view</sub>
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-downloads-paste.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-downloads-paste.gif" alt="Animated: Pasting a thread URL into Downloads to add it immediately and start saving media." width="280"></a><br>
+      <sub><strong>Paste to start watching</strong><br>Paste a thread URL to add it immediately and track downloads</sub>
     </td>
     <td align="center" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-plugins-sources.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-plugins-sources.gif" alt="Animated: Sources and plugins overview listing 27 built-in sources across 18 imageboards and 9 boorus." width="280"></a><br>
-      <sub><strong>Rules &amp; plugins</strong><br>27 built-in sources, board rules, and C# plugins</sub>
+      <sub><strong>27 sources &amp; plugins</strong><br>18 imageboards, 9 Boorus, per-board rules, and C# plugins</sub>
     </td>
     <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/gifs/meowchan-themes.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-themes.gif" alt="Animated: Settings switching from Dark to Light theme." width="280"></a><br>
-      <sub><strong>Themes &amp; settings</strong><br>OLED Dark, Dark (soft), Light, and Theme Studio</sub>
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-themes.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-themes.gif" alt="Animated: Settings switching between Dark and Light themes." width="280"></a><br>
+      <sub><strong>Themes &amp; OLED Dark</strong><br>Switch between OLED Dark, Dark (soft), Light, and Theme Studio</sub>
     </td>
   </tr>
 </table>
@@ -163,11 +162,9 @@ MeowChan watches imageboard threads, boards, and Booru searches and saves their 
 </details>
 
 <details>
-<summary>Earlier releases &amp; 1.1.3 captures</summary>
+<summary>Earlier releases &amp; screenshot archive</summary>
 
 Earlier highlights: 1.1.3 added side-by-side reading of text-only posts, animated GIFs in the media sidebars, picture look-ups with SauceNAO, IQDB or Google Lens, and background cycling with **B** in the Gallery. [1.1.3 release notes](docs/releases/v1.1.3.md)
-
-[![Five-star favourite beneath pink flowers, with a filmstrip of saved photos below](docs/screenshots/1.1.3/gallery-overview.png)](docs/screenshots/1.1.3/gallery-overview.png)
 
 [All 12 screenshots from 1.1.3](docs/screenshots/1.1.3/README.md) · [Earlier captures](docs/screenshots/) · [1.1.2](docs/screenshots/1.1.2/README.md) · [1.1.1](docs/screenshots/1.1.1/README.md) · [1.1.0](docs/screenshots/v1.1.0/README.md) · [1.0.1](docs/screenshots/v1.0.1/README.md) · [1.0.0](docs/screenshots/v1.0.0/README.md) · [0.9.0 layout and screenshots](docs/history/0.9.0-layout.md)
 
