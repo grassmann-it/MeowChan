@@ -129,10 +129,10 @@ public partial class MainWindow
         bool singleLine = _downloadsDetailsBar || (_downloadsDetailsAtBottom && width >= _config.DownloadsInfoLayout.HeaderWidth);
         _inspectorSingleLineHead = singleLine;
         InspectorHeader.Height = singleLine ? 40 : double.NaN;
-        bool wrapTitle = !singleLine && InspectorInfoBody.IsVisible;
-        InspectorTitle.TextWrapping = InspectorThreadTitleLink.TextWrapping = wrapTitle ? TextWrapping.WrapWithOverflow : TextWrapping.NoWrap;
-        InspectorTitle.TextTrimming = InspectorThreadTitleLink.TextTrimming = wrapTitle ? TextTrimming.WordEllipsis : TextTrimming.CharacterEllipsis;
-        InspectorTitle.MaxLines = InspectorThreadTitleLink.MaxLines = wrapTitle ? 2 : 1;
+        // Keep the title single-line across Info, Posts and Media so the tab strip stays vertically aligned.
+        InspectorTitle.TextWrapping = InspectorThreadTitleLink.TextWrapping = TextWrapping.NoWrap;
+        InspectorTitle.TextTrimming = InspectorThreadTitleLink.TextTrimming = TextTrimming.CharacterEllipsis;
+        InspectorTitle.MaxLines = InspectorThreadTitleLink.MaxLines = 1;
         Size buttons = InspectorHeaderButtons.Bounds.Size;
         double buttonsWidth = buttons.Width > 0 ? buttons.Width : WorkspaceMetrics.InputHeight;
         Grid.SetColumnSpan(InspectorSelection, singleLine ? 1 : 2);
