@@ -39,9 +39,10 @@ internal sealed class DownloadsTitleLine : Panel
         // Links need enough room to remain reachable. Plain origin text can trim to preserve the title.
         double narrowTitleWidth = ((DockPanel)metadata).Children.OfType<InlineLinkRow>().Any(links => links.IsVisible)
             ? Math.Min(preferredTitleWidth, WorkspaceMetrics.InputHeight) : preferredTitleWidth;
-        _reservedTitleWidth = Math.Clamp(titleRoom - metadata.DesiredSize.Width, narrowTitleWidth, preferredTitleWidth);
-        metadataWidth = titleRoom - _reservedTitleWidth;
-        metadata.Measure(new Size(Math.Min(metadataWidth, metadata.DesiredSize.Width), availableSize.Height));
+        double metadataNeed = metadata.DesiredSize.Width > 0 ? Math.Ceiling(metadata.DesiredSize.Width) + 1 : 0;
+        _reservedTitleWidth = Math.Clamp(titleRoom - metadataNeed, narrowTitleWidth, preferredTitleWidth);
+        metadataWidth = Math.Max(0, titleRoom - _reservedTitleWidth);
+        metadata.Measure(new Size(Math.Min(metadataWidth, metadataNeed), availableSize.Height));
         title.Measure(new Size(Math.Max(0, titleRoom - metadata.DesiredSize.Width), availableSize.Height));
         double desiredWidth = favorite.DesiredSize.Width + Math.Max(title.DesiredSize.Width, _reservedTitleWidth)
             + gap + metadata.DesiredSize.Width;
