@@ -509,6 +509,7 @@ public partial class MainWindow
         bool boards = target.Boards;
         string label = InspectorRemoveLabel(target.WatchIds.Length);
         _inspectorRemoveConfirming = true;
+        InspectorRemoveAction.IsEnabled = InspectorRemoveButton.IsEnabled = false;
         bool confirmed;
         try
         {
@@ -516,7 +517,13 @@ public partial class MainWindow
                 Texts.T(boards ? "detail.boardRemoveHint" : "detail.removeHint"),
                 CommandCatalog.Label("watch.remove"), Texts.T("action.cancel"), danger: true, automationId: "InspectorRemoveConfirm");
         }
-        finally { _inspectorRemoveConfirming = false; }
+        finally
+        {
+            _inspectorRemoveConfirming = false;
+            bool canRemove = CanRemoveFromInspector;
+            InspectorRemoveAction.IsEnabled = InspectorRemoveAction.IsVisible && canRemove;
+            InspectorRemoveButton.IsEnabled = InspectorRemoveButton.IsVisible && canRemove;
+        }
         if (!confirmed || !CanRemoveFromInspector || !IsInspectorSelectionCurrent(menu)) return;
         await RemoveWatchesWithUndoAsync(target.WatchIds, boards, id => IsCurrentInspectorRow(menu, id)
             ? RemoveVisibleDownloadWatchAsync(id, boards) : Task.FromResult(false));
