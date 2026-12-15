@@ -888,7 +888,11 @@ public sealed partial class TaggingPage
             }
             if (_queueWork.Ended || !IsPanelShown || _panelMediaKey != key || _panelFileAvailable != null || _panelRow is not { } row) return;
             _panelFileAvailable = verified;
-            if (!verified) panel.InvalidateTagEditor();
+            if (!verified)
+            {
+                panel.SetImageVerification(false);
+                panel.InvalidateTagEditor();
+            }
             DescribePanel(panel, row, entry, key);
         }
     }
@@ -1035,7 +1039,11 @@ public sealed partial class TaggingPage
                 if (Current() && !token.IsCancellationRequested && _panelFileAvailable != verified && _panelRow is { } row)
                 {
                     _panelFileAvailable = verified;
-                    if (!verified) panel.InvalidateTagEditor();
+                    if (!verified)
+                    {
+                        panel.SetImageVerification(false);
+                        panel.InvalidateTagEditor();
+                    }
                     DescribePanel(panel, row, entry, key);
                 }
             }
