@@ -609,35 +609,36 @@ public partial class SettingsEditor
     private bool FinishFieldValidation(bool focusError = true)
     {
         if (_firstInvalidInput == null) return true;
+        Control first = _firstInvalidInput;
+        string? rawDraft = (first as NumericUpDown)?.Text;
         // R6: every field with an error opens its group, not only the first one that takes the focus.
         SweepGroups();
         SetErrorMessage("settings.notSaved");
         SetStatusMessage("settings.unsaved");
         if (!focusError) return false;
-        Control first = _firstInvalidInput;
         if (IsModifiedFilterActive && IsHiddenByModifiedFilter(first)) SetModifiedFilterActive(false);
         SelectCategoryContaining(first);
         if (SettingsConditional.HiddenRowsAround(first).Count > 0) _conditionalReveal.Reveal(first);
-        QueueInvalidFieldFocus(first);
+        QueueInvalidFieldFocus(first, rawDraft);
         return false;
     }
 
-    private void QueueInvalidFieldFocus(Control field)
+    private void QueueInvalidFieldFocus(Control field, string? capturedRawDraft = null)
     {
         NumericUpDown? numeric = field as NumericUpDown;
-        string? rawDraft = numeric?.Text;
+        string? rawDraft = capturedRawDraft ?? numeric?.Text;
         OpenSettingsPath(field);
         long revision = ++_errorRevealRevision;
         long searchRevision = ++_searchJumpRevision;
         string category = _selectedCategoryId;
-        TopLevel? owner = TopLevel.GetTopLevel(this);
-        IInputElement? focused = owner?.FocusManager?.GetFocusedElement();
         Dispatcher.UIThread.Post(() =>
         {
             if (_isClosed || revision != _errorRevealRevision || searchRevision != _searchJumpRevision
-                || category != _selectedCategoryId || !field.IsEffectivelyVisible
-                || !ReferenceEquals(owner?.FocusManager?.GetFocusedElement(), focused)) return;
-            TopLevel.GetTopLevel(field)?.UpdateLayout();
+                || category != _selectedCategoryId) return;
+            TopLevel? top = TopLevel.GetTopLevel(field) ?? TopLevel.GetTopLevel(this);
+            top?.UpdateLayout();
+            if (!field.IsEffectivelyVisible) top?.UpdateLayout();
+            if (!field.IsEffectivelyVisible) return;
             numeric?.ApplyTemplate();
             if (numeric != null && numeric.Text != rawDraft)
                 numeric.SetCurrentValue(NumericUpDown.TextProperty, rawDraft);

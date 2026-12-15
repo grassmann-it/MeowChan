@@ -740,12 +740,13 @@ namespace MeowChan
                 ShortcutsEditor.ValidateDraft();
                 return true;
             }
+            string? rawDraft = (target as NumericUpDown)?.Text;
             if (IsModifiedFilterActive && IsHiddenByModifiedFilter(target))
                 SetModifiedFilterActive(false);
             SelectCategoryContaining(target);
             if (SettingsConditional.HiddenRowsAround(target).Count > 0)
                 _conditionalReveal.Reveal(target);
-            QueueInvalidFieldFocus(target);
+            QueueInvalidFieldFocus(target, rawDraft);
             return true;
         }
 

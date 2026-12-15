@@ -66,14 +66,11 @@ public partial class SettingsEditor
         if (!ReferenceEquals(page, _mountedCategory))
         {
             if (_mountedCategory is { } previous)
-            {
                 previous.IsVisible = false;
-                if (previous == SettingsWorkViewsPage) SettingsContentLayout.Children.Remove(previous);
-                else SettingsContent.Children.Remove(previous);
-            }
+            Panel host = showOverview ? SettingsContentLayout : SettingsContent;
+            if (!host.Children.Contains(page))
+                host.Children.Insert(0, page);
             page.IsVisible = true;
-            if (showOverview) SettingsContentLayout.Children.Insert(0, page);
-            else SettingsContent.Children.Insert(0, page);
             _mountedCategory = page;
         }
         foreach (Grid header in SettingsSectionHeaders.Children.OfType<Grid>()) header.IsVisible = Equals(header.Tag, id);
