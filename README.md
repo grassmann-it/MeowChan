@@ -9,10 +9,6 @@
       <p>Desktop app for watching imageboard threads, boards, and Booru searches—read saved threads, browse photos, and play videos offline.</p>
       <p><strong>1.2.0</strong> · Windows · macOS · Linux</p>
       <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest release →</strong></a></p>
-      <p>
-        <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat&amp;label=release&amp;color=0a7bbb" height="18"></a>
-        <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=flat&amp;label=downloads&amp;color=238636" height="18"></a>
-      </p>
     </td>
     <td width="56%" align="center" valign="middle">
       <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">
@@ -25,6 +21,18 @@
     </td>
   </tr>
 </table>
+
+<p align="center">
+  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat-square&amp;label=release&amp;color=0a7bbb"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Release date" src="https://img.shields.io/github/release-date/grassmann-it/MeowChan?style=flat-square&amp;label=released"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=flat-square&amp;label=downloads&amp;color=238636"></a>
+  <br>
+  <a href="https://github.com/grassmann-it/MeowChan/blob/main/LICENSE"><img alt="License: Artistic 2.0" src="https://img.shields.io/badge/license-Artistic%202.0-blue?style=flat-square"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/blob/main/global.json"><img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&amp;logo=dotnet&amp;logoColor=white"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/blob/main/Directory.Build.props"><img alt="Avalonia 12" src="https://img.shields.io/badge/Avalonia-12-8B44AC?style=flat-square"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/commits"><img alt="Last commit" src="https://img.shields.io/github/last-commit/grassmann-it/MeowChan?style=flat-square"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/grassmann-it/MeowChan?style=flat-square&amp;logo=github&amp;color=f5c518"></a>
+</p>
 
 ## Downloads
 
