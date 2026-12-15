@@ -1,37 +1,40 @@
 <table>
   <tr>
-    <td width="44%" valign="middle">
-      <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="Assets/meowchan-dark.png">
-        <img src="Assets/meowchan.png" alt="MeowChan cat logo" width="88">
-      </picture>
-      <h1>MeowChan</h1>
-      <p>Desktop app for watching imageboard threads, boards, and Booru searches—read saved threads, browse photos, and play videos offline.</p>
-      <p><strong>1.2.0</strong> · Windows · macOS · Linux</p>
-      <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest release →</strong></a></p>
+    <td width="42%" valign="middle">
+      <h1>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="Assets/meowchan-dark.png">
+          <img src="Assets/meowchan.png" alt="MeowChan cat logo" width="56" align="absmiddle">
+        </picture>
+        MeowChan
+      </h1>
+      <p>Desktop app for watching imageboard threads, boards, and Booru searches. Read saved threads, browse photos, and play videos offline.</p>
+      <p><code>v1.2.0</code> · Windows · macOS · Linux</p>
+      <p><a href="https://github.com/grassmann-it/MeowChan/releases/latest"><strong>⬇ Download latest →</strong></a> · <a href="#downloads">Packages</a> · <a href="docs/releases/v1.2.0.md">What’s new</a></p>
     </td>
-    <td width="56%" align="center" valign="middle">
+    <td width="58%" align="center" valign="middle">
       <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4">
-        <img src="Assets/screenshots/1.2.0/video-poster.png" alt="Watch the MeowChan 1.2.0 walkthrough video (1:49 MP4)" width="460">
+        <img src="Assets/screenshots/1.2.0/video-poster.png" alt="Watch the MeowChan 1.2.0 walkthrough video (1:49 MP4)" width="500">
       </a>
       <br>
-      <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4"><strong>▶ Walkthrough (1:49)</strong></a>
-      ·
-      <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-teaser.mp4">Teaser (1:15)</a>
+      <sub><strong>Demo video:</strong> <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-walkthrough.mp4"><strong>▶ Walkthrough (1:49)</strong></a> · <a href="https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/meowchan-1.2.0-teaser.mp4">▶ Teaser (1:15)</a></sub>
     </td>
   </tr>
 </table>
 
 <p align="center">
-  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat-square&amp;label=release&amp;color=0a7bbb"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Release date" src="https://img.shields.io/github/release-date/grassmann-it/MeowChan?style=flat-square&amp;label=released"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=flat-square&amp;label=downloads&amp;color=238636"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/grassmann-it/MeowChan?style=flat&amp;label=release&amp;color=0969da"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases/latest"><img alt="Release date" src="https://img.shields.io/github/release-date/grassmann-it/MeowChan?style=flat&amp;label=released&amp;color=0969da"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/releases"><img alt="Total downloads" src="https://img.shields.io/github/downloads/grassmann-it/MeowChan/total?style=flat&amp;label=downloads&amp;color=238636"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/blob/main/LICENSE"><img alt="License: Artistic 2.0" src="https://img.shields.io/badge/license-Artistic%202.0-0969da?style=flat"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/commits"><img alt="Last commit" src="https://img.shields.io/github/last-commit/grassmann-it/MeowChan?style=flat&amp;label=last%20commit&amp;color=57606a"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/grassmann-it/MeowChan?style=flat&amp;logo=github&amp;label=stars&amp;color=bf8700"></a>
   <br>
-  <a href="https://github.com/grassmann-it/MeowChan/blob/main/LICENSE"><img alt="License: Artistic 2.0" src="https://img.shields.io/badge/license-Artistic%202.0-blue?style=flat-square"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/blob/main/global.json"><img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&amp;logo=dotnet&amp;logoColor=white"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/blob/main/Directory.Build.props"><img alt="Avalonia 12" src="https://img.shields.io/badge/Avalonia-12-8B44AC?style=flat-square"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/commits"><img alt="Last commit" src="https://img.shields.io/github/last-commit/grassmann-it/MeowChan?style=flat-square"></a>
-  <a href="https://github.com/grassmann-it/MeowChan/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/grassmann-it/MeowChan?style=flat-square&amp;logo=github&amp;color=f5c518"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/blob/main/global.json"><img alt=".NET 10" src="https://img.shields.io/badge/.NET-10-512BD4?style=flat&amp;logo=dotnet&amp;logoColor=white"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/blob/main/Directory.Build.props"><img alt="Avalonia 12" src="https://img.shields.io/badge/Avalonia-12-8B44AC?style=flat"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/blob/main/docs/plugins/README.md"><img alt="27 built-in sources" src="https://img.shields.io/badge/sources-18%20boards%20%C2%B7%209%20boorus-0e7490?style=flat"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/tree/main/MeowChan.PluginSdk"><img alt="C# Plugin SDK" src="https://img.shields.io/badge/plugins-C%23%20SDK-0e7490?style=flat"></a>
+  <a href="https://github.com/grassmann-it/MeowChan/tree/main/Desktop/Localization/Packs"><img alt="12 UI languages" src="https://img.shields.io/badge/UI-12%20languages-57606a?style=flat"></a>
 </p>
 
 ## Downloads
@@ -40,9 +43,9 @@
 
 | Platform | Download (1.2.0) |
 | --- | --- |
-| Windows | [x64 ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
-| macOS | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
-| Linux | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) · [All archives](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) |
+| **Windows** | [x64 ZIP](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-win-x64.zip) |
+| **macOS** | [Apple Silicon DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-arm64.dmg) · [Intel DMG](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-osx-x64.dmg) |
+| **Linux** | [x64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-x64.AppImage) · [ARM64 AppImage](https://github.com/grassmann-it/MeowChan/releases/download/v1.2.0/MeowChan-1.2.0-linux-arm64.AppImage) · [All archives (tar.gz)](https://github.com/grassmann-it/MeowChan/releases/tag/v1.2.0) |
 
 <details>
 <summary>Platform requirements and upgrading from 1.1.x</summary>
@@ -57,50 +60,61 @@ Before opening a 1.1.x profile in 1.2.0, close MeowChan and any other writers. B
 
 <table>
   <tr>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-sidebar-autohide.gif" alt="Animated: Media sidebar overlay with controls fading out when idle to leave the full photo." width="280"></a><br>
-      <sub><strong>Auto-hide media stage</strong><br>Translucent controls fade out when idle to leave the full photo</sub>
+      <strong>Auto-hide media stage</strong><br>
+      <sub>Overlay controls fade away when idle</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-details-dock.gif" alt="Animated: Downloads details panel docked below the list, expanded to full height, and docked back on the right." width="280"></a><br>
-      <sub><strong>Dockable details</strong><br>Dock the mini reader and media stage right, left, top, or bottom</sub>
+      <strong>Dockable details</strong><br>
+      <sub>Dock posts and media right, left, or below</sub>
     </td>
-    <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/gifs/meowchan-reader-thread.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-reader-thread.gif" alt="Animated: Opening a saved photo's post details and jumping directly into its thread in the Reader." width="280"></a><br>
-      <sub><strong>Offline thread Reader</strong><br>Open a saved photo’s post and jump straight into its thread</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-media-gallery.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-media-gallery.gif" alt="Animated: Gallery stepping through saved cat photos with the arrow keys above the filmstrip." width="280"></a><br>
-      <sub><strong>Gallery &amp; filmstrip</strong><br>Browse saved photos and clips full-screen above the filmstrip</sub>
-    </td>
-    <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/gifs/meowchan-archive-calendar.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-archive-calendar.gif" alt="Animated: Archive view using the Jump to day calendar to move through saved posts." width="280"></a><br>
-      <sub><strong>Archive &amp; Jump to day</strong><br>Search saved threads offline and jump to any posting day</sub>
-    </td>
-    <td align="center" width="33%">
-      <a href="Assets/screenshots/1.2.0/gifs/meowchan-booru-hover.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-booru-hover.gif" alt="Animated: Booru search grid enlarging tiles on hover beside source tags and post details." width="280"></a><br>
-      <sub><strong>Booru hover previews</strong><br>Search 9 Booru sources with instant hover zoom and source tags</sub>
+      <strong>Gallery &amp; filmstrip</strong><br>
+      <sub>Step through saved photos and rate them</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-booru-hover.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-booru-hover.gif" alt="Animated: Booru search grid enlarging tiles on hover beside source tags and post details." width="280"></a><br>
+      <strong>9 Booru sources</strong><br>
+      <sub>Hover to zoom tiles beside source tags</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-reader-thread.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-reader-thread.gif" alt="Animated: Opening a saved photo's post details and jumping directly into its thread in the Reader." width="280"></a><br>
+      <strong>Offline thread Reader</strong><br>
+      <sub>Jump from any saved photo to its thread</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <a href="Assets/screenshots/1.2.0/gifs/meowchan-archive-calendar.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-archive-calendar.gif" alt="Animated: Archive view using the Jump to day calendar to move through saved posts." width="280"></a><br>
+      <strong>Archive &amp; Jump to day</strong><br>
+      <sub>Search threads offline or pick a date</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-downloads-paste.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-downloads-paste.gif" alt="Animated: Pasting a thread URL into Downloads to add it immediately and start saving media." width="280"></a><br>
-      <sub><strong>Paste to start watching</strong><br>Paste a thread URL to add it immediately and track downloads</sub>
+      <strong>Paste to start watching</strong><br>
+      <sub>Drop in a thread or board URL to save it</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-plugins-sources.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-plugins-sources.gif" alt="Animated: Sources and plugins overview listing 27 built-in sources across 18 imageboards and 9 boorus." width="280"></a><br>
-      <sub><strong>27 sources &amp; plugins</strong><br>18 imageboards, 9 Boorus, per-board rules, and C# plugins</sub>
+      <strong>27 sources &amp; plugins</strong><br>
+      <sub>18 imageboards, 9 Boorus, and C# plugins</sub>
     </td>
-    <td align="center" width="33%">
+    <td align="center" valign="top" width="33%">
       <a href="Assets/screenshots/1.2.0/gifs/meowchan-themes.gif"><img src="Assets/screenshots/1.2.0/gifs/meowchan-themes.gif" alt="Animated: Settings switching between Dark and Light themes." width="280"></a><br>
-      <sub><strong>Themes &amp; OLED Dark</strong><br>Switch between OLED Dark, Dark (soft), Light, and Theme Studio</sub>
+      <strong>Themes &amp; OLED Dark</strong><br>
+      <sub>OLED Dark, soft Dark, Light, and accents</sub>
     </td>
   </tr>
 </table>
 
-[More screenshots →](Assets/screenshots/1.2.0/README.md) · [Release capture notes](Assets/screenshots/1.2.0/README.md#release-screenshots)
+<p align="center">
+  <sub><a href="Assets/screenshots/1.2.0/README.md"><strong>More 1.2.0 screenshots →</strong></a> · <a href="Assets/screenshots/1.2.0/README.md#promo-screenshots">24 full-res promo captures</a> · <a href="Assets/screenshots/1.2.0/README.md#release-screenshots">Release capture notes</a></sub>
+</p>
 
 MeowChan 1.2.0 is the biggest update so far for UX, UI, and quality of life. Honestly, I’m running out of ideas for what else to build—if you’re missing something or have wishes, ideas, or bugs to report, please [open a GitHub issue](https://github.com/grassmann-it/MeowChan/issues/new). 1.2.1 is already planned and on the way, focused on performance and polish.
 
