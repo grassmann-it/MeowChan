@@ -155,6 +155,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
     private bool _started;
     private bool _watcherStopped;
     private int _enabled;
+    private int _refreshing;
     private int _stopped;
 
     private BooruSessionComposition(BooruProviderBinding binding, DownloadQueue queue, BooruCatalogStore catalog,
@@ -251,6 +252,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
 
     /// <summary>Also closed while a disabled generation is draining; old handles use the same gate.</summary>
     internal bool IsAvailable => _availability.IsAvailable;
+    internal bool IsRefreshing => Volatile.Read(ref _refreshing) != 0;
     internal event Action? AvailabilityChanged;
 
     internal static BooruSessionComposition Create(BooruProviderBinding binding, DownloadQueue queue, BooruCatalogStore catalog,
@@ -355,6 +357,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         // preview cache prevents an uncooperative old HTTP completion from populating the next generation.
         _availability.Close();
         _previewHttp.RevokeTransfers();
+        Interlocked.Increment(ref _refreshing);
         _ = RefreshAvailabilityAsync();
         AvailabilityChanged?.Invoke();
     }
@@ -400,6 +403,7 @@ internal sealed class BooruSessionComposition : IAsyncDisposable
         }
         finally
         {
+            Interlocked.Decrement(ref _refreshing);
             _lifecycle.Release();
             AvailabilityChanged?.Invoke();
         }

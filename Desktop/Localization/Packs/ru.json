@@ -8048,6 +8048,8 @@
     "booru.disabledSource.enableTip": "Включает {0} прямо здесь, без перехода на страницу плагинов.",
     "booru.disabledSource.pickerTip": "Источник {0} отключён. Выберите его, чтобы включить прямо на этой вкладке.",
     "booru.disabledSource.accountSeparate": "Учётные данные аккаунта настраиваются отдельно в разделе «Настройки → Источники / Учётные записи».",
+    "booru.startingSource.state": "Запуск…",
+    "booru.startingSource.banner": "Запуск источника {0}…",
     "reader.link.openInBooru": "Открыть в Booru ({0})",
     "reader.link.openInBooruDisabled": "Открыть в Booru ({0} — отключён)",
     "sources.inline.unavailable": "Этот плагин источника сейчас недоступен.",

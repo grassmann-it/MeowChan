@@ -7992,6 +7992,8 @@
     "booru.disabledSource.enableTip": "Activa {0} aquí mismo sin cambiar a la página de Complementos.",
     "booru.disabledSource.pickerTip": "{0} está desactivada. Selecciónala para activarla directamente en esta pestaña.",
     "booru.disabledSource.accountSeparate": "Las credenciales de cuenta siguen separadas en Configuración → Fuentes / Cuentas.",
+    "booru.startingSource.state": "Iniciando…",
+    "booru.startingSource.banner": "{0} se está iniciando…",
     "reader.link.openInBooru": "Abrir en Booru ({0})",
     "reader.link.openInBooruDisabled": "Abrir en Booru ({0} — desactivada)",
     "sources.inline.unavailable": "Este complemento de fuente no está disponible en este momento.",

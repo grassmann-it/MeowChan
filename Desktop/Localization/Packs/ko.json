@@ -7846,6 +7846,8 @@
     "booru.disabledSource.enableTip": "플러그인 페이지로 이동하지 않고 여기서 바로 {0} 소스를 활성화합니다.",
     "booru.disabledSource.pickerTip": "{0} 소스가 비활성화되어 있습니다. 선택하면 이 탭에서 바로 활성화할 수 있습니다.",
     "booru.disabledSource.accountSeparate": "계정 자격 증명은 설정 → 소스 / 계정에서 별도로 관리됩니다.",
+    "booru.startingSource.state": "시작하는 중…",
+    "booru.startingSource.banner": "{0} 소스를 시작하는 중…",
     "reader.link.openInBooru": "Booru에서 열기({0})",
     "reader.link.openInBooruDisabled": "Booru에서 열기({0} — 비활성화됨)",
     "sources.inline.unavailable": "이 소스 플러그인은 현재 사용할 수 없습니다.",

@@ -17,10 +17,12 @@ public partial class MainWindow
     private MenuItem? _booruMenu;
 
     private bool HasLiveBooruWorkbench => !_isClosing && _config.ShowBooruTools
-        && _session.State == DesktopSessionState.Ready && (_session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
+        && _session.State == DesktopSessionState.Ready && _session.BooruInitialStartCompleted
+        && (_session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
 
     private bool CanOpenEarlyBooruPlaceholder => !_isClosing && _config.ShowBooruTools
-        && _session.State == DesktopSessionState.Starting
+        && (_session.State == DesktopSessionState.Starting
+            || (_session.State == DesktopSessionState.Ready && !_session.BooruInitialStartCompleted))
         && (_session.Plugins != null || _session.BooruServices != null || _session.DisabledBooruWorkbenchServices != null);
 
     private bool CanOpenBooru => HasLiveBooruWorkbench || CanOpenEarlyBooruPlaceholder;
@@ -137,7 +139,7 @@ public partial class MainWindow
         if (parsed is null) return null;
         if (_session.ActiveBooruServices.Any(source => source.Search.ProviderId == parsed.SourceId))
             return (parsed.SourceName, false);
-        return _session.GetInstalledBooruWorkbenchSources().Any(source => source.Source.SourceId == parsed.SourceId)
+        return _session.GetInstalledBooruWorkbenchSources().Any(source => source.Source.SourceId == parsed.SourceId && source.IsDisabled)
             ? (parsed.SourceName, true) : null;
     }
 
@@ -173,7 +175,7 @@ public partial class MainWindow
         }
 
         BooruDisabledSourceInfo? disabled = _session.GetInstalledBooruWorkbenchSources()
-            .FirstOrDefault(source => source.Source.SourceId == parsed.SourceId);
+            .FirstOrDefault(source => source.Source.SourceId == parsed.SourceId && source.IsDisabled);
         if (disabled is null) return false;
 
         if (!NavigateWorkspaceCore(WorkspacePage.Booru, activateArchive: true, openDisabledBooru: true)

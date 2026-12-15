@@ -26,21 +26,26 @@ internal sealed partial class DesktopSessionHost
     private readonly SemaphoreSlim _booruGate = new(1, 1);
     private readonly object _booruSync = new();
     private readonly Dictionary<string, BooruSessionComposition> _booruCompositions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, BooruSessionComposition> _booruPendingInitial = new(StringComparer.Ordinal);
     private readonly Dictionary<BooruWorkbenchServices, BooruWatcherListModel> _booruWatcherLists = new();
     // Every composition that may have reached StartAsync is retained until the shared queue has physically drained.
     // This is deliberately broader than the UI availability gate: a recovery or an accepted original may still hold
     // the composition's client after its watcher host was stopped. There is no owner-scoped DownloadQueue drain in
     // this layer, so removing an entry on Disable/Replace would be an unsafe, unproved early retirement.
     private readonly List<BooruSessionComposition> _booruTransportOwners = new();
+    private readonly HashSet<string> _booruFailedSources = new(StringComparer.Ordinal);
     private BooruProviderBinding[] _booruBindings = [];
     private BooruWorkbenchServices? _booruServicesOverride;
     private IDisposable? _booruHiddenRelease;
+    private string? _booruStartingSourceId;
+    private bool _booruInitialStartCompleted;
     private bool _booruClosed;
 
     // One family for the whole profile session; F4 plugin disable stops a host, never this reversible family.
     private BooruProducerLifecycle _booruProducers = null!;
     internal BooruProducerLifecycle BooruProducers => _booruProducers;
     internal Func<CancellationToken, Task>? BeforeBooruStartForTests { get; set; }
+    internal string? StartingBooruSourceIdForTests { get { lock (_booruSync) return _booruStartingSourceId; } }
 
     private void OpenBooruProducers()
     {
@@ -127,8 +132,11 @@ internal sealed partial class DesktopSessionHost
 
     internal BooruWorkbenchServices? DisabledBooruWorkbenchServices
     {
-        get { lock (_booruSync) return _disabledBooruWorkbenchServices; }
+        get { lock (_booruSync) return _booruInitialStartCompleted ? _disabledBooruWorkbenchServices : null; }
     }
+
+    internal bool BooruInitialStartCompleted => Volatile.Read(ref _booruServicesOverride) is not null || IsBooruInitialStartCompleted();
+    private bool IsBooruInitialStartCompleted() { lock (_booruSync) return _booruInitialStartCompleted; }
 
     private BooruWorkbenchServices? _disabledBooruWorkbenchServices;
 
@@ -229,6 +237,7 @@ internal sealed partial class DesktopSessionHost
     /// <summary>Test seam: supplies the plugin binding instead of the plugin session (loopback stubs, in-process plugin).</summary>
     internal Func<BooruProviderBinding?>? BooruBindingForTests { get; set; }
     internal BooruProviderBinding[]? BooruBindingsForTests { get; set; }
+    internal Func<BooruProviderBinding[], BooruProviderBinding[]>? OrderBooruBindingsForTests { get; set; }
     internal TimeProvider? BooruClockForTests { get; set; }
     internal DanbooruWatcherSchedulerOptions? BooruSchedulerOptionsForTests { get; set; }
 
@@ -247,30 +256,58 @@ internal sealed partial class DesktopSessionHost
             if (!_booruClosed) _booruStart = Task.Run(StartBooruAfterReadyAsync);
     }
 
-    private BooruProviderBinding[] ResolveBooruBindings() => BooruBindingForTests is { } factory
-        ? (factory() is { } binding ? [binding] : [])
-        : (BooruBindingsForTests ?? Plugins?.BooruSources.Values.ToArray() ?? [])
-            .Where(binding => binding.SupportsWorkbench).ToArray();
+    private BooruProviderBinding[] ResolveBooruBindings()
+    {
+        BooruProviderBinding[] bindings = BooruBindingForTests is { } factory
+            ? (factory() is { } binding ? [binding] : [])
+            : (BooruBindingsForTests ?? Plugins?.BooruSources.Values.ToArray() ?? [])
+                .Where(binding => binding.SupportsWorkbench).ToArray();
+        return OrderBooruBindingsForTests is { } order ? order(bindings) : bindings;
+    }
 
     // Ready continuation of StartCoreAsync. Never throws: Danbooru is optional and must not fail the session.
     private async Task StartBooruAfterReadyAsync()
     {
-        BooruProviderBinding[] bindings;
-        try { bindings = ResolveBooruBindings(); }
-        catch (Exception exception)
+        try
         {
-            _logger.Error(exception, "The Danbooru binding could not be resolved.");
-            return;
+            BooruProviderBinding[] bindings;
+            try { bindings = ResolveBooruBindings(); }
+            catch (Exception exception)
+            {
+                _logger.Error(exception, "The Danbooru binding could not be resolved.");
+                return;
+            }
+            lock (_booruSync)
+            {
+                if (_booruClosed) return;
+                _booruBindings = bindings;
+                foreach (BooruProviderBinding binding in bindings) binding.AvailabilityChanged += OnBooruAvailabilityChanged;
+            }
+            foreach (BooruProviderBinding binding in bindings)
+                await EnsureBooruComposedAsync(binding, publishImmediately: false).ConfigureAwait(false);
+            await PrepareDisabledBooruWorkbenchAsync(publishImmediately: false).ConfigureAwait(false);
         }
-        lock (_booruSync)
+        finally
         {
-            if (_booruClosed) return;
-            _booruBindings = bindings;
-            foreach (BooruProviderBinding binding in bindings) binding.AvailabilityChanged += OnBooruAvailabilityChanged;
+            BooruSessionComposition[] aborted = [];
+            bool published = false;
+            lock (_booruSync)
+            {
+                if (_booruClosed) aborted = _booruPendingInitial.Values.ToArray();
+                else
+                {
+                    foreach (var (id, composition) in _booruPendingInitial)
+                    {
+                        _booruCompositions.Add(id, composition);
+                        composition.AvailabilityChanged += NotifyBooruChanged;
+                    }
+                    _booruInitialStartCompleted = published = true;
+                }
+                _booruPendingInitial.Clear();
+            }
+            if (aborted.Length > 0) await Task.WhenAll(aborted.Select(c => c.StopAsync())).ConfigureAwait(false);
+            if (published) { SyncBooruSessionPause(); NotifyBooruChanged(); }
         }
-        foreach (BooruProviderBinding binding in bindings)
-            await EnsureBooruComposedAsync(binding).ConfigureAwait(false);
-        await PrepareDisabledBooruWorkbenchAsync().ConfigureAwait(false);
     }
 
     private void OnBooruAvailabilityChanged()
@@ -279,9 +316,10 @@ internal sealed partial class DesktopSessionHost
         {
             if (_booruClosed) return;
             BooruProviderBinding[] bindings = _booruBindings;
-            Task previous = _booruRefresh;
+            Task start = _booruStart, previous = _booruRefresh;
             _booruRefresh = Task.Run(async () =>
             {
+                await start.ConfigureAwait(false);
                 await previous.ConfigureAwait(false);
                 foreach (BooruProviderBinding binding in bindings)
                     await EnsureBooruComposedAsync(binding).ConfigureAwait(false);
@@ -290,38 +328,56 @@ internal sealed partial class DesktopSessionHost
         }
     }
 
-    private async Task PrepareDisabledBooruWorkbenchAsync()
+    private bool HasAvailableBooruComposition()
     {
-        if (BooruServices is not null || DisabledBooruWorkbenchServices is not null || Plugins is not { } plugins) return;
+        if (Volatile.Read(ref _booruServicesOverride) is not null) return true;
+        lock (_booruSync) return _booruCompositions.Values.Concat(_booruPendingInitial.Values).Any(c => c.IsAvailable);
+    }
+
+    private async Task PrepareDisabledBooruWorkbenchAsync(bool publishImmediately = true)
+    {
+        if (HasAvailableBooruComposition() || Plugins is not { } plugins) return;
+        lock (_booruSync) if (_disabledBooruWorkbenchServices is not null) return;
         BooruProviderBinding? disabled = plugins.BooruSources.Values.FirstOrDefault(binding =>
             binding.SupportsWorkbench && plugins.IsBooruSourceDisabled(binding));
         if (disabled is null) return;
-        await EnsureBooruComposedAsync(disabled, includeDisabled: true).ConfigureAwait(false);
+        await EnsureBooruComposedAsync(disabled, includeDisabled: true, publishImmediately: publishImmediately).ConfigureAwait(false);
+        bool notify = false;
         lock (_booruSync)
         {
-            if (_booruClosed || _disabledBooruWorkbenchServices is not null
-                || !_booruCompositions.TryGetValue(disabled.Source.SourceId, out var composition)) return;
+            if (_booruClosed || _disabledBooruWorkbenchServices is not null) return;
+            BooruSessionComposition? composition = _booruCompositions.GetValueOrDefault(disabled.Source.SourceId)
+                ?? _booruPendingInitial.GetValueOrDefault(disabled.Source.SourceId);
+            if (composition is null) return;
             _disabledBooruWorkbenchServices = composition.Services;
+            notify = publishImmediately;
         }
-        NotifyBooruChanged();
+        if (notify) NotifyBooruChanged();
     }
 
-    private async Task EnsureBooruComposedAsync(BooruProviderBinding binding, bool includeDisabled = false)
+    private async Task EnsureBooruComposedAsync(BooruProviderBinding binding, bool includeDisabled = false, bool publishImmediately = true)
     {
         try
         {
             await _booruGate.WaitAsync().ConfigureAwait(false);
         }
         catch (ObjectDisposedException) { return; }
-        bool changed = false;
+        bool changed = false, stateChanged = false, starting = false;
+        string sourceId = binding.Source.SourceId;
         try
         {
             lock (_booruSync)
-                if (_booruClosed || _booruCompositions.ContainsKey(binding.Source.SourceId) || State != DesktopSessionState.Ready
-                    || (!includeDisabled && !binding.IsEnabled())) return;
+            {
+                if (_booruClosed || _booruCompositions.ContainsKey(sourceId) || _booruPendingInitial.ContainsKey(sourceId)
+                    || State != DesktopSessionState.Ready || (!includeDisabled && !binding.IsEnabled())) return;
+                _booruStartingSourceId = sourceId;
+                _booruFailedSources.Remove(sourceId);
+                starting = true;
+            }
             BooruCatalogStore? catalog = _registry.BooruCatalog;
             if (catalog == null)
             {
+                lock (_booruSync) if (!_booruClosed && !includeDisabled) stateChanged = _booruFailedSources.Add(sourceId);
                 _logger.Warning("Danbooru is enabled, but the profile has no booru catalog; the window stays hidden.");
                 return;
             }
@@ -343,7 +399,11 @@ internal sealed partial class DesktopSessionHost
             }
             catch (Exception exception)
             {
-                if (exception is not OperationCanceledException) _logger.Error(exception, "The Danbooru watchers could not be started.");
+                if (exception is not OperationCanceledException)
+                {
+                    lock (_booruSync) if (!_booruClosed && !includeDisabled) stateChanged = _booruFailedSources.Add(sourceId);
+                    _logger.Error(exception, "The Danbooru watchers could not be started.");
+                }
                 await composition.StopAsync().ConfigureAwait(false);
                 return;
             }
@@ -351,8 +411,8 @@ internal sealed partial class DesktopSessionHost
             {
                 if (!_booruClosed)
                 {
-                    _booruCompositions.Add(binding.Source.SourceId, composition);
-                    composition.AvailabilityChanged += NotifyBooruChanged;
+                    if (publishImmediately) { _booruCompositions.Add(sourceId, composition); composition.AvailabilityChanged += NotifyBooruChanged; }
+                    else _booruPendingInitial.Add(sourceId, composition);
                     changed = true;
                 }
             }
@@ -365,10 +425,15 @@ internal sealed partial class DesktopSessionHost
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
+            lock (_booruSync) if (!_booruClosed && !includeDisabled) stateChanged = _booruFailedSources.Add(sourceId);
             _logger.Error(exception, "The Danbooru composition failed; the window stays hidden.");
         }
-        finally { _booruGate.Release(); }
-        if (changed) NotifyBooruChanged();
+        finally
+        {
+            if (starting) lock (_booruSync) if (_booruStartingSourceId == sourceId) _booruStartingSourceId = null;
+            _booruGate.Release();
+        }
+        if (publishImmediately && (changed || stateChanged)) NotifyBooruChanged();
     }
 
     private async Task<bool> WaitForBooruSourceAvailableAsync(string sourceId, TimeSpan timeout, CancellationToken cancellationToken)
@@ -392,6 +457,10 @@ internal sealed partial class DesktopSessionHost
             if (ready.Task.IsCompleted) return true;
             using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             linked.CancelAfter(timeout);
+            Task start;
+            lock (_booruSync) start = _booruStart;
+            if (!start.IsCompleted) await start.WaitAsync(linked.Token).ConfigureAwait(false);
+            if (ready.Task.IsCompleted) return true;
             await EnsureBooruComposedAsync(binding).ConfigureAwait(false);
             return await ready.Task.WaitAsync(linked.Token).ConfigureAwait(false);
         }
@@ -412,8 +481,21 @@ internal sealed partial class DesktopSessionHost
             .Select(binding => new BooruDisabledSourceInfo(
                 binding.Source,
                 binding.PluginId,
-                binding.Source.Account?.Access == MeowChan.PluginSdk.BooruAccountAccess.Required))
+                binding.Source.Account?.Access == MeowChan.PluginSdk.BooruAccountAccess.Required,
+                GetInactiveBooruSourceState(plugins, binding)))
             .ToArray();
+    }
+
+    private BooruInactiveSourceState GetInactiveBooruSourceState(PluginSession plugins, BooruProviderBinding binding)
+    {
+        if (plugins.IsBooruSourceDisabled(binding)) return BooruInactiveSourceState.Disabled;
+        string sourceId = binding.Source.SourceId;
+        lock (_booruSync)
+            return !_booruFailedSources.Contains(sourceId)
+                && (!_booruInitialStartCompleted || _booruStartingSourceId == sourceId
+                    || (_booruCompositions.TryGetValue(sourceId, out var composition) && composition.IsRefreshing))
+                ? BooruInactiveSourceState.Starting
+                : BooruInactiveSourceState.Unavailable;
     }
 
     private void NotifyBooruChanged()
@@ -434,6 +516,8 @@ internal sealed partial class DesktopSessionHost
         lock (_booruSync)
         {
             _booruClosed = true;
+            _booruStartingSourceId = null;
+            _booruFailedSources.Clear();
             watcherLists = _booruWatcherLists.Values.ToArray();
             _booruWatcherLists.Clear();
             _disabledBooruWorkbenchServices = null;

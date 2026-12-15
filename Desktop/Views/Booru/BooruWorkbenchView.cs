@@ -1150,9 +1150,13 @@ internal sealed partial class BooruWorkbenchView : UserControl, IDisposable
         // bind to this SDK replaces the plain failure (and the idle prompt) with its repair route; a confirmed repair is calm.
         RenderDisabledSourcePanel(view);
         bool repairShown = BooruText.SearchShowsRepair(view, _repair);
-        BooruNoticeKind tone = repairShown ? RepairTone() : ToneOf(view.Status);
+        bool startingSource = !repairShown && view.Status == BooruSearchStatus.Unavailable
+            && _model.FindStartingSource(view.ProviderId, view.InstanceId) is not null;
+        BooruNoticeKind tone = repairShown ? RepairTone() : startingSource ? BooruNoticeKind.Info : ToneOf(view.Status);
         AutomationProperties.SetLiveSetting(_statusText, tone == BooruNoticeKind.Error ? AutomationLiveSetting.Assertive : AutomationLiveSetting.Polite);
-        _statusText.Text = repairShown ? BooruText.RepairStatus(_repair, _model.Search.View.ProviderName) : BooruText.SearchStatus(view, paused);
+        _statusText.Text = repairShown ? BooruText.RepairStatus(_repair, _model.Search.View.ProviderName)
+            : startingSource ? Texts.T("booru.startingSource.state")
+            : BooruText.SearchStatus(view, paused);
         ImmutableArray<BooruResultRowView> shown = view.VisibleRows;
         if (_pendingTabScroll is { Position.Cursor: { } cursor } pending && pending.Revision == view.ResultRevision
             && shown.Any(row => row.Post.PostId == cursor))
