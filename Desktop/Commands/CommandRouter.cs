@@ -117,7 +117,8 @@ public sealed class CommandRouter : IDisposable
     {
         OpenPopups.EnsureTracking();
         TopLevel? top = TopLevel.GetTopLevel(root);
-        if (top == null || OpenPopups.Seed(top)) return HasOpenPopupByWalk(root);
+        if (top == null) return HasOpenPopupByWalk(root);
+        if (OpenPopups.Seed(top)) return HasOpenPopupByWalk(root) || OpenPopups.Any(root, out _);
         return OpenPopups.Any(root, out bool unresolved) || (unresolved && HasOpenPopupByWalk(root));
     }
 
@@ -213,7 +214,7 @@ public sealed class CommandRouter : IDisposable
             // An open context menu sits in a popup whose logical parent is the control that carries it.
             ContextMenu menu => menu.PlacementTarget is { } target && ReferenceEquals(target.ContextMenu, menu) ? target
                 : menu.GetLogicalAncestors().OfType<Control>().FirstOrDefault(ancestor => ReferenceEquals(ancestor.ContextMenu, menu)),
-            FlyoutBase flyout => flyout.Target is Button button && ReferenceEquals(button.Flyout, flyout) ? button : null,
+            FlyoutBase flyout => flyout.Target,
             Control control => control,
             _ => null
         };

@@ -595,7 +595,8 @@ internal sealed partial class ReaderMediaSidebar
         _bottomVideoAttempted = false;
     }
 
-    internal bool IsInlineTagSource(object? source) => source is Visual visual && (InBar(_bottomTagSlot, visual) || _tagDock != null && InBar(_tagDock, visual));
+    internal bool IsInlineTagSource(object? source) => source is Visual visual && (InBar(_bottomTagSlot, visual) || _tagDock != null && InBar(_tagDock, visual))
+        || Controls.QuickTagPopover.Current?.OwnsKeySource(source) == true;
 
     /// <summary>
     /// r98: the stage beside the tag editor gets a width of its own (dragged at the grip and remembered by the host), not one that follows the
